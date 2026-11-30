@@ -47,7 +47,7 @@ import {
   type SpringBoneRuntime,
   type Vec3Tuple,
 } from './springbone';
-import { fabricTextures, garmentNormalTexture, leatherTextures, ribbedBump } from './textures';
+import { fabricTextures, garmentNormalTexture, leatherTextures, ribbedBump, roughnessVariationTexture } from './textures';
 
 export type FigureId = 'a' | 'b';
 export const FIGURES: readonly FigureId[] = ['a', 'b'];
@@ -303,6 +303,7 @@ function garmentMaterialBase(
     sheen: spec.sheen,
     sheenRoughness: spec.sheenRoughness,
     sheenColor: new THREE.Color('#ffffff'),
+    roughnessMap: clothRoughness(),
     clearcoat: spec.clearcoat ?? 0,
     clearcoatRoughness: 0.5,
     envMapIntensity: 0.55,
@@ -310,7 +311,76 @@ function garmentMaterialBase(
   });
 }
 
-const MANNEQUIN_BASE = new THREE.Color('#e7e1d7');
+// Shared roughness-variation maps (never disposed with a rig, like
+// the fabric texture cache above). Cloth gets soft, large patches of
+// wear and handling; the mannequin a finer satin mottling.
+let clothRoughnessTex: THREE.Texture | null = null;
+function clothRoughness(): THREE.Texture {
+  if (!clothRoughnessTex) {
+    clothRoughnessTex = roughnessVariationTexture(23, 0.8);
+    clothRoughnessTex.repeat.set(2, 2);
+  }
+  return clothRoughnessTex;
+}
+let satinRoughnessTex: THREE.Texture | null = null;
+function satinRoughness(): THREE.Texture {
+  if (!satinRoughnessTex) {
+    satinRoughnessTex = roughnessVariationTexture(41, 0.7);
+    satinRoughnessTex.repeat.set(3, 3);
+  }
+  return satinRoughnessTex;
+}
+
+/** Satin mannequin finish. A slightly darker, warmer value than a
+ *  paper white so the sculpted form keeps its shading under ACES. */
+const MANNEQUIN_BASE = new THREE.Color('#bfb09e');
+/** Roughness multiplier in crevices (baked AO = 0) and on exposed,
+ *  handled surfaces (AO = 1): recesses stay dull, cheekbones,
+ *  shoulders and knees take a soft polish. */
+export const SATIN_CAVITY_ROUGHNESS = 1.45;
+export const SATIN_RIDGE_ROUGHNESS = 0.85;
+const ROUGHNESS_LINE = '#include <roughnessmap_fragment>';
+
+/** The roughness chunk followed by the AO-driven satin term. Reads
+ *  the baked AO map, so it needs no texture of its own. */
+export function satinRoughnessChunk(): string {
+  const chunk = THREE.ShaderChunk.roughnessmap_fragment;
+  if (!chunk.includes('roughnessFactor')) throw new Error('satin roughness: roughnessFactor not found');
+  return `${chunk}
+#ifdef USE_AOMAP
+	roughnessFactor = clamp( roughnessFactor * mix( ${SATIN_CAVITY_ROUGHNESS.toFixed(3)}, ${SATIN_RIDGE_ROUGHNESS.toFixed(3)}, texture2D( aoMap, vAoMapUv ).r ), 0.0, 1.0 );
+#endif`;
+}
+
+/** Add the satin roughness term on top of whatever the material
+ *  already patches (the skin wrap). Same program key: only the body
+ *  material carries both. */
+export function applySatinRoughness(material: THREE.MeshPhysicalMaterial): void {
+  const prev = material.onBeforeCompile;
+  const chunk = satinRoughnessChunk();
+  material.onBeforeCompile = (shader, renderer) => {
+    prev.call(material, shader, renderer);
+    shader.fragmentShader = shader.fragmentShader.replace(ROUGHNESS_LINE, chunk);
+  };
+}
+
+/** Eyes sit a shade below the body tone so the sculpted iris reads. */
+const EYE_SHADE = 0.78;
+
+/** Lacquered eyes: the sculpted eyeballs take the body tone but a
+ *  high gloss, so they catch a highlight instead of reading as
+ *  empty sockets. No texture (the body bake does not cover them). */
+function eyeMaterial(): THREE.MeshPhysicalMaterial {
+  return new THREE.MeshPhysicalMaterial({
+    name: 'eye',
+    color: MANNEQUIN_BASE.clone(),
+    roughness: 0.22,
+    metalness: 0,
+    clearcoat: 1,
+    clearcoatRoughness: 0.06,
+    envMapIntensity: 0.9,
+  });
+}
 
 // ---- hair material design rule (backlog #17) ----
 // All hair materials MUST render as alpha-tested cutout (`alphaTest`,
@@ -1051,6 +1121,7 @@ interface LoadedFigure {
   /** Rest abduction of each upper arm (the source is an A-pose). */
   restAbd: { l: number; r: number };
   body: THREE.MeshPhysicalMaterial;
+  eye: THREE.MeshPhysicalMaterial;
   garments: Map<string, THREE.SkinnedMesh>;
   materials: Map<string, THREE.MeshPhysicalMaterial>;
   /** The body and base-layer meshes whose covered triangles are
@@ -1344,6 +1415,7 @@ export function buildAvatar(
       // Dispose per-figure materials and all owned geometries
       // (shared asset geometries and cached textures remain intact).
       current.body.dispose();
+      current.eye.dispose();
       for (const mat of current.materials.values()) mat.dispose();
       for (const geo of current.ownedGeometries) geo.dispose();
     }
@@ -1367,16 +1439,19 @@ export function buildAvatar(
     const body = new THREE.MeshPhysicalMaterial({
       name: 'mannequin',
       color: MANNEQUIN_BASE.clone(),
-      roughness: 0.46,
+      roughness: 0.5,
+      roughnessMap: satinRoughness(),
       metalness: 0,
-      clearcoat: 0.35,
-      clearcoatRoughness: 0.4,
+      clearcoat: 0.2,
+      clearcoatRoughness: 0.32,
       normalMap: asset.normal,
       aoMap: asset.ao,
-      aoMapIntensity: 0.85,
-      envMapIntensity: 0.7,
+      aoMapIntensity: 1,
+      envMapIntensity: 0.75,
     });
     applySkinWrap(body);
+    applySatinRoughness(body);
+    const eye = eyeMaterial();
     const box = new THREE.Box3();
     let eyeBox: THREE.Box3 | null = null;
     const masked: LoadedFigure['masked'] = [];
@@ -1410,7 +1485,7 @@ export function buildAvatar(
         }
       } else {
         if (matName === 'mannequin') mask(m, 'body');
-        m.material = body;
+        m.material = matName === 'eye' ? eye : body;
         m.geometry.computeBoundingBox();
         const b = m.geometry.boundingBox!.clone().applyMatrix4(m.matrixWorld);
         box.union(b);
@@ -1458,6 +1533,7 @@ export function buildAvatar(
       },
       restAbd: { l: abd('left'), r: abd('right') },
       body,
+      eye,
       garments,
       materials,
       masked,
@@ -1600,6 +1676,7 @@ export function buildAvatar(
     b('head')?.scale.setScalar(s.head);
     // The satin finish takes a hint of the chosen tone.
     f.body.color.copy(MANNEQUIN_BASE).lerp(new THREE.Color(skinColorForTone(character.skinTone)), 0.35);
+    f.eye.color.copy(f.body.color).multiplyScalar(EYE_SHADE);
     applyFitOffsets();
     applyHeels();
     root.updateMatrixWorld(true);

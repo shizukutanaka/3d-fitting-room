@@ -368,3 +368,54 @@ export function blobShadowTexture(): THREE.DataTexture {
   tex.needsUpdate = true;
   return tex;
 }
+
+/** Resolution of the tiling roughness-variation map. */
+export const ROUGHNESS_VARIATION_SIZE = 128;
+
+/** Tiling roughness multiplier (read from the green channel, as
+ *  three.js and glTF do): smooth multi-octave value noise between
+ *  `min` and 1, so a surface's roughness breaks up into soft polished
+ *  and duller patches instead of one flat value. Wraps seamlessly. */
+export function roughnessVariationData(seed: number, min = 0.72, size = ROUGHNESS_VARIATION_SIZE): Uint8Array<ArrayBuffer> {
+  const rand = rng(seed);
+  const octaves = [4, 8, 16, 32].map((cells) => ({ cells, grid: Array.from({ length: cells * cells }, rand) }));
+  const weights = [0.45, 0.28, 0.17, 0.1];
+  const smooth = (t: number) => t * t * (3 - 2 * t);
+  const out = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      let v = 0;
+      octaves.forEach(({ cells, grid }, o) => {
+        const fx = (x / size) * cells;
+        const fy = (y / size) * cells;
+        const x0 = Math.floor(fx);
+        const y0 = Math.floor(fy);
+        const tx = smooth(fx - x0);
+        const ty = smooth(fy - y0);
+        const g = (i: number, j: number) => grid[(j % cells) * cells + (i % cells)];
+        const top = g(x0, y0) * (1 - tx) + g(x0 + 1, y0) * tx;
+        const bottom = g(x0, y0 + 1) * (1 - tx) + g(x0 + 1, y0 + 1) * tx;
+        v += (top * (1 - ty) + bottom * ty) * weights[o];
+      });
+      const r = Math.round((min + (1 - min) * v) * 255);
+      const i = (y * size + x) * 4;
+      out[i] = r;
+      out[i + 1] = r;
+      out[i + 2] = r;
+      out[i + 3] = 255;
+    }
+  }
+  return out;
+}
+
+/** roughnessVariationData as a repeating, mipmapped texture. */
+export function roughnessVariationTexture(seed: number, min?: number): THREE.DataTexture {
+  const size = ROUGHNESS_VARIATION_SIZE;
+  const tex = new THREE.DataTexture(roughnessVariationData(seed, min, size), size, size, THREE.RGBAFormat);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.generateMipmaps = true;
+  tex.needsUpdate = true;
+  return tex;
+}

@@ -145,10 +145,10 @@ export function createBoutiqueEnvironment(): THREE.Scene {
     env.add(panel);
   };
   // Cool back rim panel (replaces the old rim SpotLight).
-  addPanel('#dfe9ff', 3.5, 4.0, 2.6, [-3.0, 3.2, -3.5], [0, 1.2, 0]);
+  addPanel('#dfe9ff', 5.0, 4.0, 2.6, [-3.0, 3.2, -3.5], [0, 1.2, 0]);
   // Warm front sconce panels (replaces the two sconce PointLights).
-  addPanel('#ffd5a3', 2.4, 1.8, 1.8, [-2.2, 2.4, 4.5], [0, 1.2, 0]);
-  addPanel('#ffd5a3', 2.4, 1.8, 1.8, [2.2, 2.4, 4.5], [0, 1.2, 0]);
+  addPanel('#ffd5a3', 1.3, 1.8, 1.8, [-2.2, 2.4, 4.5], [0, 1.2, 0]);
+  addPanel('#ffd5a3', 1.0, 1.8, 1.8, [2.2, 2.4, 4.5], [0, 1.2, 0]);
   // Soft warm ceiling bounce (absorbs the old HemisphereLight).
   addPanel('#fff4e2', 1.4, 7.0, 7.0, [0, 5.2, 0.5], [0, 0, 0.5]);
   return env;
@@ -157,7 +157,7 @@ export function createBoutiqueEnvironment(): THREE.Scene {
 /** Add the fixed two-light dynamic rig (1 shadow-casting key SpotLight
  *  + 1 non-shadow-casting fill DirectionalLight). */
 export function buildLightingRig(scene: THREE.Scene): { key: THREE.SpotLight; fill: THREE.DirectionalLight } {
-  const key = new THREE.SpotLight('#fff1dd', 150, 0, 0.48, 0.82, 1.8);
+  const key = new THREE.SpotLight('#fff1dd', 95, 0, 0.48, 0.82, 1.8);
   key.name = 'key-light';
   key.position.set(1.8, 3.2, 2.4);
   key.castShadow = true;
@@ -169,7 +169,7 @@ export function buildLightingRig(scene: THREE.Scene): { key: THREE.SpotLight; fi
   key.target.position.set(0, 0.9, 0);
   scene.add(key, key.target);
 
-  const fill = new THREE.DirectionalLight('#f4ece4', 0.65);
+  const fill = new THREE.DirectionalLight('#f4ece4', 0.4);
   fill.name = 'fill-light';
   fill.castShadow = false;
   fill.position.set(-2.5, 2.0, 3.0);
@@ -239,7 +239,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
   renderer.shadowMap.needsUpdate = true;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.1;
+  renderer.toneMappingExposure = 1.0;
   // WebXR: VR dress-up is the product's main act (mi's
   // direction). The session itself is requested from main.ts
   // (the button lives there); the stage only prepares the
@@ -264,7 +264,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
     }
   });
   pmrem.dispose();
-  scene.environmentIntensity = 0.72;
+  scene.environmentIntensity = 0.55;
 
   // The framing is expressed relative to the subject's height so a
   // height change (character parameter) reframes instead of cropping.
