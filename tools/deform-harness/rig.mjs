@@ -34,26 +34,6 @@ export const PART_OF_BONE = {
   rightToes: 'foot.R',
 };
 
-/** Bone whose origin anchors a part's volume (moves rigidly with it). */
-export const PART_ANCHOR = {
-  pelvis: 'hips',
-  abdomen: 'spine',
-  chest: 'chest',
-  headNeck: 'neck',
-  'upperArm.L': 'leftUpperArm',
-  'forearm.L': 'leftLowerArm',
-  'hand.L': 'leftHand',
-  'upperArm.R': 'rightUpperArm',
-  'forearm.R': 'rightLowerArm',
-  'hand.R': 'rightHand',
-  'thigh.L': 'leftUpperLeg',
-  'shin.L': 'leftLowerLeg',
-  'foot.L': 'leftFoot',
-  'thigh.R': 'rightUpperLeg',
-  'shin.R': 'rightLowerLeg',
-  'foot.R': 'rightFoot',
-};
-
 /** Parts that meet at a joint. Intersections inside a part or across one of these
  * joints are deformation failures (collapse / candy-wrapper / fold-through);
  * between any other parts they are body-body contact, which stage 1 treats as

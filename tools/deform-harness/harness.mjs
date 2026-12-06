@@ -3,7 +3,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { cpus, platform, release } from 'node:os';
-import { PART_ANCHOR, createPoser, loadBody, skinLBS, PART_JOINTS } from './rig.mjs';
+import { PART_JOINTS, createPoser, loadBody, skinLBS } from './rig.mjs';
 import { POSE_SOURCE, buildSegments, sequenceHash } from './poses.mjs';
 import { openCache } from './cache.mjs';
 import { classifyIntersections, countNonFinite, partCentroids, evaluateError, jitterMm, partVolumes, selfIntersections, stats, trianglePart, vertexErrorsMm, weldMap } from './metrics.mjs';
@@ -37,7 +37,7 @@ export function loadConfig() {
   return { config: JSON.parse(text), sha256: createHash('sha256').update(text).digest('hex') };
 }
 
-/** Builds the frame table: per frame its segment, pose, bone matrices and part anchors. */
+/** Builds the frame table: per frame its segment, pose and bone matrices. */
 export async function prepare(bodyPath, { mesh, fps }) {
   const body = await loadBody(bodyPath, { mesh });
   const poser = createPoser(body);
@@ -49,22 +49,11 @@ export async function prepare(bodyPath, { mesh, fps }) {
     s.firstFrame = frames.length;
     s.frames.forEach((pose, i) => {
       const bm = poser.apply(pose).slice();
-      const anchors = new Map();
-      for (const p of parts) {
-        const w = poser.boneWorldPosition(PART_ANCHOR[p] ?? p);
-        if (w) anchors.set(p, [w.x, w.y, w.z]);
-      }
-      frames.push({ seg: s.id, local: i, pose, boneMatrices: bm, anchors });
+      frames.push({ seg: s.id, local: i, pose, boneMatrices: bm });
     });
     s.frameCount = s.frames.length;
   }
-  poser.apply({ armAbd: [poser.restAbd.left, poser.restAbd.right] });
-  const restAnchors = new Map();
-  for (const p of parts) {
-    const w = poser.boneWorldPosition(PART_ANCHOR[p] ?? p);
-    if (w) restAnchors.set(p, [w.x, w.y, w.z]);
-  }
-  return { body, poser, segments, hash, frames, parts, restAnchors };
+  return { body, poser, segments, hash, frames, parts };
 }
 
 /** Production deformation (LBS) as an in-process, timed method. */
@@ -104,7 +93,7 @@ export async function measure(opts) {
   const loops = opts.loops ?? config.run.loops;
   const validation = [...new Set([...config.split.validationSegmentsFixed, ...opts.validation])].sort((a, b) => a - b);
   const prep = await prepare(opts.body, { mesh: opts.mesh, fps });
-  const { body, segments, hash, frames, parts, restAnchors } = prep;
+  const { body, segments, hash, frames, parts } = prep;
   const training = segments.map((s) => s.id).filter((id) => !validation.includes(id));
   const triPart = trianglePart(body.index, body.vertexPart);
   const weld = weldMap(body.rest);
@@ -195,15 +184,13 @@ export async function measure(opts) {
           }
           // stateless in-process methods repeat loop 0 exactly; caches with several loops may drift
           if (f % stride === 0 && (loop === 0 || (!m.inProcess && m.cache.loops > 1) || truth.loops > 1)) {
-            {
-              const c = countIx(pos);
-              noteContact(fr.seg, fr.local, c.contact);
-              const excess = c.joint - refIxAt(loop, f).joint;
-              ix.checked++;
-              if (c.skipped) ix.nonFiniteFrames++;
-              if (excess > 0 || c.skipped) ix.framesAboveReference++;
-              if (!c.skipped) ix.maxExcessPairs = Math.max(ix.maxExcessPairs, excess);
-            }
+            const c = countIx(pos);
+            noteContact(fr.seg, fr.local, c.contact);
+            const excess = c.joint - refIxAt(loop, f).joint;
+            ix.checked++;
+            if (c.skipped) ix.nonFiniteFrames++;
+            if (excess > 0 || c.skipped) ix.framesAboveReference++;
+            if (!c.skipped) ix.maxExcessPairs = Math.max(ix.maxExcessPairs, excess);
           }
           prev = Float32Array.from(pos);
           prevRef = ref;
