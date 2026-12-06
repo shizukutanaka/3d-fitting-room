@@ -58,6 +58,14 @@ export function openCache(dir, { body, sequenceHash, frameCount, validationSegme
   if (manifest.frameCount && manifest.frameCount !== frameCount) problems.push(`frameCount ${manifest.frameCount} != sequence ${frameCount}`);
   if (manifest.loops && manifest.loops !== 1 && manifest.loops < loops)
     problems.push(`cache holds ${manifest.loops} loops but ${loops} are measured (use loops = 1 for a stateless producer, or regenerate)`);
+  const segLists = manifest.kind === 'candidate'
+    ? { trainingSegments: manifest.trainingSegments }
+    : { 'split.validationSegments': manifest.split?.validationSegments, 'split.trainingSegments': manifest.split?.trainingSegments };
+  for (const [name, list] of Object.entries(segLists)) {
+    if (list == null) continue;
+    if (!Array.isArray(list) || !list.every((s) => Number.isInteger(s) && segmentIds.includes(s)))
+      problems.push(`${name} must be an array of segment ids (integers ${segmentIds.join(', ')}), got ${JSON.stringify(list)}`);
+  }
   if (manifest.kind === 'candidate' && Array.isArray(manifest.trainingSegments)) {
     const leak = manifest.trainingSegments.filter((s) => validationSegments.includes(s));
     if (leak.length) problems.push(`trained on validation segment(s) ${leak.join(', ')}`);

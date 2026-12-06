@@ -124,5 +124,9 @@ describe('deform harness end to end', async () => {
   it('rejects a candidate trained on a validation segment and a reference missing manifest fields', async () => {
     await expect(measure({ body: GLB, truth: join(dir, 'truth'), candidates: [join(dir, 'leak')], validation: [], loops: 1, lbs: false })).rejects.toThrow(/validation segment/);
     expect(missingFields({ ...reference, ueVersion: undefined })).toContain('ueVersion');
+    writeCache(join(dir, 'str'), { ...common, kind: 'candidate', method: { name: 'str', version: '1' }, trainingSegments: ['7'] }, shifted, prep.body.rest);
+    await expect(measure({ body: GLB, truth: join(dir, 'truth'), candidates: [join(dir, 'str')], validation: [], loops: 1, lbs: false })).rejects.toThrow(/segment ids/);
+    writeCache(join(dir, 'short'), { ...common, loops: 2, kind: 'candidate', method: { name: 'short', version: '1' }, trainingSegments: [1] }, new Float32Array(shifted.length * 2), prep.body.rest);
+    await expect(measure({ body: GLB, truth: join(dir, 'truth'), candidates: [join(dir, 'short')], validation: [], loops: 3, lbs: false })).rejects.toThrow(/loops/);
   }, 60000);
 });
