@@ -18,7 +18,7 @@
     { "id": "unseenPoseError", "stats": ["median", "p95", "max"], "unit": "mm", "threshold": "thresholds.unseenPoseErrorMm", "perLoop": true },
     { "id": "partVolumeRatio", "stats": ["median", "min", "max"], "unit": "ratio (candidate / reference)", "threshold": null },
     { "id": "temporalJitter", "stats": ["median", "p95", "max"], "unit": "mm", "segment": 1, "threshold": null },
-    { "id": "selfIntersection", "stats": ["framesAboveReference", "maxExcessPairs"], "unit": "intersecting triangle pairs", "threshold": "candidate count <= reference count in every frame" },
+    { "id": "selfIntersection", "stats": ["framesAboveReference", "maxExcessPairs"], "unit": "intersecting triangle pairs", "scope": "pairs inside one part or across a joint (rig.mjs PART_JOINTS); pairs between non-adjacent parts are body-body contact = collision, recorded but not gated", "threshold": "candidate count <= reference count in every frame" },
     { "id": "nonFinite", "stats": ["count"], "unit": "vertices", "threshold": "0" }
   ],
   "split": {
