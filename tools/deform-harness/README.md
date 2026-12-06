@@ -36,7 +36,7 @@ node tools/deform-harness/run.mjs export-poses --body public/models/mannequin-a.
 |---|---|---|
 | frameTime | 変形 1 フレームの所要時間（骨行列の計算は別計上） | p95 ≤ 1.1 ms |
 | unseenPoseError | 検証セグメントの全頂点の正解とのユークリッド距離、周ごと | 中央値 ≤ 2 / p95 ≤ 5 / 最大 ≤ 10 mm（全周で） |
-| partVolumeRatio | 部位ごとの閉じた体積（部位アンカー基準の符号付き四面体和）の 候補/正解 | なし（記録） |
+| partVolumeRatio | 部位ごとの体積（その部位の頂点重心を頂点とする符号付き四面体和。重心が部位と一緒に動くので平行移動・回転で変わらない）の 候補/正解 | なし（記録） |
 | temporalJitter | セグメント 1 の連続フレーム間で、頂点誤差ベクトルの変化量 | なし（記録） |
 | selfIntersection | 同一部位内・関節を挟む隣接部位間の交差三角形ペア数（`rig.mjs` `PART_JOINTS`） | 全フレームで 候補 ≤ 正解 |
 | nonFinite | NaN / Inf の頂点数 | 0 |

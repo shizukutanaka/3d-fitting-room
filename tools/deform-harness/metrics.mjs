@@ -72,6 +72,17 @@ export function trianglePart(index, vertexPart) {
  * @param {Map<string, [number, number, number]>} anchors
  * @returns {Map<string, number>} m^3
  */
+/** Centroid of each part's vertices in `pos`: a volume anchor that moves with the part. */
+export function partCentroids(pos, vertexPart) {
+  const acc = new Map();
+  for (let i = 0; i < vertexPart.length; i++) {
+    let a = acc.get(vertexPart[i]);
+    if (!a) acc.set(vertexPart[i], (a = [0, 0, 0, 0]));
+    a[0] += pos[i * 3]; a[1] += pos[i * 3 + 1]; a[2] += pos[i * 3 + 2]; a[3]++;
+  }
+  return new Map([...acc].map(([p, a]) => [p, [a[0] / a[3], a[1] / a[3], a[2] / a[3]]]));
+}
+
 export function partVolumes(pos, index, triPart, anchors) {
   const vol = new Map();
   for (let t = 0; t < triPart.length; t++) {

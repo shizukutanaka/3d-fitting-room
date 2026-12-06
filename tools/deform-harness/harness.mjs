@@ -6,7 +6,7 @@ import { cpus, platform, release } from 'node:os';
 import { PART_ANCHOR, createPoser, loadBody, skinLBS, PART_JOINTS } from './rig.mjs';
 import { POSE_SOURCE, buildSegments, sequenceHash } from './poses.mjs';
 import { openCache } from './cache.mjs';
-import { classifyIntersections, countNonFinite, evaluateError, jitterMm, partVolumes, selfIntersections, stats, trianglePart, vertexErrorsMm, weldMap } from './metrics.mjs';
+import { classifyIntersections, countNonFinite, partCentroids, evaluateError, jitterMm, partVolumes, selfIntersections, stats, trianglePart, vertexErrorsMm, weldMap } from './metrics.mjs';
 
 const CONFIG_URL = new URL('./config.json', import.meta.url);
 
@@ -126,7 +126,7 @@ export async function measure(opts) {
     return { ...classifyIntersections(r.perPart, PART_JOINTS), skipped: r.skipped };
   };
   const restIx = countIx(body.rest);
-  const restVol = partVolumes(body.rest, body.index, triPart, restAnchors);
+  const restVol = partVolumes(body.rest, body.index, triPart, partCentroids(body.rest, body.vertexPart));
 
   const refIx = new Map();
   const refIxAt = (loop, f) => {
@@ -184,8 +184,8 @@ export async function measure(opts) {
               if (!b) map.set(k, (b = new F32()));
               b.push(err[i]);
             }
-            const vc = partVolumes(pos, body.index, triPart, fr.anchors);
-            const vr = partVolumes(ref, body.index, triPart, fr.anchors);
+            const vc = partVolumes(pos, body.index, triPart, partCentroids(pos, body.vertexPart));
+            const vr = partVolumes(ref, body.index, triPart, partCentroids(ref, body.vertexPart));
             for (const p of parts) {
               const k = key(p);
               if (!volRatio.has(k)) volRatio.set(k, []);
@@ -208,7 +208,7 @@ export async function measure(opts) {
           prev = Float32Array.from(pos);
           prevRef = ref;
         } else if (loop === 0) {
-          const vc = partVolumes(pos, body.index, triPart, fr.anchors);
+          const vc = partVolumes(pos, body.index, triPart, partCentroids(pos, body.vertexPart));
           for (const p of parts) {
             const k = key(p);
             if (!volRest.has(k)) volRest.set(k, []);
