@@ -56,3 +56,7 @@ node tools/deform-harness/run.mjs export-poses --body public/models/mannequin-a.
 候補（candidate）: `method.name`, `method.version`, `trainingSegments`。任意で `frameTimesMs`（配列）と `frameTimeSource` — これは**申告値**として扱い、実測とは区別して表示する。キャッシュの再生は生成側の速度について何も測らないため、無ければフレーム時間は「測定不能」。
 
 `loops` > 1 のキャッシュは同じポーズ列を連続で回した出力（状態を持つ方式の発散を見る）。`loops` = 1 なら全周で同じフレームを使う。
+
+## Windows PC（第2段）
+
+前提確認と GPU 占有の見込みは `docs/DEFORM-STAGE2-WINDOWS.md`。前提チェックは `powershell -ExecutionPolicy Bypass -File tools\deform-harness\windows\preflight.ps1`（読み取りのみ）。
