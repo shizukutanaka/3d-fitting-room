@@ -4,7 +4,7 @@
 //   <dir>/manifest.json   see REQUIRED_* below
 //   <dir>/frames.f32      little-endian float32, [loop][frame][vertex][xyz],
 //                         world space, metres, vertex order = body GLB order
-//   <dir>/rest.f32        optional, [vertex][xyz] bind pose, checked against the GLB
+//   <dir>/rest.f32        required, [vertex][xyz] bind pose, checked against the GLB
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -67,7 +67,8 @@ export function openCache(dir, { body, sequenceHash, frameCount, validationSegme
   const expect = (manifest.loops ?? 1) * frameCount * body.vertexCount * 3;
   if (frames.length !== expect) problems.push(`frames.f32 holds ${frames.length} floats, expected ${expect}`);
   const restPath = join(dir, 'rest.f32');
-  if (existsSync(restPath)) {
+  if (!existsSync(restPath)) problems.push('rest.f32 is missing (required to prove the vertex order matches the body)');
+  else {
     const r = readFileSync(restPath);
     const rest = new Float32Array(r.buffer.slice(r.byteOffset, r.byteOffset + r.byteLength));
     let worst = 0;

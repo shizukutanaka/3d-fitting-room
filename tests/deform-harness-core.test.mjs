@@ -107,8 +107,8 @@ describe('deform harness end to end', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'deform-'));
   writeCache(join(dir, 'truth'), reference, frames, prep.body.rest);
   const shifted = frames.map((v, i) => (i % 3 === 0 ? v + 0.001 : v));
-  writeCache(join(dir, 'cand'), { ...common, kind: 'candidate', method: { name: 'shift', version: '1' }, trainingSegments: [1, 2] }, shifted);
-  writeCache(join(dir, 'leak'), { ...common, kind: 'candidate', method: { name: 'leak', version: '1' }, trainingSegments: [7] }, shifted);
+  writeCache(join(dir, 'cand'), { ...common, kind: 'candidate', method: { name: 'shift', version: '1' }, trainingSegments: [1, 2] }, shifted, prep.body.rest);
+  writeCache(join(dir, 'leak'), { ...common, kind: 'candidate', method: { name: 'leak', version: '1' }, trainingSegments: [7] }, shifted, prep.body.rest);
 
   it('reference = LBS gives zero error for LBS and 1 mm for a 1 mm shift', async () => {
     const r = await measure({ body: GLB, truth: join(dir, 'truth'), candidates: [join(dir, 'cand')], validation: [], loops: 2, intersectionStride: 200 });

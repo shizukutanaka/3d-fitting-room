@@ -48,7 +48,7 @@ node tools/deform-harness/run.mjs export-poses --body public/models/mannequin-a.
 ```
 <dir>/manifest.json  必須項目は cache.mjs REQUIRED_*（下記）
 <dir>/frames.f32     little-endian float32, [loop][frame][vertex][xyz], ワールド座標, メートル, 頂点順 = 体 GLB の順
-<dir>/rest.f32       任意, バインド姿勢 [vertex][xyz]。GLB と 0.1 mm 以内で一致しなければ拒否（頂点順・単位ずれの検出）
+<dir>/rest.f32       必須, バインド姿勢 [vertex][xyz]。GLB と 0.1 mm 以内で一致しなければ拒否（頂点順・単位ずれの検出）
 ```
 
 共通: `kind`（`reference` / `candidate`）, `poseSequenceHash`（`export-poses` が出す値）, `vertexCount`, `loops`, `frameCount`。
