@@ -35,7 +35,7 @@ function mix(a, b, t) {
 }
 
 /** keys: [timeSec, pose][], first and last pose = BASE. */
-function sample(keys, fps) {
+export function sampleKeys(keys, fps) {
   const dur = keys[keys.length - 1][0];
   const n = Math.round(dur * fps);
   const frames = [];
@@ -93,12 +93,12 @@ export function buildSegments(poser, fps) {
   const flat = squatPose(poser, 0, 0, {});
   return [
     { id: 1, name: 'static (base posture, breathing)', frames: breathFrames(3.5) },
-    { id: 2, name: 'both arms up sideways -> down', frames: sample([[0, B], [0.4, B], [1.9, armsUp], [2.5, armsUp], [4.0, B], [4.4, B]], fps) },
-    { id: 3, name: 'one arm at a time up, elbow bent', frames: sample([[0, B], [0.3, B], [1.6, leftUp], [2.1, leftUp], [3.4, B], [3.8, B], [5.1, rightUp], [5.6, rightUp], [6.9, B], [7.2, B]], fps) },
-    { id: 4, name: 'upper body twist left / right', frames: sample([[0, B], [0.3, B], [1.3, { spineTwist: 0.55 }], [1.7, { spineTwist: 0.55 }], [3.2, { spineTwist: -0.55 }], [3.6, { spineTwist: -0.55 }], [4.6, B], [4.9, B]], fps) },
-    { id: 5, name: 'bend forward', frames: sample([[0, B], [0.3, B], [1.8, { pelvisPitch: 0.45, spineBend: 0.6, headPitch: -0.2 }], [2.4, { pelvisPitch: 0.45, spineBend: 0.6, headPitch: -0.2 }], [3.9, B], [4.2, B]], fps) },
-    { id: 6, name: 'walk in place (6 steps)', frames: sample(walk, fps) },
-    { id: 7, name: 'squat -> stand (stress)', frames: sample([[0, { ...B, ...flat }], [0.3, flat], [1.2, half], [2.1, bottom], [2.7, bottom], [3.6, half], [4.5, flat], [4.8, flat]], fps) },
+    { id: 2, name: 'both arms up sideways -> down', frames: sampleKeys([[0, B], [0.4, B], [1.9, armsUp], [2.5, armsUp], [4.0, B], [4.4, B]], fps) },
+    { id: 3, name: 'one arm at a time up, elbow bent', frames: sampleKeys([[0, B], [0.3, B], [1.6, leftUp], [2.1, leftUp], [3.4, B], [3.8, B], [5.1, rightUp], [5.6, rightUp], [6.9, B], [7.2, B]], fps) },
+    { id: 4, name: 'upper body twist left / right', frames: sampleKeys([[0, B], [0.3, B], [1.3, { spineTwist: 0.55 }], [1.7, { spineTwist: 0.55 }], [3.2, { spineTwist: -0.55 }], [3.6, { spineTwist: -0.55 }], [4.6, B], [4.9, B]], fps) },
+    { id: 5, name: 'bend forward', frames: sampleKeys([[0, B], [0.3, B], [1.8, { pelvisPitch: 0.45, spineBend: 0.6, headPitch: -0.2 }], [2.4, { pelvisPitch: 0.45, spineBend: 0.6, headPitch: -0.2 }], [3.9, B], [4.2, B]], fps) },
+    { id: 6, name: 'walk in place (6 steps)', frames: sampleKeys(walk, fps) },
+    { id: 7, name: 'squat -> stand (stress)', frames: sampleKeys([[0, { ...B, ...flat }], [0.3, flat], [1.2, half], [2.1, bottom], [2.7, bottom], [3.6, half], [4.5, flat], [4.8, flat]], fps) },
   ];
 }
 

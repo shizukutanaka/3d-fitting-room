@@ -59,4 +59,4 @@ node tools/deform-harness/run.mjs export-poses --body public/models/mannequin-a.
 
 ## Windows PC（第2段）
 
-前提確認と GPU 占有の見込みは `docs/DEFORM-STAGE2-WINDOWS.md`。前提チェックは `powershell -ExecutionPolicy Bypass -File tools\deform-harness\windows\preflight.ps1`（読み取りのみ）。
+前提確認は `docs/DEFORM-STAGE2-WINDOWS.md`、実行手順は `ue/RUNBOOK.md`。UE 側への入力: `export-poses --training-random`（学習用ランダム動作）、`export-anim`（アニメーション付き GLB）、`blender/glb_to_fbx.py`。UE から戻すとき: `import-ue`（軸・単位の探索、頂点の対応付け、フレームずれと LBS 同一の検査）。前提チェックは `powershell -ExecutionPolicy Bypass -File tools\deform-harness\windows\preflight.ps1`（読み取りのみ）。

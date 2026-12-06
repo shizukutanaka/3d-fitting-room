@@ -1,0 +1,30 @@
+{
+  "$comment": "Stage-2 settings, frozen BEFORE any training or measurement (2026-12-06). Chosen by Devin under the user's delegation ('お任せ'); Chaos Flesh values must be copied from Epic's sample the first time the project is opened and then not changed. Changing anything after seeing results invalidates that measurement.",
+  "training": {
+    "decision": "(b) training segments 1-6 of the representative sequence + 15000 random frames away from segment 7 (user decision 2026-12-06)",
+    "validationSegments": [7],
+    "trainingSegments": [1, 2, 3, 4, 5, 6],
+    "random": { "frames": 15000, "seed": 1, "minDistance": 0.2, "generator": "tools/deform-harness/training-poses.mjs" }
+  },
+  "neuralMorph": {
+    "$comment": "Epic doc ranges: iterations 1000-3000 for in-development, 10k+ for final; morph targets per bone 6 default range not stated. Values below are fixed here, not tuned.",
+    "mode": "LOCAL",
+    "num_iterations": 10000,
+    "batch_size": 128,
+    "local_num_morph_targets_per_bone": 6,
+    "local_num_hidden_layers": 1,
+    "local_num_neurons_per_layer": 6
+  },
+  "chaosFlesh": {
+    "$comment": "Filled in step U3 from Epic's Chaos Flesh sample (source path recorded), then frozen. Empty = not yet chosen; the reference manifest cannot be written while any is empty.",
+    "sampleSource": "",
+    "tetrahedralizer": "",
+    "tetResolution": "",
+    "material": { "youngsModulus": "", "poissonRatio": "", "density": "", "damping": "" },
+    "solver": { "substeps": "", "iterations": "" }
+  },
+  "frameTime": {
+    "method": "CSV profiler (-csvprofile), standalone game, GPU otherwise idle",
+    "loops": 5
+  }
+}

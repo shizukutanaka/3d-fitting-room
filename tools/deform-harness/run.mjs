@@ -5,11 +5,20 @@
 //        [--truth <reference cache>] [--candidate <cache>]... [--validation 5,7] \
 //        [--loops 5] [--no-lbs] [--intersection-stride 1] [--out reports/deform/a]
 //   node tools/deform-harness/run.mjs export-poses --body <glb> --out poses.json
+//   node tools/deform-harness/run.mjs export-poses --body <glb> --validation 7 \
+//        --training-random 15000 --seed 1 --out training-poses.json
+//   node tools/deform-harness/run.mjs export-anim --body <glb> --poses poses.json --out anim.glb
+//   node tools/deform-harness/run.mjs import-ue --body <glb> --dump <UE dump dir> --manifest <fields.json> --out <cache dir>
 
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadConfig, measure, prepare } from './harness.mjs';
 import { renderMarkdown } from './report.mjs';
+import { randomTrainingFrames } from './training-poses.mjs';
+import { writeAnimatedGlb } from './anim-glb.mjs';
+import { importDump } from './ue-import.mjs';
+import { writeCache } from './cache.mjs';
+import { skinLBS } from './rig.mjs';
 
 function parse(argv) {
   const o = { _: [], candidates: [] };
@@ -25,14 +34,64 @@ function parse(argv) {
 
 const args = parse(process.argv.slice(2));
 const cmd = args._[0];
-if (!args.body || !['measure', 'export-poses'].includes(cmd)) {
-  console.error('usage: run.mjs measure|export-poses --body <glb> [...]  (see README.md)');
+if (!args.body || !['measure', 'export-poses', 'export-anim', 'import-ue'].includes(cmd)) {
+  console.error('usage: run.mjs measure|export-poses|export-anim|import-ue --body <glb> [...]  (see README.md)');
   process.exit(2);
 }
 
-if (cmd === 'export-poses') {
+if (cmd === 'import-ue') {
   const { config } = loadConfig();
   const prep = await prepare(args.body, { mesh: args.mesh, fps: config.run.fps });
+  const lbsFrames = prep.frames.map((fr) => skinLBS(prep.body, fr.boneMatrices, new Float32Array(prep.body.vertexCount * 3)));
+  const fields = JSON.parse(readFileSync(args.manifest, 'utf8'));
+  const r = importDump({ dump: args.dump, body: prep.body, lbsFrames, restTolerance: config.cacheRestTolerance, frameOffset: Number(args.frameOffset ?? 0) });
+  if (fields.kind === 'candidate' && r.record.maxDistanceFromLbsMm < 0.01)
+    throw new Error('candidate equals plain LBS everywhere (< 0.01 mm): the mesh deformer output was not captured');
+  const manifest = {
+    ...fields,
+    poseSequenceHash: prep.hash,
+    vertexCount: prep.body.vertexCount,
+    loops: r.loops,
+    frameCount: r.frameCount,
+    import: { tool: 'tools/deform-harness/run.mjs import-ue', dump: args.dump, dumpMeta: r.meta, ...r.record },
+  };
+  writeCache(args.out, manifest, r.frames, r.rest);
+  console.log(`wrote ${args.out}: ${r.loops} loop(s) x ${r.frameCount} frames; ${JSON.stringify(r.record)}`);
+} else if (cmd === 'export-anim') {
+  const poses = JSON.parse(readFileSync(args.poses, 'utf8'));
+  const out = args.out ?? 'anim.glb';
+  const r = writeAnimatedGlb(args.body, poses, out, args.name ?? (poses.kind === 'training' ? 'training' : 'representative'));
+  console.log(`wrote ${out}: ${r.frames} frames, ${r.bones} bones`);
+} else if (cmd === 'export-poses') {
+  const { config } = loadConfig();
+  const prep = await prepare(args.body, { mesh: args.mesh, fps: config.run.fps });
+  const validation = (args.validation ?? '').split(',').filter(Boolean).map(Number);
+  const val = [...new Set([...config.split.validationSegmentsFixed, ...validation])];
+  const frameRecord = (pose) => {
+    prep.poser.apply(pose);
+    return { q: prep.body.bones.map((b) => b.quaternion.toArray().map((v) => +v.toFixed(7))), hips: prep.body.bones.find((b) => b.name === 'hips').position.toArray().map((v) => +v.toFixed(7)) };
+  };
+  if (args.trainingRandom) {
+    const exclude = prep.frames.filter((f) => val.includes(f.seg)).map((f) => f.pose);
+    const minDistance = Number(args.minDistance ?? 0.2);
+    const seed = Number(args.seed ?? 1);
+    const seqTraining = prep.frames.filter((f) => !val.includes(f.seg));
+    const rand = randomTrainingFrames({ frames: Number(args.trainingRandom), fps: config.run.fps, seed, exclude, shared: seqTraining.map((f) => f.pose), minDistance });
+    const t = {
+      kind: 'training',
+      poseSequenceHash: prep.hash,
+      fps: config.run.fps,
+      bones: prep.body.boneNames,
+      validationSegments: val,
+      trainingSegments: prep.segments.map((s) => s.id).filter((id) => !val.includes(id)),
+      random: { frames: rand.frames.length, seed, minDistance, rejectedKeys: rand.rejectedKeys, excludedValidationFrames: rand.excludedValidationFrames, validationFrames: exclude.length, generator: 'tools/deform-harness/training-poses.mjs' },
+      note: 'frames = training segments of the representative sequence, then random motion; no frame within minDistance (L-inf, poseVector) of a validation frame',
+      frames: [...seqTraining.map((f) => frameRecord(f.pose)), ...rand.frames.map(frameRecord)],
+    };
+    writeFileSync(args.out ?? 'training-poses.json', JSON.stringify(t));
+    console.log(`wrote ${args.out ?? 'training-poses.json'}: ${t.frames.length} frames (${seqTraining.length} from segments ${t.trainingSegments.join(',')}, ${rand.frames.length} random), validation ${val.join(',')}`);
+    process.exit(0);
+  }
   const out = {
     poseSequenceHash: prep.hash,
     fps: config.run.fps,

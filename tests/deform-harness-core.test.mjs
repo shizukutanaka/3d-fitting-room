@@ -130,3 +130,84 @@ describe('deform harness end to end', async () => {
     await expect(measure({ body: GLB, truth: join(dir, 'truth'), candidates: [join(dir, 'short')], validation: [], loops: 3, lbs: false })).rejects.toThrow(/loops/);
   }, 60000);
 });
+
+describe('stage-2 random training poses', () => {
+  it('never comes near a validation frame and is reproducible', async () => {
+    const { randomTrainingFrames, poseVector } = await import('../tools/deform-harness/training-poses.mjs');
+    const exclude = [{ armAbd: [1, 1], elbow: [0.5, 0.5], hipFlex: [0.4, 0.4], knee: [0.6, 0.6] }];
+    const a = randomTrainingFrames({ frames: 300, fps: 30, seed: 3, exclude, minDistance: 0.3 });
+    const b = randomTrainingFrames({ frames: 300, fps: 30, seed: 3, exclude, minDistance: 0.3 });
+    expect(a.frames).toHaveLength(300);
+    expect(JSON.stringify(a.frames)).toBe(JSON.stringify(b.frames));
+    const e = poseVector(exclude[0]);
+    for (const p of a.frames) expect(Math.max(...poseVector(p).map((x, i) => Math.abs(x - e[i])))).toBeGreaterThanOrEqual(0.3);
+  });
+});
+
+describe('stage-2 animated GLB export', () => {
+  it('replays the harness poses exactly', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { GLTFLoader } = await import('three/examples/jsm/loaders/GLTFLoader.js');
+    const { writeAnimatedGlb } = await import('../tools/deform-harness/anim-glb.mjs');
+    const prep = await prepare(GLB, { fps: 30 });
+    const frames = [0, 100, 300, 600, 900, prep.frames.length - 1];
+    const poses = {
+      fps: 30,
+      bones: prep.body.boneNames,
+      frames: prep.frames.map((fr) => {
+        prep.poser.apply(fr.pose);
+        return { q: prep.body.bones.map((b) => b.quaternion.toArray()), hips: prep.body.bones[prep.body.boneNames.indexOf('hips')].position.toArray() };
+      }),
+    };
+    const out = join(mkdtempSync(join(tmpdir(), 'anim-')), 'anim.glb');
+    writeAnimatedGlb(GLB, poses, out, 'representative');
+    const g = await new GLTFLoader().parseAsync(new Uint8Array(readFileSync(out)).buffer, '');
+    let mesh;
+    g.scene.traverse((o) => { if (o.isSkinnedMesh && o.name === prep.body.meshName && !mesh) mesh = o; });
+    const mixer = new THREE.AnimationMixer(g.scene);
+    mixer.clipAction(g.animations[0]).play();
+    const bm = new Float32Array(prep.body.bones.length * 16);
+    const m = new THREE.Matrix4();
+    const a = new Float32Array(prep.body.vertexCount * 3);
+    const b = new Float32Array(prep.body.vertexCount * 3);
+    let worst = 0;
+    for (const f of frames) {
+      mixer.setTime(f / 30);
+      g.scene.updateMatrixWorld(true);
+      mesh.skeleton.bones.forEach((bone, i) => { m.multiplyMatrices(bone.matrixWorld, mesh.skeleton.boneInverses[i]); bm.set(m.elements, i * 16); });
+      skinLBS(prep.body, bm, a);
+      skinLBS(prep.body, prep.frames[f].boneMatrices, b);
+      for (let i = 0; i < a.length; i++) worst = Math.max(worst, Math.abs(a[i] - b[i]));
+    }
+    expect(worst).toBeLessThan(1e-5);
+  });
+});
+
+describe('stage-2 UE dump import', () => {
+  it('finds axes/units, remaps shuffled vertices, checks frame alignment and the LBS guard', async () => {
+    const { writeFileSync, mkdirSync } = await import('node:fs');
+    const { importDump } = await import('../tools/deform-harness/ue-import.mjs');
+    const prep = await prepare(GLB, { fps: 30 });
+    const n = prep.body.vertexCount;
+    const lbsFrames = prep.frames.map((fr) => skinLBS(prep.body, fr.boneMatrices, new Float32Array(n * 3)));
+    // UE-like: centimetres, Z up, X/Y swapped, vertices in reverse order plus one extra seam duplicate
+    const order = Array.from({ length: n }, (_, i) => n - 1 - i).concat([0]);
+    const toUe = (p) => { const o = new Float32Array(order.length * 3); order.forEach((i, j) => { o[j * 3] = -p[i * 3 + 2] * 100; o[j * 3 + 1] = p[i * 3] * 100; o[j * 3 + 2] = p[i * 3 + 1] * 100; }); return o; };
+    const write = (shift) => {
+      const dir = mkdtempSync(join(tmpdir(), 'uedump-'));
+      const fc = lbsFrames.length;
+      const frames = new Float32Array(fc * order.length * 3);
+      for (let f = 0; f < fc; f++) frames.set(toUe(lbsFrames[Math.min(fc - 1, Math.max(0, f + shift))]), f * order.length * 3);
+      writeFileSync(join(dir, 'meta.json'), JSON.stringify({ vertexCount: order.length, frameCount: fc, loops: 1, fps: 30 }));
+      writeFileSync(join(dir, 'rest.f32'), Buffer.from(toUe(prep.body.rest).buffer));
+      writeFileSync(join(dir, 'frames.f32'), Buffer.from(frames.buffer));
+      return dir;
+    };
+    const r = importDump({ dump: write(0), body: prep.body, lbsFrames, restTolerance: 1e-4 });
+    expect(r.record.transform.scale).toBe(0.01);
+    expect(r.record.restWorstMm).toBeLessThan(0.01);
+    expect(r.record.maxDistanceFromLbsMm).toBeLessThan(0.01);
+    for (let i = 0; i < n * 3; i++) expect(Math.abs(r.frames[500 * n * 3 + i] - lbsFrames[500][i])).toBeLessThan(1e-5);
+    expect(() => importDump({ dump: write(1), body: prep.body, lbsFrames, restTolerance: 1e-4 })).toThrow(/frame alignment/);
+  });
+});
