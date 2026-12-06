@@ -1,0 +1,40 @@
+{
+  "$comment": "Thresholds are frozen before any measurement (spec 2026-12-06). Changing a threshold after seeing numbers invalidates that measurement; tests/deform-harness.test.ts pins these values.",
+  "schemaVersion": 1,
+  "thresholds": {
+    "frameTimeMs": {
+      "p95Max": 1.1,
+      "basis": "VR 90 Hz frame budget 11.1 ms x 10 % share for body deformation"
+    },
+    "unseenPoseErrorMm": {
+      "medianMax": 2,
+      "p95Max": 5,
+      "maxMax": 10,
+      "basis": "per-vertex Euclidean distance to the reference (conventional) solver output, validation segments only, every loop"
+    }
+  },
+  "registeredMetrics": [
+    { "id": "frameTime", "stats": ["median", "p95", "max"], "unit": "ms", "threshold": "thresholds.frameTimeMs" },
+    { "id": "unseenPoseError", "stats": ["median", "p95", "max"], "unit": "mm", "threshold": "thresholds.unseenPoseErrorMm", "perLoop": true },
+    { "id": "partVolumeRatio", "stats": ["median", "min", "max"], "unit": "ratio (candidate / reference)", "threshold": null },
+    { "id": "temporalJitter", "stats": ["median", "p95", "max"], "unit": "mm", "segment": 1, "threshold": null },
+    { "id": "selfIntersection", "stats": ["framesAboveReference", "maxExcessPairs"], "unit": "intersecting triangle pairs", "threshold": "candidate count <= reference count in every frame" },
+    { "id": "nonFinite", "stats": ["count"], "unit": "vertices", "threshold": "0" }
+  ],
+  "split": {
+    "unit": "segment",
+    "validationSegmentsFixed": [7],
+    "validationSegmentsFixedReason": "segment 7 (squat -> stand) is the out-of-distribution probe and goes wholly to validation",
+    "segments1to6": "UNSPECIFIED: the spec does not assign segments 1-6; pass --validation to choose, the choice is recorded in every report"
+  },
+  "run": {
+    "loops": 5,
+    "warmupLoops": 1,
+    "fps": 30
+  },
+  "cacheRestTolerance": 0.0001,
+  "knownLimits": [
+    "Collision (body-garment, body-body contact response) is not a measurement point in stage 1; recorded as a known limit only.",
+    "Cloth is out of scope for stage 1 (body deformation only)."
+  ]
+}
