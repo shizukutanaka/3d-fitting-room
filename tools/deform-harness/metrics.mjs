@@ -128,13 +128,16 @@ function segTri(p, q, a, b, c) {
 /**
  * Number of intersecting triangle pairs that share no (welded) vertex.
  * Uniform-grid broad phase, edge-vs-triangle narrow phase (coplanar
- * contact is not counted). Returns { pairs, perPart: Map<part, pairs> }.
+ * contact is not counted). Triangles with a non-finite vertex are not tested
+ * and are counted in `skipped`. Returns { pairs, perPart: Map<part, pairs>, skipped }.
  */
 export function selfIntersections(pos, index, weld, triPart, cell = 0.02) {
   const nt = index.length / 3;
   const P = (i) => [pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]];
   const grid = new Map();
   const boxes = new Int32Array(nt * 6);
+  const skip = new Uint8Array(nt);
+  let skipped = 0;
   for (let t = 0; t < nt; t++) {
     let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
     for (let k = 0; k < 3; k++) {
@@ -142,6 +145,11 @@ export function selfIntersections(pos, index, weld, triPart, cell = 0.02) {
       x0 = Math.min(x0, pos[i]); x1 = Math.max(x1, pos[i]);
       y0 = Math.min(y0, pos[i + 1]); y1 = Math.max(y1, pos[i + 1]);
       z0 = Math.min(z0, pos[i + 2]); z1 = Math.max(z1, pos[i + 2]);
+    }
+    if (![x0, y0, z0, x1, y1, z1].every(Number.isFinite)) {
+      skip[t] = 1;
+      skipped++;
+      continue;
     }
     const b = [Math.floor(x0 / cell), Math.floor(y0 / cell), Math.floor(z0 / cell), Math.floor(x1 / cell), Math.floor(y1 / cell), Math.floor(z1 / cell)];
     boxes.set(b, t * 6);
@@ -156,6 +164,7 @@ export function selfIntersections(pos, index, weld, triPart, cell = 0.02) {
   let pairs = 0;
   const perPart = new Map();
   for (let t = 0; t < nt; t++) {
+    if (skip[t]) continue;
     const ia = [index[t * 3], index[t * 3 + 1], index[t * 3 + 2]];
     const wa = ia.map((i) => weld[i]);
     const A = ia.map(P);
@@ -181,7 +190,7 @@ export function selfIntersections(pos, index, weld, triPart, cell = 0.02) {
       }
     }
   }
-  return { pairs, perPart };
+  return { pairs, perPart, skipped };
 }
 
 /**

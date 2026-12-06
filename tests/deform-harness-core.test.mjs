@@ -41,6 +41,10 @@ describe('deform harness metrics', () => {
     const per = new Map([['thigh.L|thigh.L', 3], ['shin.L|thigh.L', 4], ['forearm.L|thigh.L', 5]]);
     expect(classifyIntersections(per, [['thigh.L', 'shin.L']])).toEqual({ joint: 7, contact: 5 });
   });
+  it('self-intersection skips non-finite triangles instead of hanging', () => {
+    const pos = new Float32Array([0,0,0, 1,0,0, Infinity,1,0]);
+    expect(selfIntersections(pos, new Uint32Array([0,1,2]), weldMap(pos), ['a']).skipped).toBe(1);
+  });
   it('error threshold is checked on every loop and rejects non-finite output', () => {
     const th = { medianMax: 2, p95Max: 5, maxMax: 10 };
     expect(evaluateError([{ median: 1, p95: 4, max: 9, nonFinite: 0 }], th).pass).toBe(true);

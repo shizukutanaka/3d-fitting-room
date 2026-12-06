@@ -121,7 +121,10 @@ export async function measure(opts) {
   }
 
   log(`body ${body.meshName}: ${body.vertexCount} vertices, ${body.index.length / 3} triangles; ${frames.length} frames; sequence ${hash.slice(0, 12)}`);
-  const countIx = (pos) => classifyIntersections(selfIntersections(pos, body.index, weld, triPart).perPart, PART_JOINTS);
+  const countIx = (pos) => {
+    const r = selfIntersections(pos, body.index, weld, triPart);
+    return { ...classifyIntersections(r.perPart, PART_JOINTS), skipped: r.skipped };
+  };
   const restIx = countIx(body.rest);
   const restVol = partVolumes(body.rest, body.index, triPart, restAnchors);
 
@@ -142,7 +145,7 @@ export async function measure(opts) {
     const volRest = new Map();
     const jitter = [];
     let nonFinite = 0;
-    const ix = { framesAboveReference: 0, maxExcessPairs: 0, checked: 0, perSegmentMax: {}, contactPerSegmentMax: {} };
+    const ix = { framesAboveReference: 0, maxExcessPairs: 0, nonFiniteFrames: 0, checked: 0, perSegmentMax: {}, contactPerSegmentMax: {} };
     const noteContact = (seg, local, c) => {
       const s = ix.contactPerSegmentMax[seg];
       if (!s || c > s.maxPairs) ix.contactPerSegmentMax[seg] = { maxPairs: c, frame: local };
@@ -192,8 +195,9 @@ export async function measure(opts) {
               noteContact(fr.seg, fr.local, c.contact);
               const excess = c.joint - refIx.get(f).joint;
               ix.checked++;
-              if (excess > 0) ix.framesAboveReference++;
-              ix.maxExcessPairs = Math.max(ix.maxExcessPairs, excess);
+              if (c.skipped) ix.nonFiniteFrames++;
+              if (excess > 0 || c.skipped) ix.framesAboveReference++;
+              if (!c.skipped) ix.maxExcessPairs = Math.max(ix.maxExcessPairs, excess);
             }
           }
           prev = Float32Array.from(pos);
