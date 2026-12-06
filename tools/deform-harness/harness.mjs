@@ -129,9 +129,11 @@ export async function measure(opts) {
   const restVol = partVolumes(body.rest, body.index, triPart, restAnchors);
 
   const refIx = new Map();
-  if (truth) {
-    for (let f = 0; f < frames.length; f += stride) refIx.set(f, countIx(truth.frame(0, f)));
-  }
+  const refIxAt = (loop, f) => {
+    const k = `${truth.loops > 1 ? loop : 0}:${f}`;
+    if (!refIx.has(k)) refIx.set(k, countIx(truth.frame(loop, f)));
+    return refIx.get(k);
+  };
 
   const results = [];
   for (const m of methods) {
@@ -190,10 +192,13 @@ export async function measure(opts) {
               volRatio.get(k).push(vc.get(p) / vr.get(p));
             }
             if (fr.seg === 1 && fr.local > 0) jitterMm(pos, ref, prev, prevRef, jitter);
-            if (f % stride === 0) {
+          }
+          // stateless in-process methods repeat loop 0 exactly; caches with several loops may drift
+          if (f % stride === 0 && (loop === 0 || (!m.inProcess && m.cache.loops > 1) || truth.loops > 1)) {
+            {
               const c = countIx(pos);
               noteContact(fr.seg, fr.local, c.contact);
-              const excess = c.joint - refIx.get(f).joint;
+              const excess = c.joint - refIxAt(loop, f).joint;
               ix.checked++;
               if (c.skipped) ix.nonFiniteFrames++;
               if (excess > 0 || c.skipped) ix.framesAboveReference++;
