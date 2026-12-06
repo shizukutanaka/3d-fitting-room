@@ -48,7 +48,7 @@ export function writeCache(dir, manifest, frames, rest) {
  * Opens and validates a cache against the body and pose sequence.
  * Throws with every problem found, never silently adapts.
  */
-export function openCache(dir, { body, sequenceHash, frameCount, validationSegments, restTolerance }) {
+export function openCache(dir, { body, sequenceHash, frameCount, validationSegments, restTolerance, loops, segmentIds }) {
   const manifest = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8'));
   const problems = missingFields(manifest).map((f) => `manifest is missing "${f}"`);
   if (manifest.poseSequenceHash && manifest.poseSequenceHash !== sequenceHash)
@@ -56,6 +56,8 @@ export function openCache(dir, { body, sequenceHash, frameCount, validationSegme
   if (manifest.vertexCount && manifest.vertexCount !== body.vertexCount)
     problems.push(`vertexCount ${manifest.vertexCount} != body ${body.vertexCount}`);
   if (manifest.frameCount && manifest.frameCount !== frameCount) problems.push(`frameCount ${manifest.frameCount} != sequence ${frameCount}`);
+  if (manifest.loops && manifest.loops !== 1 && manifest.loops < loops)
+    problems.push(`cache holds ${manifest.loops} loops but ${loops} are measured (use loops = 1 for a stateless producer, or regenerate)`);
   if (manifest.kind === 'candidate' && Array.isArray(manifest.trainingSegments)) {
     const leak = manifest.trainingSegments.filter((s) => validationSegments.includes(s));
     if (leak.length) problems.push(`trained on validation segment(s) ${leak.join(', ')}`);
@@ -81,7 +83,7 @@ export function openCache(dir, { body, sequenceHash, frameCount, validationSegme
     manifest,
     loops: manifest.loops,
     frame(loop, f) {
-      const l = Math.min(loop, manifest.loops - 1);
+      const l = manifest.loops === 1 ? 0 : loop;
       return frames.subarray(l * stride + f * n3, l * stride + (f + 1) * n3);
     },
   };

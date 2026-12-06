@@ -109,7 +109,7 @@ export async function measure(opts) {
   const triPart = trianglePart(body.index, body.vertexPart);
   const weld = weldMap(body.rest);
   const stride = opts.intersectionStride ?? 1;
-  const cacheCtx = { body, sequenceHash: hash, frameCount: frames.length, validationSegments: validation, restTolerance: config.cacheRestTolerance };
+  const cacheCtx = { body, sequenceHash: hash, frameCount: frames.length, validationSegments: validation, restTolerance: config.cacheRestTolerance, loops, segmentIds: segments.map((s) => s.id) };
   const truth = opts.truth ? openCache(opts.truth, cacheCtx) : null;
   if (truth && truth.manifest.kind !== 'reference') throw new Error(`${opts.truth}: kind must be "reference"`);
   const methods = [];
