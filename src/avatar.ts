@@ -37,6 +37,7 @@ import {
   fitPartIndex,
   type GarmentFitField,
 } from './fitoffset';
+import { createNeuralCorrectiveRuntime, NEURAL_CORRECTIVE_GARMENTS, type NeuralCorrectiveRuntime } from './neuralcorrective';
 import { isDress, type BottomStyle, type OuterStyle, type PoseId, type ShoeStyle, type TopStyle } from './outfit';
 import {
   buildSpringBoneSpec,
@@ -1134,6 +1135,8 @@ interface LoadedFigure {
   fitFields: Map<string, GarmentFitField>;
   /** Live Verlet spring-bone solver sharing the VRMC_springBone spec. */
   springs?: SpringBoneRuntime;
+  /** Pose-space neural soft-tissue corrective runtime. */
+  neural?: NeuralCorrectiveRuntime;
 }
 
 /** Shallow-clone a BufferGeometry shell sharing all attributes/index/morphs
@@ -1456,6 +1459,7 @@ export function buildAvatar(
     let eyeBox: THREE.Box3 | null = null;
     const masked: LoadedFigure['masked'] = [];
     const ownedGeometries = new Set<THREE.BufferGeometry>();
+    const neuralMeshes: THREE.SkinnedMesh[] = [];
     const mask = (m: THREE.SkinnedMesh, kind: 'body' | 'base') => {
       const full = maskBody ? ownIndex(m, ownedGeometries) : null;
       if (full) masked.push({ mesh: m, full, cover: asset.cover[kind] });
@@ -1475,8 +1479,10 @@ export function buildAvatar(
         materials.set(id, mat);
         garments.set(id, m);
         m.visible = id === 'base';
+        const neuralTarget = NEURAL_CORRECTIVE_GARMENTS.has(id);
+        if (asset.fitOffsets.has(id) || neuralTarget) ownPosition(m, ownedGeometries);
+        if (neuralTarget) neuralMeshes.push(m);
         if (id === 'base') mask(m, 'base');
-        else if (asset.fitOffsets.has(id)) ownPosition(m, ownedGeometries);
       } else if (isHairMesh(o, matName)) {
         if (Array.isArray(m.material)) {
           for (const mat of m.material) applyHairCutoutRule(mat);
@@ -1484,7 +1490,11 @@ export function buildAvatar(
           applyHairCutoutRule(m.material);
         }
       } else {
-        if (matName === 'mannequin') mask(m, 'body');
+        if (matName === 'mannequin') {
+          mask(m, 'body');
+          ownPosition(m, ownedGeometries);
+          neuralMeshes.push(m);
+        }
         m.material = matName === 'eye' ? eye : body;
         m.geometry.computeBoundingBox();
         const b = m.geometry.boundingBox!.clone().applyMatrix4(m.matrixWorld);
@@ -1541,6 +1551,7 @@ export function buildAvatar(
       fitFields: asset.fitOffsets,
       springs: maskBody ? attachSprings(group, bones, garments, height, ownedGeometries) : undefined,
     };
+    loaded.neural = createNeuralCorrectiveRuntime(neuralMeshes, bones);
     (loaded as LoadedFigure & { eyeBox: THREE.Box3 | null; box: THREE.Box3 }).eyeBox = eyeBox;
     (loaded as LoadedFigure & { box: THREE.Box3 }).box = box;
     return loaded;
@@ -1678,6 +1689,7 @@ export function buildAvatar(
     f.body.color.copy(MANNEQUIN_BASE).lerp(new THREE.Color(skinColorForTone(character.skinTone)), 0.35);
     f.eye.color.copy(f.body.color).multiplyScalar(EYE_SHADE);
     applyFitOffsets();
+    f.neural?.captureBasePositions();
     applyHeels();
     root.updateMatrixWorld(true);
     f.springs?.reset();
@@ -1858,6 +1870,15 @@ export function buildAvatar(
       gazePitch *= 0.95;
     }
     setJoint(j.head, now.head[0] + gazePitch, now.head[1] + gazeYaw, now.head[2]);
+    current.neural?.apply({
+      leftShoulderFlex: now.ls[0],
+      leftShoulderAbduction: now.ls[2] - current.restAbd.l,
+      leftElbowFlexion: -now.le[0],
+      rightShoulderFlex: now.rs[0],
+      rightShoulderAbduction: now.rs[2] - current.restAbd.r,
+      rightElbowFlexion: -now.re[0],
+      breath: Math.sin(timeSec * 1.6),
+    });
     current.group.rotation.y = Math.sin(timeSec * 0.31) * 0.015;
     if (current.springs) {
       const dt = lastTickSec === null ? 0 : Math.min(0.05, Math.max(0, timeSec - lastTickSec));

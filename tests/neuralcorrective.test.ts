@@ -1,0 +1,197 @@
+import { readFileSync } from 'node:fs';
+import * as THREE from 'three';
+import { describe, expect, it, vi } from 'vitest';
+import { DEFAULT_CHARACTER } from '../src/character';
+import {
+  NEURAL_OUTPUT_NAMES,
+  createNeuralCorrectiveRuntime,
+  inferNeuralCorrectives,
+  normalizeNeuralPose,
+  type NeuralPoseInput,
+} from '../src/neuralcorrective';
+import { DEFAULT_OUTFIT, type Outfit } from '../src/outfit';
+
+const NEUTRAL: NeuralPoseInput = {
+  leftShoulderFlex: 0,
+  leftShoulderAbduction: 0,
+  leftElbowFlexion: 0,
+  rightShoulderFlex: 0,
+  rightShoulderAbduction: 0,
+  rightElbowFlexion: 0,
+  breath: 0,
+};
+
+function outputIndex(name: string): number {
+  return NEURAL_OUTPUT_NAMES.indexOf(name);
+}
+
+describe('neural corrective network', () => {
+  it('normalizes and clamps semantic pose inputs', () => {
+    const x = normalizeNeuralPose({
+      ...NEUTRAL,
+      leftShoulderFlex: 0.6,
+      leftShoulderAbduction: 99,
+      leftElbowFlexion: -99,
+      breath: 2,
+    });
+    expect(x[0]).toBeCloseTo(0.5, 6);
+    expect(x[1]).toBe(1);
+    expect(x[2]).toBe(-1);
+    expect(x[6]).toBe(1);
+  });
+
+  it('is exactly zero at neutral and excites the matching channels for elbow flexion', () => {
+    const zero = inferNeuralCorrectives(NEUTRAL);
+    for (const v of zero) expect(Math.abs(v)).toBeLessThan(1e-7);
+
+    const left = inferNeuralCorrectives({ ...NEUTRAL, leftElbowFlexion: 1.8 });
+    const right = inferNeuralCorrectives({ ...NEUTRAL, rightElbowFlexion: 1.8 });
+    expect(left[outputIndex('leftElbow')]).toBeGreaterThan(0.35);
+    expect(Math.abs(left[outputIndex('rightElbow')])).toBeLessThan(0.08);
+    expect(right[outputIndex('rightElbow')]).toBeGreaterThan(0.35);
+    expect(Math.abs(right[outputIndex('leftElbow')])).toBeLessThan(0.08);
+  });
+
+  it('shoulder and breathing channels are signed by the intended motion', () => {
+    const raised = inferNeuralCorrectives({ ...NEUTRAL, rightShoulderAbduction: 1.8 });
+    expect(raised[outputIndex('rightShoulder')]).toBeGreaterThan(0.25);
+    const inhale = inferNeuralCorrectives({ ...NEUTRAL, breath: 1 });
+    const exhale = inferNeuralCorrectives({ ...NEUTRAL, breath: -1 });
+    expect(inhale[outputIndex('chestBreath')]).toBeGreaterThan(0.35);
+    expect(exhale[outputIndex('chestBreath')]).toBeLessThan(-0.35);
+  });
+});
+
+describe('neural corrective displacement fields', () => {
+  it('builds localized elbow displacement on a skinned test mesh', () => {
+    const upper = new THREE.Bone();
+    upper.name = 'leftUpperArm';
+    upper.position.set(0, 1.2, 0);
+    const lower = new THREE.Bone();
+    lower.name = 'leftLowerArm';
+    lower.position.set(0, -0.28, 0);
+    upper.add(lower);
+    upper.updateMatrixWorld(true);
+
+    const geo = new THREE.BufferGeometry();
+    const positions = new Float32Array([
+      0.04, 0.93, 0, // near elbow
+      0.04, 1.45, 0, // far up the body
+    ]);
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array([1, 0, 0, 1, 0, 0]), 3));
+    geo.setAttribute('skinIndex', new THREE.BufferAttribute(new Uint16Array([1, 0, 0, 0, 0, 0, 0, 0]), 4));
+    geo.setAttribute('skinWeight', new THREE.BufferAttribute(new Float32Array([1, 0, 0, 0, 1, 0, 0, 0]), 4));
+    const mesh = new THREE.SkinnedMesh(geo, new THREE.MeshBasicMaterial());
+    mesh.bind(new THREE.Skeleton([upper, lower]));
+
+    const rt = createNeuralCorrectiveRuntime([mesh], new Map([
+      ['leftUpperArm', upper],
+      ['leftLowerArm', lower],
+    ]));
+    const near = rt.channelDisplacement(0, 'leftElbow', 0);
+    const far = rt.channelDisplacement(0, 'leftElbow', 1);
+    expect(Math.hypot(...near)).toBeGreaterThan(0.004);
+    expect(Math.hypot(...far)).toBeLessThan(0.0005);
+
+    const originalX = positions[0];
+    const result = rt.apply({ ...NEUTRAL, leftElbowFlexion: 2.0 });
+    expect(result.maxCoefficient).toBeGreaterThan(0.3);
+    expect(result.maxDisplacement).toBeGreaterThan(0.001);
+    const pos = geo.getAttribute('position');
+    expect(pos.getX(0)).not.toBeCloseTo(originalX, 5);
+    rt.reset();
+    expect(pos.getX(0)).toBeCloseTo(originalX, 7);
+  });
+});
+
+// Live-rig integration. DOM/canvas/fetch stubs mirror wardrobe.test.ts.
+const canvasStub = { width: 0, height: 0, style: {}, getContext: () => ctxStub };
+const ctxStub: unknown = new Proxy(function () {}, {
+  get: (_t, prop) => (prop === 'canvas' ? canvasStub : ctxStub),
+  set: () => true,
+  apply: () => ctxStub,
+});
+(globalThis as { document?: unknown }).document = {
+  createElement: (tag: string) => (tag === 'canvas' ? canvasStub : {}),
+};
+vi.stubEnv('BASE_URL', 'http://test.invalid/');
+(globalThis as { ProgressEvent?: unknown }).ProgressEvent ??= class extends Event {
+  lengthComputable = false;
+  loaded = 0;
+  total = 0;
+};
+const realFetch = globalThis.fetch;
+globalThis.fetch = (async (input: RequestInfo | URL) => {
+  const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+  const m = /\/models\/(.+)$/.exec(url);
+  if (!m) return realFetch(input);
+  const buf = readFileSync(new URL(`../public/models/${m[1]}`, import.meta.url));
+  return new Response(buf, { status: 200 });
+}) as typeof fetch;
+
+const { buildAvatar } = await import('../src/avatar');
+const { applyOutfit } = await import('../src/items');
+
+describe('live avatar neural corrective integration', { timeout: 30000 }, () => {
+  it('rewrites bind-pose positions near the posed elbow without moving distant head vertices', async () => {
+    const outfit: Outfit = {
+      ...DEFAULT_OUTFIT,
+      pose: 'peace',
+      character: { ...DEFAULT_CHARACTER },
+    };
+    const rig = buildAvatar(outfit.character);
+    applyOutfit(rig, outfit);
+    await rig.ready;
+    rig.tick(0);
+
+    const body = rig.root.getObjectByName('GEO-body_female_realistic') as THREE.SkinnedMesh;
+    expect(body?.isSkinnedMesh).toBe(true);
+    const pos = body.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const before = new Float32Array(pos.array as Float32Array);
+
+    // Peace raises the right arm and bends the right elbow. Ease most of the way there.
+    for (let i = 1; i <= 50; i++) rig.tick(i / 60);
+
+    let elbowMax = 0;
+    let headMax = 0;
+    for (let i = 0; i < pos.count; i++) {
+      const dx = pos.getX(i) - before[i * 3];
+      const dy = pos.getY(i) - before[i * 3 + 1];
+      const dz = pos.getZ(i) - before[i * 3 + 2];
+      const d = Math.hypot(dx, dy, dz);
+      const x = before[i * 3];
+      const y = before[i * 3 + 1];
+      const z = before[i * 3 + 2];
+      if (x < -0.12 && x > -0.42 && y > 0.75 && y < 1.25) elbowMax = Math.max(elbowMax, d);
+      if (y > 1.42 && Math.abs(x) < 0.12 && z > -0.02) headMax = Math.max(headMax, d);
+    }
+    expect(elbowMax).toBeGreaterThan(0.001);
+    expect(headMax).toBeLessThan(elbowMax * 0.2);
+  });
+
+  it('breathing produces a small signed chest correction while preserving finite positions', async () => {
+    const rig = buildAvatar(DEFAULT_OUTFIT.character);
+    applyOutfit(rig, DEFAULT_OUTFIT);
+    await rig.ready;
+    rig.tick(0);
+    const body = rig.root.getObjectByName('GEO-body_female_realistic') as THREE.SkinnedMesh;
+    const pos = body.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const before = new Float32Array(pos.array as Float32Array);
+
+    rig.tick(Math.PI / 3.2); // breath = sin(pi/2) = 1
+    let chestMax = 0;
+    let finite = true;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i);
+      const y = pos.getY(i);
+      const z = pos.getZ(i);
+      if (!Number.isFinite(x + y + z)) finite = false;
+      const d = Math.hypot(x - before[i * 3], y - before[i * 3 + 1], z - before[i * 3 + 2]);
+      if (y > 1.05 && y < 1.32 && Math.abs(x) < 0.22) chestMax = Math.max(chestMax, d);
+    }
+    expect(finite).toBe(true);
+    expect(chestMax).toBeGreaterThan(0.0002);
+    expect(chestMax).toBeLessThan(0.006);
+  });
+});
