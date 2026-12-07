@@ -2020,6 +2020,10 @@ function applyStaticTexts(): void {
   document.getElementById('footer-principle')!.textContent = t('principle.note');
   document.getElementById('btn-photo')!.textContent = t('ui.savePhoto');
   document.getElementById('btn-copy-link')!.textContent = t('ui.copyLink');
+  document.getElementById('btn-qr-link')!.textContent = t('ui.qrLink');
+  document.getElementById('qr-title')!.textContent = t('qr.title');
+  document.getElementById('qr-image')!.setAttribute('alt', t('qr.alt'));
+  document.getElementById('btn-qr-close')!.textContent = t('ui.close');
   document.getElementById('btn-random')!.textContent = t('ui.random');
   document.getElementById('btn-spin')!.textContent = t('ui.spin');
   document.getElementById('btn-reset-view')!.textContent = t('ui.resetView');
@@ -2086,6 +2090,22 @@ document.getElementById('btn-copy-link')!.addEventListener('click', () => {
   } catch {
     showToast(t('ui.seedInvalid'));
   }
+});
+document.getElementById('btn-qr-link')!.addEventListener('click', () => {
+  void (async () => {
+    const url = buildShareUrl(location.href, encodeSeed(outfit));
+    const qr = await import('qrcode');
+    const dataUrl = await qr.toDataURL(url, { errorCorrectionLevel: 'M', margin: 1, width: 320 });
+    (document.getElementById('qr-image') as HTMLImageElement).src = dataUrl;
+    document.getElementById('qr-url')!.textContent = url;
+    document.getElementById('qr-overlay')!.hidden = false;
+  })().catch(() => showToast(t('ui.seedInvalid')));
+});
+document.getElementById('btn-qr-close')!.addEventListener('click', () => {
+  document.getElementById('qr-overlay')!.hidden = true;
+});
+document.getElementById('qr-overlay')!.addEventListener('click', (event) => {
+  if (event.target === event.currentTarget) document.getElementById('qr-overlay')!.hidden = true;
 });
 document.getElementById('btn-random')!.addEventListener('click', () => {
   // Randomize the outfit, not the person — name included.
@@ -2155,6 +2175,9 @@ window.addEventListener('resize', () => stage.resize());
 // from.
 if (sharedSeed && decodeSeed(sharedSeed)) {
   recordEvent('restore', encodeSeed(outfit));
+  // Opening the link makes that person this device's current person too,
+  // even when the receiver closes or reloads before making another edit.
+  persist();
 } else if (lineageEvents.length === 0) {
   recordEvent('create', encodeSeed(outfit));
 }
