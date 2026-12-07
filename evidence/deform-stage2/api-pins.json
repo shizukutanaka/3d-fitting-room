@@ -1,0 +1,3768 @@
+{
+ "engine": "C:\\Program Files\\Epic Games\\UE_5.8\\Engine",
+ "nodes": {
+  "FChaosClothAssetSkeletalMeshImportNode_v2": {
+   "file": "Plugins\\ChaosClothAssetDataflowNodes\\Source\\ChaosClothAssetDataflowNodes\\Public\\ChaosClothAsset\\SkeletalMeshImportNode.h",
+   "base": "FDataflowNode",
+   "define": "FChaosClothAssetSkeletalMeshImportNode_v2, \"SkeletalMeshImport\", \"Cloth\", \"Cloth Skeletal Mesh Import\"",
+   "properties": [
+    {
+     "meta": "Meta = (DataflowOutput)",
+     "decl": "FManagedArrayCollection Collection"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Skeletal Mesh Import\", Meta = (DataflowInput)",
+     "decl": "TObjectPtr<const USkeletalMesh> SkeletalMesh"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Skeletal Mesh Import\", Meta = (ButtonImage = \"Persona.ReimportAsset\", DisplayName = \"Reimport Asset\")",
+     "decl": "FDataflowFunctionProperty Reimport"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Skeletal Mesh Import\"",
+     "decl": "bool bImportSimMesh = true"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Skeletal Mesh Import\"",
+     "decl": "bool bImportRenderMesh = true"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Skeletal Mesh Import\", Meta = (ClampMin = \"0\", DisplayName = \"LOD Index\")",
+     "decl": "int32 LODIndex = 0"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Skeletal Mesh Import\"",
+     "decl": "bool bImportSingleSection = false"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Skeletal Mesh Import\", Meta = (ClampMin = \"0\", EditCondition = \"bImportSingleSection\")",
+     "decl": "int32 SectionIndex = 0"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Skeletal Mesh Import\", Meta = (ClampMin = \"-1\", EditCondition = \"bImportSimMesh\")",
+     "decl": "int32 UVChannel = 0"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Skeletal Mesh Import\", Meta = (AllowPreserveRatio, EditCondition = \"bImportSimMesh && UVChannel != INDEX_NONE\")",
+     "decl": "FVector2f UVScale = { 1.f, 1.f }"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Skeletal Mesh Import\"",
+     "decl": "bool bSetPhysicsAsset = false"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Skeletal Mesh Import\", Meta = (EditCondition = \"bImportSimMesh\")",
+     "decl": "bool bImportSimMorphTargets = false"
+    }
+   ],
+   "connections": []
+  },
+  "FDataflowDebugDrawSkeletonObject": {
+   "file": "Plugins\\Dataflow\\Source\\DataflowNodes\\Public\\Dataflow\\DataflowSkeletalMeshNodes.h",
+   "base": "FDataflowDebugDrawBaseObject",
+   "define": null,
+   "properties": [],
+   "connections": []
+  },
+  "FGetSkeletalMeshDataflowNode": {
+   "file": "Plugins\\Dataflow\\Source\\DataflowNodes\\Public\\Dataflow\\DataflowSkeletalMeshNodes.h",
+   "base": "FDataflowNode",
+   "define": "FGetSkeletalMeshDataflowNode, \"SkeletalMesh\", \"General\", \"Skeletal Mesh\"",
+   "properties": [
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (DataflowOutput, DisplayName = \"SkeletalMesh\")",
+     "decl": "TObjectPtr<const USkeletalMesh> SkeletalMesh = nullptr"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\"",
+     "decl": "FName PropertyName = \"SkeletalMesh\""
+    }
+   ],
+   "connections": [
+    [
+     "Output",
+     "SkeletalMesh"
+    ]
+   ]
+  },
+  "FGetSkeletonDataflowNode": {
+   "file": "Plugins\\Dataflow\\Source\\DataflowNodes\\Public\\Dataflow\\DataflowSkeletalMeshNodes.h",
+   "base": "FDataflowNode",
+   "define": "FGetSkeletonDataflowNode, \"Skeleton\", \"General\", \"Skeletal Mesh\"",
+   "properties": [
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (DataflowOutput, DisplayName = \"Skeleton\")",
+     "decl": "TObjectPtr<const USkeleton> Skeleton = nullptr"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\"",
+     "decl": "FName PropertyName = \"Skeleton\""
+    }
+   ],
+   "connections": [
+    [
+     "Output",
+     "Skeleton"
+    ]
+   ]
+  },
+  "FSkeletalMeshBoneDataflowNode": {
+   "file": "Plugins\\Dataflow\\Source\\DataflowNodes\\Public\\Dataflow\\DataflowSkeletalMeshNodes.h",
+   "base": "FDataflowNode",
+   "define": "FSkeletalMeshBoneDataflowNode, \"SkeletalMeshBone\", \"General\", \"Skeletal Mesh\"",
+   "properties": [
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\"",
+     "decl": "FName BoneName"
+    },
+    {
+     "meta": "meta = (DataflowInput, DisplayName = \"SkeletalMesh\")",
+     "decl": "TObjectPtr<const USkeletalMesh> SkeletalMesh = nullptr"
+    },
+    {
+     "meta": "meta = (DataflowOutput, DisplayName = \"Index\")",
+     "decl": "int BoneIndexOut = INDEX_NONE"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\"",
+     "decl": "FName PropertyName = \"Overrides\""
+    }
+   ],
+   "connections": [
+    [
+     "Input",
+     "SkeletalMesh"
+    ],
+    [
+     "Output",
+     "BoneIndexOut"
+    ]
+   ]
+  },
+  "FSkeletalMeshReferenceTransformDataflowNode": {
+   "file": "Plugins\\Dataflow\\Source\\DataflowNodes\\Public\\Dataflow\\DataflowSkeletalMeshNodes.h",
+   "base": "FDataflowNode",
+   "define": "FSkeletalMeshReferenceTransformDataflowNode, \"SkeletalMeshReferenceTransform\", \"General\", \"Skeletal Mesh\"",
+   "properties": [
+    {
+     "meta": "meta = (DataflowInput, DisplayName = \"SkeletalMesh\")",
+     "decl": "TObjectPtr<const USkeletalMesh> SkeletalMeshIn = nullptr"
+    },
+    {
+     "meta": "meta = (DataflowInput, DisplayName = \"Index\")",
+     "decl": "int32 BoneIndexIn = INDEX_NONE"
+    },
+    {
+     "meta": "meta = (DataflowOutput, DisplayName = \"Transform\")",
+     "decl": "FTransform TransformOut = FTransform::Identity"
+    }
+   ],
+   "connections": [
+    [
+     "Input",
+     "SkeletalMeshIn"
+    ],
+    [
+     "Input",
+     "BoneIndexIn"
+    ],
+    [
+     "Output",
+     "TransformOut"
+    ]
+   ]
+  },
+  "FGetPhysicsAssetFromSkeletalMeshDataflowNode": {
+   "file": "Plugins\\Dataflow\\Source\\DataflowNodes\\Public\\Dataflow\\DataflowSkeletalMeshNodes.h",
+   "base": "FDataflowNode",
+   "define": "FGetPhysicsAssetFromSkeletalMeshDataflowNode, \"GetPhysicsAssetFromSkeletalMesh\", \"General\", \"Get Physics Asset Skeletal Mesh\"",
+   "properties": [
+    {
+     "meta": "EditAnywhere, Category = \"Skeletal Mesh\", Meta = (DataflowInput)",
+     "decl": "TObjectPtr<const USkeletalMesh> SkeletalMesh"
+    },
+    {
+     "meta": "Meta = (DataflowOutput)",
+     "decl": "TObjectPtr<const UPhysicsAsset> PhysicsAsset"
+    }
+   ],
+   "connections": [
+    [
+     "Input",
+     "SkeletalMesh"
+    ],
+    [
+     "Output",
+     "PhysicsAsset"
+    ]
+   ]
+  },
+  "FConstructTetGridNode": {
+   "file": "Plugins\\Experimental\\ChaosFlesh\\Source\\ChaosFleshDeprecatedNodes\\Public\\Dataflow\\ChaosFleshConstructTetGridNode.h",
+   "base": "FDataflowNode",
+   "define": "FConstructTetGridNode, \"TetGrid\", \"Flesh\", \"\"",
+   "properties": [
+    {
+     "meta": "meta = (DataflowInput, DataflowOutput, DisplayName = \"Collection\")",
+     "decl": "FManagedArrayCollection Collection"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (ClampMin = \"1\")",
+     "decl": "FIntVector GridCellCount = FIntVector(10, 10, 10)"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (ClampMin = \"0.0\")",
+     "decl": "FVector GridDomain = FVector(10.0, 10.0, 10.0)"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\"",
+     "decl": "bool bDiscardInteriorTriangles = true"
+    }
+   ],
+   "connections": [
+    [
+     "Input",
+     "Collection"
+    ],
+    [
+     "Output",
+     "Collection"
+    ]
+   ]
+  },
+  "FGenerateTetrahedralCollectionDataflowNodes": {
+   "file": "Plugins\\Experimental\\ChaosFlesh\\Source\\ChaosFleshDeprecatedNodes\\Public\\Dataflow\\ChaosFleshCreateTetrahedralCollectionNode.h",
+   "base": "FDataflowNode",
+   "define": "FGenerateTetrahedralCollectionDataflowNodes, \"GenerateTetrahedralCollection\", \"Flesh\", \"\"",
+   "properties": [
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\"",
+     "decl": "TEnumAsByte<TetMeshingMethod> Method = TetMeshingMethod::IsoStuffing"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (ClampMin = \"1\", EditCondition = \"Method == TetMeshingMethod::IsoStuffing\", EditConditionHides)",
+     "decl": "int32 NumCells = 32"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (ClampMin = \"-0.5\", ClampMax = \"0.5\", EditCondition = \"Method == TetMeshingMethod::IsoStuffing\", EditConditionHides)",
+     "decl": "double OffsetPercent = 0.05"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (ClampMin = \"0.0\", EditCondition = \"Method == TetMeshingMethod::TetWild\", EditConditionHides)",
+     "decl": "double IdealEdgeLengthRel = 0.05"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (ClampMin = \"1\", EditCondition = \"Method == TetMeshingMethod::TetWild\", EditConditionHides)",
+     "decl": "int32 MaxIterations = 80"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (ClampMin = \"0.0\", EditCondition = \"Method == TetMeshingMethod::TetWild\", EditConditionHides)",
+     "decl": "double StopEnergy = 10"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (ClampMin = \"0.0\", EditCondition = \"Method == TetMeshingMethod::TetWild\", EditConditionHides)",
+     "decl": "double EpsRel = 1e-3"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (EditCondition = \"Method == TetMeshingMethod::TetWild\", EditConditionHides)",
+     "decl": "bool bCoarsen = false"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (EditCondition = \"Method == TetMeshingMethod::TetWild\", EditConditionHides)",
+     "decl": "bool bExtractManifoldBoundarySurface = false"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (EditCondition = \"Method == TetMeshingMethod::TetWild\", EditConditionHides)",
+     "decl": "bool bSkipSimplification = false"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (EditCondition = \"Method == TetMeshingMethod::TetWild\", EditConditionHides)",
+     "decl": "bool bInvertOutputTets = false"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (DataflowInput, DisplayName = \"StaticMesh\")",
+     "decl": "TObjectPtr<const UStaticMesh> StaticMesh = nullptr"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (DataflowInput, DisplayName = \"SkeletalMesh\")",
+     "decl": "TObjectPtr<const USkeletalMesh> SkeletalMesh = nullptr"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\"",
+     "decl": "bool bComputeByComponent = false"
+    },
+    {
+     "meta": "meta = (DataflowInput, DataflowOutput, DisplayName = \"Collection\")",
+     "decl": "FManagedArrayCollection Collection"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\"",
+     "decl": "bool bDiscardInteriorTriangles = true"
+    }
+   ],
+   "connections": [
+    [
+     "Input",
+     "StaticMesh"
+    ],
+    [
+     "Input",
+     "SkeletalMesh"
+    ],
+    [
+     "Input",
+     "Collection"
+    ],
+    [
+     "Output",
+     "Collection"
+    ]
+   ]
+  },
+  "FExtractGEOInt": {
+   "file": "Plugins\\Experimental\\ChaosFlesh\\Source\\ChaosFleshDeprecatedNodes\\Public\\Dataflow\\ChaosFleshImportGEO.h",
+   "base": "FDataflowNode",
+   "define": "FExtractGEOInt, \"ExtractGEOInt\", \"Flesh\", \"\"",
+   "properties": [
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (DataflowInput, DisplayName = \"IntVars\")",
+     "decl": "FGEOMapStringInt IntVars"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\"",
+     "decl": "FString VarName"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (DataflowOutput)",
+     "decl": "int32 Value = 0"
+    }
+   ],
+   "connections": [
+    [
+     "Input",
+     "IntVars"
+    ],
+    [
+     "Output",
+     "Value"
+    ]
+   ]
+  },
+  "FExtractGEOIntVector": {
+   "file": "Plugins\\Experimental\\ChaosFlesh\\Source\\ChaosFleshDeprecatedNodes\\Public\\Dataflow\\ChaosFleshImportGEO.h",
+   "base": "FDataflowNode",
+   "define": "FExtractGEOIntVector, \"ExtractGEOIntVector\", \"Flesh\", \"\"",
+   "properties": [
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (DataflowInput, DisplayName = \"IntVars\")",
+     "decl": "FGEOMapStringArrayInt IntVectorVars"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\"",
+     "decl": "FString VarName"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (DataflowOutput)",
+     "decl": "TArray<int32> Value"
+    }
+   ],
+   "connections": [
+    [
+     "Input",
+     "IntVectorVars"
+    ],
+    [
+     "Output",
+     "Value"
+    ]
+   ]
+  },
+  "FExtractGEOFloatVector": {
+   "file": "Plugins\\Experimental\\ChaosFlesh\\Source\\ChaosFleshDeprecatedNodes\\Public\\Dataflow\\ChaosFleshImportGEO.h",
+   "base": "FDataflowNode",
+   "define": "FExtractGEOFloatVector, \"ExtractGEOFloatVector\", \"Flesh\", \"\"",
+   "properties": [
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (DataflowInput, DisplayName = \"IntVars\")",
+     "decl": "FGEOMapStringArrayFloat FloatVectorVars"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\"",
+     "decl": "FString VarName"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (DataflowOutput)",
+     "decl": "TArray<float> Value"
+    }
+   ],
+   "connections": [
+    [
+     "Input",
+     "FloatVectorVars"
+    ],
+    [
+     "Output",
+     "Value"
+    ]
+   ]
+  },
+  "FImportGEO": {
+   "file": "Plugins\\Experimental\\ChaosFlesh\\Source\\ChaosFleshDeprecatedNodes\\Public\\Dataflow\\ChaosFleshImportGEO.h",
+   "base": "FDataflowNode",
+   "define": "FImportGEO, \"ImportGEO\", \"Flesh\", \"\"",
+   "properties": [
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (FilePathFilter = \"geo\")",
+     "decl": "FFilePath Filename"
+    },
+    {
+     "meta": "meta = (DataflowInput, DataflowOutput, DataflowPassthrough = \"Collection\", DisplayName = \"Collection\")",
+     "decl": "FManagedArrayCollection Collection"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\"",
+     "decl": "bool bImportTetrahedronMesh = true"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\"",
+     "decl": "bool bDiscardInteriorTriangles = true"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (DataflowOutput, DisplayName = \"IntVars\")",
+     "decl": "FGEOMapStringInt IntVarsOutput"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (DataflowOutput, DisplayName = \"IntVectorVars\")",
+     "decl": "FGEOMapStringArrayInt IntVectorVarsOutput"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (DataflowOutput, DisplayName = \"FloatVectorVars\")",
+     "decl": "FGEOMapStringArrayFloat FloatVectorVarsOutput"
+    }
+   ],
+   "connections": [
+    [
+     "Input",
+     "Collection"
+    ],
+    [
+     "Output",
+     "Collection"
+    ],
+    [
+     "Output",
+     "IntVarsOutput"
+    ],
+    [
+     "Output",
+     "IntVectorVarsOutput"
+    ],
+    [
+     "Output",
+     "FloatVectorVarsOutput"
+    ]
+   ]
+  },
+  "FKinematicOriginInsertionInitializationDataflowNode": {
+   "file": "Plugins\\Experimental\\ChaosFlesh\\Source\\ChaosFleshDeprecatedNodes\\Public\\Dataflow\\ChaosFleshKinematicOriginInsertionInitializationNode.h",
+   "base": "FDataflowNode",
+   "define": "FKinematicOriginInsertionInitializationDataflowNode, \"KinematicOriginInsertionInitialization\", \"Flesh\", \"\"",
+   "properties": [
+    {
+     "meta": "meta = (DataflowInput, DataflowOutput, DisplayName = \"Collection\", DataflowPassthrough = \"Collection\")",
+     "decl": "FManagedArrayCollection Collection"
+    },
+    {
+     "meta": "meta = (DataflowInput, DisplayName = \"OriginSelectionSet\")",
+     "decl": "TArray<int32> OriginVertexIndicesIn"
+    },
+    {
+     "meta": "meta = (DataflowInput, DisplayName = \"InsertionSelectionSet\")",
+     "decl": "TArray<int32> InsertionVertexIndicesIn"
+    },
+    {
+     "meta": "meta = (DataflowInput, DisplayName = \"BoneSkeletalMesh\")",
+     "decl": "TObjectPtr<USkeletalMesh> BoneSkeletalMeshIn"
+    }
+   ],
+   "connections": [
+    [
+     "Input",
+     "Collection"
+    ],
+    [
+     "Output",
+     "Collection"
+    ],
+    [
+     "Input",
+     "OriginVertexIndicesIn"
+    ],
+    [
+     "Input",
+     "InsertionVertexIndicesIn"
+    ],
+    [
+     "Input",
+     "BoneSkeletalMeshIn"
+    ]
+   ]
+  },
+  "FKinematicTetrahedralBindingsDataflowNode": {
+   "file": "Plugins\\Experimental\\ChaosFlesh\\Source\\ChaosFleshDeprecatedNodes\\Public\\Dataflow\\ChaosFleshKinematicTetrahedralConstraintNode.h",
+   "base": "FDataflowNode",
+   "define": "FKinematicTetrahedralBindingsDataflowNode, \"KinematicTetrahedralBindings\", \"Flesh\", \"\"",
+   "properties": [
+    {
+     "meta": "meta = (DataflowInput, DisplayName = \"SkeletalMesh\")",
+     "decl": "TObjectPtr<USkeletalMesh> SkeletalMeshIn = nullptr"
+    },
+    {
+     "meta": "meta = (DataflowInput, DataflowOutput, DisplayName = \"Collection\", DataflowPassthrough = \"Collection\")",
+     "decl": "FManagedArrayCollection Collection"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\"",
+     "decl": "FString ExclusionList = \"twist foo\""
+    }
+   ],
+   "connections": [
+    [
+     "Input",
+     "SkeletalMeshIn"
+    ],
+    [
+     "Input",
+     "Collection"
+    ],
+    [
+     "Output",
+     "Collection"
+    ]
+   ]
+  },
+  "FAddKinematicParticlesDataflowNode": {
+   "file": "Plugins\\Experimental\\ChaosFlesh\\Source\\ChaosFleshNodes\\Public\\Dataflow\\ChaosFleshAddKinematicParticlesNode.h",
+   "base": "FDataflowNode",
+   "define": "FAddKinematicParticlesDataflowNode, \"AddKinematicParticles\", \"Flesh\", \"\"",
+   "properties": [
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\"",
+     "decl": "FTransform Transform"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\"",
+     "decl": "ESkeletalSeletionMode SkeletalSelectionMode = ESkeletalSeletionMode::Dataflow_SkeletalSelection_Single"
+    },
+    {
+     "meta": "meta = (DataflowInput, DataflowOutput, DisplayName = \"Collection\", DataflowPassthrough = \"Collection\")",
+     "decl": "FManagedArrayCollection Collection"
+    },
+    {
+     "meta": "meta = (DataflowInput, DisplayName = \"SkeletalMesh\")",
+     "decl": "TObjectPtr<USkeletalMesh> SkeletalMeshIn"
+    },
+    {
+     "meta": "meta = (DataflowInput, DisplayName = \"SelectionSet\")",
+     "decl": "TArray<int32> VertexIndicesIn"
+    },
+    {
+     "meta": "meta = (DataflowInput, DisplayName = \"BoneIndex\")",
+     "decl": "int32 BoneIndexIn = 0"
+    },
+    {
+     "meta": "meta = (DataflowOutput, DisplayName = \"TargetIndices\")",
+     "decl": "TArray<int32> TargetIndicesOut"
+    }
+   ],
+   "connections": [
+    [
+     "Input",
+     "Collection"
+    ],
+    [
+     "Output",
+     "Collection"
+    ],
+    [
+     "Input",
+     "SkeletalMeshIn"
+    ],
+    [
+     "Input",
+     "VertexIndicesIn"
+    ],
+    [
+     "Input",
+     "BoneIndexIn"
+    ],
+    [
+     "Output",
+     "TargetIndicesOut"
+    ]
+   ]
+  },
+  "FAppendTetrahedralCollectionDataflowNode_v2": {
+   "file": "Plugins\\Experimental\\ChaosFlesh\\Source\\ChaosFleshNodes\\Public\\Dataflow\\ChaosFleshAppendTetrahedralCollectionNode.h",
+   "base": "FDataflowNode",
+   "define": "FAppendTetrahedralCollectionDataflowNode_v2, \"AppendTetrahedralCollection\", \"Flesh\", \"\"",
+   "properties": [
+    {
+     "meta": "meta = (DataflowOutput)",
+     "decl": "FDataflowGeometrySelection CollectionGeometrySelection"
+    },
+    {
+     "meta": "meta = (DataflowOutput)",
+     "decl": "FDataflowGeometrySelection CollectionToAppendGeometrySelection"
+    },
+    {
+     "meta": "meta = (DataflowOutput)",
+     "decl": "TArray<FString> CollectionGeometryGroupGuids"
+    },
+    {
+     "meta": "meta = (DataflowOutput)",
+     "decl": "TArray<FString> CollectionToAppendGeometryGroupGuids"
+    }
+   ],
+   "connections": []
+  },
+  "FAppendTetrahedralCollectionDataflowNode": {
+   "file": "Plugins\\Experimental\\ChaosFlesh\\Source\\ChaosFleshNodes\\Public\\Dataflow\\ChaosFleshAppendTetrahedralCollectionNode.h",
+   "base": "FDataflowNode",
+   "define": "FAppendTetrahedralCollectionDataflowNode, \"AppendTetrahedralCollection\", \"Flesh\", \"\"",
+   "properties": [
+    {
+     "meta": "meta = (DataflowOutput)",
+     "decl": "FDataflowGeometrySelection GeometrySelection1"
+    },
+    {
+     "meta": "meta = (DataflowOutput)",
+     "decl": "FDataflowGeometrySelection GeometrySelection2"
+    },
+    {
+     "meta": "meta = (DataflowOutput, DisplayName = \"GeometryGroupGuids1\")",
+     "decl": "TArray<FString> GeometryGroupGuidsOut1"
+    },
+    {
+     "meta": "meta = (DataflowOutput, DisplayName = \"GeometryGroupGuids2\")",
+     "decl": "TArray<FString> GeometryGroupGuidsOut2"
+    }
+   ],
+   "connections": [
+    [
+     "Input",
+     "Collection1"
+    ],
+    [
+     "Input",
+     "Collection2"
+    ],
+    [
+     "Output",
+     "Collection1"
+    ],
+    [
+     "Output",
+     "GeometryGroupGuidsOut1"
+    ],
+    [
+     "Output",
+     "GeometryGroupGuidsOut2"
+    ],
+    [
+     "Output",
+     "GeometrySelection1"
+    ],
+    [
+     "Output",
+     "GeometrySelection2"
+    ]
+   ]
+  },
+  "FDeleteFleshVerticesDataflowNode": {
+   "file": "Plugins\\Experimental\\ChaosFlesh\\Source\\ChaosFleshNodes\\Public\\Dataflow\\ChaosFleshAppendTetrahedralCollectionNode.h",
+   "base": "FDataflowNode",
+   "define": "FDeleteFleshVerticesDataflowNode, \"DeleteFleshVertices\", \"Flesh\", \"\"",
+   "properties": [
+    {
+     "meta": "meta = (DataflowInput, DataflowIntrinsic)",
+     "decl": "FDataflowVertexSelection VertexSelection"
+    }
+   ],
+   "connections": [
+    [
+     "Input",
+     "Collection"
+    ],
+    [
+     "Input",
+     "VertexSelection"
+    ],
+    [
+     "Output",
+     "Collection"
+    ]
+   ]
+  },
+  "FAuthorSceneCollisionCandidates": {
+   "file": "Plugins\\Experimental\\ChaosFlesh\\Source\\ChaosFleshNodes\\Public\\Dataflow\\ChaosFleshAuthorSceneCollisionCandidatesNode.h",
+   "base": "FDataflowNode",
+   "define": "FAuthorSceneCollisionCandidates, \"AuthorSceneCollisionCandidates\", \"Flesh\", \"\"",
+   "properties": [
+    {
+     "meta": "meta = (DataflowInput, DataflowOutput, DisplayName = \"Collection\", DataflowPassthrough = \"Collection\")",
+     "decl": "FManagedArrayCollection Collection"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\"",
+     "decl": "bool bSurfaceVerticesOnly = true"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (DataflowInput, DisplayName = \"Vertex Indices\")",
+     "decl": "TArray<int32> VertexIndices"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (DataflowInput, DisplayName = \"Raycast Origin Bone Index\")",
+     "decl": "int32 OriginBoneIndex = 0"
+    }
+   ],
+   "connections": [
+    [
+     "Input",
+     "Collection"
+    ],
+    [
+     "Output",
+     "Collection"
+    ],
+    [
+     "Input",
+     "VertexIndices"
+    ],
+    [
+     "Input",
+     "OriginBoneIndex"
+    ]
+   ]
+  },
+  "FCalculateTetMetrics": {
+   "file": "Plugins\\Experimental\\ChaosFlesh\\Source\\ChaosFleshNodes\\Public\\Dataflow\\ChaosFleshCalculateTetrehedralMetricsNode.h",
+   "base": "FDataflowNode",
+   "define": "FCalculateTetMetrics, \"AuthorTetMetrics\", \"Flesh\", \"\"",
+   "properties": [
+    {
+     "meta": "meta = (DataflowInput, DataflowOutput, DataflowPassthrough = \"Collection\", DisplayName = \"Collection\")",
+     "decl": "FManagedArrayCollection Collection"
+    }
+   ],
+   "connections": [
+    [
+     "Input",
+     "Collection"
+    ],
+    [
+     "Output",
+     "Collection"
+    ]
+   ]
+  },
+  "FKinematicBodySetupInitializationDataflowNode": {
+   "file": "Plugins\\Experimental\\ChaosFlesh\\Source\\ChaosFleshNodes\\Public\\Dataflow\\ChaosFleshCollisionBodyConstraintNode.h",
+   "base": "FDataflowNode",
+   "define": "FKinematicBodySetupInitializationDataflowNode, \"KinematicBodySetupInitialization\", \"Flesh\", \"\"",
+   "properties": [
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\"",
+     "decl": "FTransform Transform"
+    },
+    {
+     "meta": "meta = (DataflowInput, DataflowOutput, DisplayName = \"Collection\", DataflowPassthrough = \"Collection\")",
+     "decl": "FManagedArrayCollection Collection"
+    },
+    {
+     "meta": "meta = (DataflowInput, DisplayName = \"SkeletalMesh\")",
+     "decl": "TObjectPtr<USkeletalMesh> SkeletalMeshIn"
+    }
+   ],
+   "connections": [
+    [
+     "Input",
+     "Collection"
+    ],
+    [
+     "Output",
+     "Collection"
+    ],
+    [
+     "Input",
+     "SkeletalMeshIn"
+    ]
+   ]
+  },
+  "FComputeFiberFieldNode": {
+   "file": "Plugins\\Experimental\\ChaosFlesh\\Source\\ChaosFleshNodes\\Public\\Dataflow\\ChaosFleshComputeFiberFieldNode.h",
+   "base": "FDataflowNode",
+   "define": "FComputeFiberFieldNode, \"ComputeFiberField\", \"Flesh\", \"\"",
+   "properties": [
+    {
+     "meta": "meta = (DataflowInput, DataflowOutput, DisplayName = \"Collection\", DataflowPassthrough = \"Collection\")",
+     "decl": "FManagedArrayCollection Collection"
+    },
+    {
+     "meta": "meta = (DataflowInput, DisplayName = \"OriginVertexIndices\")",
+     "decl": "TArray<int32> OriginIndices"
+    },
+    {
+     "meta": "meta = (DataflowInput, DisplayName = \"InsertionVertexIndices\")",
+     "decl": "TArray<int32> InsertionIndices"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\"",
+     "decl": "FString OriginInsertionGroupName = FString()"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\"",
+     "decl": "FString OriginVertexFieldName = FString(\"Origin\")"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\"",
+     "decl": "FString InsertionVertexFieldName = FString(\"Insertion\")"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\"",
+     "decl": "int32 MaxIterations = 100"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\"",
+     "decl": "float Tolerance = 1.0e-7f"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\"",
+     "decl": "bool bShowMuscleColor = true"
+    }
+   ],
+   "connections": [
+    [
+     "Input",
+     "Collection"
+    ],
+    [
+     "Input",
+     "OriginIndices"
+    ],
+    [
+     "Input",
+     "InsertionIndices"
+    ],
+    [
+     "Output",
+     "Collection"
+    ]
+   ]
+  },
+  "FComputeFiberStreamlineNode": {
+   "file": "Plugins\\Experimental\\ChaosFlesh\\Source\\ChaosFleshNodes\\Public\\Dataflow\\ChaosFleshComputeFiberFieldNode.h",
+   "base": "FDataflowNode",
+   "define": "FComputeFiberStreamlineNode, \"ComputeFiberStreamline\", \"Flesh\", \"\"",
+   "properties": [
+    {
+     "meta": "meta = (DataflowInput, DataflowOutput, DisplayName = \"Collection\", DataflowPassthrough = \"Collection\")",
+     "decl": "FManagedArrayCollection Collection"
+    },
+    {
+     "meta": "meta = (DataflowInput, DisplayName = \"OriginVertexIndices\")",
+     "decl": "TArray<int32> OriginIndices"
+    },
+    {
+     "meta": "meta = (DataflowInput, DisplayName = \"InsertionVertexIndices\")",
+     "decl": "TArray<int32> InsertionIndices"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\"",
+     "decl": "FString OriginInsertionGroupName = FString()"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\"",
+     "decl": "FString OriginVertexFieldName = FString(\"Origin\")"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\"",
+     "decl": "FString InsertionVertexFieldName = FString(\"Insertion\")"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\"",
+     "decl": "int32 MaxStreamlineIterations = 500"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\"",
+     "decl": "int32 MaxPointsPerLine = 20"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\"",
+     "decl": "int32 NumLinesMultiplier = 1"
+    },
+    {
+     "meta": "meta = (DataflowOutput, DisplayName = \"VectorField\")",
+     "decl": "FFieldCollection VectorField"
+    }
+   ],
+   "connections": [
+    [
+     "Input",
+     "Collection"
+    ],
+    [
+     "Input",
+     "OriginIndices"
+    ],
+    [
+     "Input",
+     "InsertionIndices"
+    ],
+    [
+     "Output",
+     "Collection"
+    ],
+    [
+     "Output",
+     "VectorField"
+    ]
+   ]
+  },
+  "FComputeIslandsNode": {
+   "file": "Plugins\\Experimental\\ChaosFlesh\\Source\\ChaosFleshNodes\\Public\\Dataflow\\ChaosFleshComputeIslandsNode.h",
+   "base": "FDataflowNode",
+   "define": "FComputeIslandsNode, \"ComputeIslands\", \"Flesh\", \"\"",
+   "properties": [
+    {
+     "meta": "meta = (DataflowInput, DataflowOutput, DisplayName = \"Collection\", DataflowPassthrough = \"Collection\")",
+     "decl": "FManagedArrayCollection Collection"
+    }
+   ],
+   "connections": [
+    [
+     "Input",
+     "Collection"
+    ],
+    [
+     "Output",
+     "Collection"
+    ]
+   ]
+  },
+  "FComputeMuscleActivationDataNode": {
+   "file": "Plugins\\Experimental\\ChaosFlesh\\Source\\ChaosFleshNodes\\Public\\Dataflow\\ChaosFleshComputeMuscleActivationNode.h",
+   "base": "FDataflowNode",
+   "define": "FComputeMuscleActivationDataNode, \"ComputeMuscleActivationData\", \"Flesh\", \"\"",
+   "properties": [
+    {
+     "meta": "meta = (DataflowInput, DataflowOutput, DisplayName = \"Collection\", DataflowPassthrough = \"Collection\")",
+     "decl": "FManagedArrayCollection Collection"
+    },
+    {
+     "meta": "meta = (DataflowInput, DisplayName = \"OriginVertexIndices\")",
+     "decl": "TArray<int32> OriginIndicesIn"
+    },
+    {
+     "meta": "meta = (DataflowInput, DisplayName = \"InsertionVertexIndices\")",
+     "decl": "TArray<int32> InsertionIndicesIn"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\"",
+     "decl": "float ContractionVolumeScale = 1.f"
+    }
+   ],
+   "connections": [
+    [
+     "Input",
+     "Collection"
+    ],
+    [
+     "Input",
+     "OriginIndicesIn"
+    ],
+    [
+     "Input",
+     "InsertionIndicesIn"
+    ],
+    [
+     "Output",
+     "Collection"
+    ]
+   ]
+  },
+  "FComputeMuscleActivationDataNode_v2": {
+   "file": "Plugins\\Experimental\\ChaosFlesh\\Source\\ChaosFleshNodes\\Public\\Dataflow\\ChaosFleshComputeMuscleActivationNode.h",
+   "base": "FDataflowNode",
+   "define": "FComputeMuscleActivationDataNode_v2, \"ComputeMuscleActivationData\", \"Flesh\", \"\"",
+   "properties": [
+    {
+     "meta": "meta = (DataflowInput, DataflowOutput, DisplayName = \"Collection\", DataflowPassthrough = \"Collection\")",
+     "decl": "FManagedArrayCollection Collection"
+    },
+    {
+     "meta": "meta = (DataflowInput, DisplayName = \"OriginVertexIndices\")",
+     "decl": "TArray<int32> OriginIndicesIn"
+    },
+    {
+     "meta": "meta = (DataflowInput, DisplayName = \"InsertionVertexIndices\")",
+     "decl": "TArray<int32> InsertionIndicesIn"
+    }
+   ],
+   "connections": [
+    [
+     "Input",
+     "Collection"
+    ],
+    [
+     "Input",
+     "OriginIndicesIn"
+    ],
+    [
+     "Input",
+     "InsertionIndicesIn"
+    ],
+    [
+     "Output",
+     "Collection"
+    ]
+   ]
+  },
+  "FSetMuscleActivationParameterNode": {
+   "file": "Plugins\\Experimental\\ChaosFlesh\\Source\\ChaosFleshNodes\\Public\\Dataflow\\ChaosFleshComputeMuscleActivationNode.h",
+   "base": "FDataflowNode",
+   "define": "FSetMuscleActivationParameterNode, \"SetMuscleActivationParameter\", \"Flesh\", \"\"",
+   "properties": [
+    {
+     "meta": "meta = (DataflowInput, DataflowOutput, DisplayName = \"Collection\", DataflowPassthrough = \"Collection\")",
+     "decl": "FManagedArrayCollection Collection"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Parameter Method\", meta = (EditCondition = false)",
+     "decl": "TEnumAsByte<EParameterMethod> ParameterMethod = EParameterMethod::Global"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Global Parameters\", meta = (ButtonImage = \"Icons.Refresh\")",
+     "decl": "FDataflowFunctionProperty ApplyGlobalParameters"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Global Parameters\", DisplayName = \"Global Contraction Volume Scale\", meta = (ClampMin = \"0\")",
+     "decl": "float ContractionVolumeScale = 1.f"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Global Parameters\", meta = (ClampMin = \"0\", ClampMax = \"1\")",
+     "decl": "float GlobalFiberLengthRatioAtMaxActivation = 0.5f"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Global Parameters\", meta = (ClampMin = \"0\", ClampMax = \"1\")",
+     "decl": "float GlobalMuscleLengthRatioThresholdForMaxActivation = 0.75f"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Global Parameters\", meta = (ClampMin = \"0\")",
+     "decl": "float GlobalInflationVolumeScale = 1.f"
+    },
+    {
+     "meta": "EditAnywhere, meta = (InlineEditConditionToggle), Category = \"Global Parameters\"",
+     "decl": "bool bUseLengthActivationCurve = false"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Global Parameters\", meta = (EditCondition = \"bUseLengthActivationCurve\")",
+     "decl": "FRuntimeFloatCurve GlobalLengthActivationCurve"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Animation Data\", meta = (DataflowInput)",
+     "decl": "TObjectPtr<UAnimSequence> AnimationAsset = nullptr"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Animation Data\", meta = (DataflowInput)",
+     "decl": "TObjectPtr<USkeletalMesh> SkeletalMesh = nullptr"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Animation Data\", meta = (ClampMin = \"0.0\", ClampMax = \"200.0\", UIMin = \"0.0\", UIMax = \"200.0\", Units = \"Percent\")",
+     "decl": "float ThresholdScalingPercent = 100.f"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Animation Data\", meta = (ButtonImage = \"Icons.Import\")",
+     "decl": "FDataflowFunctionProperty ImportLowestMuscleLengthRatio"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Custom Parameters\", meta = (ButtonImage = \"Icons.Import\")",
+     "decl": "FDataflowFunctionProperty ImportAllMuscleNames"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Custom Parameters\", meta = (ButtonImage = \"Icons.Import\")",
+     "decl": "FDataflowFunctionProperty ResetToGlobalParameters"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Custom Parameters\", meta = (ButtonImage = \"Icons.Refresh\")",
+     "decl": "FDataflowFunctionProperty ApplyCustomParameters"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Custom Parameters\", DisplayName = \"Per-muscle Parameters\"",
+     "decl": "TArray<FPerMuscleParameter> ParameterArray"
+    }
+   ],
+   "connections": []
+  },
+  "FReadSkeletalMeshCurvesDataflowNode": {
+   "file": "Plugins\\Experimental\\ChaosFlesh\\Source\\ChaosFleshNodes\\Public\\Dataflow\\ChaosFleshComputeMuscleActivationNode.h",
+   "base": "FDataflowNode",
+   "define": "FReadSkeletalMeshCurvesDataflowNode, \"ReadSkeletalMeshCurves\", \"Flesh\", \"\"",
+   "properties": [
+    {
+     "meta": "meta = (DataflowInput, DataflowOutput, DisplayName = \"Collection\", DataflowPassthrough = \"Collection\")",
+     "decl": "FManagedArrayCollection Collection"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (DataflowInput, DisplayName = \"SkeletalMesh\")",
+     "decl": "TObjectPtr<const USkeletalMesh> SkeletalMesh = nullptr"
+    },
+    {
+     "meta": "meta = (DataflowOutput)",
+     "decl": "FDataflowGeometrySelection GeometrySelection"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Skeletal Mesh Curves\", meta = (ButtonImage = \"Icons.Import\")",
+     "decl": "FDataflowFunctionProperty ImportSKMCurveNames"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Skeletal Mesh Curves\", meta = (ButtonImage = \"Icons.Refresh\")",
+     "decl": "FDataflowFunctionProperty AssignSKMCurveToMuscle"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Skeletal Mesh Curves\", DisplayName = \"Curve Name/Muscle Name\"",
+     "decl": "TArray<FCurveMuscleName> CurveMuscleNameArray"
+    }
+   ],
+   "connections": []
+  },
+  "FCreateTetrahedronDataflowNode": {
+   "file": "Plugins\\Experimental\\ChaosFlesh\\Source\\ChaosFleshNodes\\Public\\Dataflow\\ChaosFleshCreateTetrahedronNode.h",
+   "base": "FDataflowNode",
+   "define": "FCreateTetrahedronDataflowNode, \"CreateTetrahedron\", \"Flesh\", \"\"",
+   "properties": [
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\"",
+     "decl": "TEnumAsByte<TetMeshingMethod> Method = TetMeshingMethod::IsoStuffing"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\"",
+     "decl": "TArray<FString> Selection"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (ClampMin = \"1\", EditCondition = \"Method == TetMeshingMethod::IsoStuffing\", EditConditionHides)",
+     "decl": "int32 NumCells = 32"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (ClampMin = \"-0.5\", ClampMax = \"0.5\", EditCondition = \"Method == TetMeshingMethod::IsoStuffing\", EditConditionHides)",
+     "decl": "double OffsetPercent = 0.05"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (ClampMin = \"0.0\", EditCondition = \"Method == TetMeshingMethod::TetWild\", EditConditionHides)",
+     "decl": "double IdealEdgeLengthRel = 0.05"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (ClampMin = \"1\", EditCondition = \"Method == TetMeshingMethod::TetWild\", EditConditionHides)",
+     "decl": "int32 MaxIterations = 80"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (ClampMin = \"0.0\", EditCondition = \"Method == TetMeshingMethod::TetWild\", EditConditionHides)",
+     "decl": "double StopEnergy = 10"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (ClampMin = \"0.0\", EditCondition = \"Method == TetMeshingMethod::TetWild\", EditConditionHides)",
+     "decl": "double EpsRel = 1e-3"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (EditCondition = \"Method == TetMeshingMethod::TetWild\", EditConditionHides)",
+     "decl": "bool bCoarsen = false"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (EditCondition = \"Method == TetMeshingMethod::TetWild\", EditConditionHides)",
+     "decl": "bool bExtractManifoldBoundarySurface = false"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (EditCondition = \"Method == TetMeshingMethod::TetWild\", EditConditionHides)",
+     "decl": "bool bSkipSimplification = false"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (EditCondition = \"Method == TetMeshingMethod::TetWild\", EditConditionHides)",
+     "decl": "bool bInvertOutputTets = false"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\"",
+     "decl": "bool bDiscardInteriorTriangles = true"
+    },
+    {
+     "meta": "meta = (DataflowInput, DataflowOutput, DisplayName = \"Collection\")",
+     "decl": "FManagedArrayCollection Collection"
+    },
+    {
+     "meta": "meta = (DataflowInput, DisplayName = \"SourceCollection\")",
+     "decl": "FManagedArrayCollection SourceCollection"
+    }
+   ],
+   "connections": [
+    [
+     "Input",
+     "Collection"
+    ],
+    [
+     "Output",
+     "Collection"
+    ],
+    [
+     "Input",
+     "SourceCollection"
+    ]
+   ]
+  },
+  "FFleshAssetTerminalDataflowNode": {
+   "file": "Plugins\\Experimental\\ChaosFlesh\\Source\\ChaosFleshNodes\\Public\\Dataflow\\ChaosFleshFleshAssetTerminalNode.h",
+   "base": "FDataflowTerminalNode",
+   "define": "FFleshAssetTerminalDataflowNode, \"FleshAssetTerminal\", \"Terminal\", \"\"",
+   "properties": [
+    {
+     "meta": "meta = (DataflowInput, DataflowOutput, DisplayName = \"Collection\", DataflowPassthrough = \"Collection\")",
+     "decl": "FManagedArrayCollection Collection"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (DisplayName = \"FleshAsset\")",
+     "decl": "TObjectPtr<UFleshAsset> FleshAsset = nullptr"
+    }
+   ],
+   "connections": [
+    [
+     "Input",
+     "Collection"
+    ],
+    [
+     "Output",
+     "Collection"
+    ]
+   ]
+  },
+  "FCurveSamplingAnimationAssetTerminalNode": {
+   "file": "Plugins\\Experimental\\ChaosFlesh\\Source\\ChaosFleshNodes\\Public\\Dataflow\\ChaosFleshFleshAssetTerminalNode.h",
+   "base": "FDataflowTerminalNode",
+   "define": "FCurveSamplingAnimationAssetTerminalNode, \"CurveSamplingAnimationAssetTerminal\", \"Terminal\", \"\"",
+   "properties": [
+    {
+     "meta": "EditAnywhere, Category = Asset, meta = (DataflowInput)",
+     "decl": "TObjectPtr<USkeletalMesh> SkeletalMeshAsset = nullptr"
+    },
+    {
+     "meta": "EditAnywhere, Category = Asset, meta = (DataflowInput)",
+     "decl": "TObjectPtr<UAnimSequence> AnimationAsset = nullptr"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Record Parameter\"",
+     "decl": "int32 FrameRate = 30"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Record Parameter\", DisplayName = \"Number of Frames Per Muscle\"",
+     "decl": "int32 NumFramesPerMuscle = 10"
+    }
+   ],
+   "connections": [
+    [
+     "Input",
+     "SkeletalMeshAsset"
+    ],
+    [
+     "Input",
+     "AnimationAsset"
+    ]
+   ]
+  },
+  "FGenerateOriginInsertionNode": {
+   "file": "Plugins\\Experimental\\ChaosFlesh\\Source\\ChaosFleshNodes\\Public\\Dataflow\\ChaosFleshGenerateOriginInsertionNode.h",
+   "base": "FDataflowNode",
+   "define": "FGenerateOriginInsertionNode, \"GenerateOriginInsertion\", \"Flesh\", \"\"",
+   "properties": [
+    {
+     "meta": "meta = (DataflowInput, DataflowOutput, DisplayName = \"Collection\", DataflowPassthrough = \"Collection\")",
+     "decl": "FManagedArrayCollection Collection"
+    },
+    {
+     "meta": "meta = (DataflowInput, DisplayName = \"OriginIndicesIn\")",
+     "decl": "TArray<int32> OriginIndicesIn"
+    },
+    {
+     "meta": "meta = (DataflowInput, DisplayName = \"InsertionIndicesIn\")",
+     "decl": "TArray<int32> InsertionIndicesIn"
+    },
+    {
+     "meta": "meta = (DataflowOutput, DisplayName = \"OriginIndicesOut\")",
+     "decl": "TArray<int32> OriginIndicesOut"
+    },
+    {
+     "meta": "meta = (DataflowOutput, DisplayName = \"InsertionIndicesOut\")",
+     "decl": "TArray<int32> InsertionIndicesOut"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\"",
+     "decl": "float Radius = float(1)"
+    }
+   ],
+   "connections": [
+    [
+     "Input",
+     "Collection"
+    ],
+    [
+     "Input",
+     "OriginIndicesIn"
+    ],
+    [
+     "Input",
+     "InsertionIndicesIn"
+    ],
+    [
+     "Output",
+     "Collection"
+    ],
+    [
+     "Output",
+     "OriginIndicesOut"
+    ],
+    [
+     "Output",
+     "InsertionIndicesOut"
+    ]
+   ]
+  },
+  "FGenerateSkeletalBindings": {
+   "file": "Plugins\\Experimental\\ChaosFlesh\\Source\\ChaosFleshNodes\\Public\\Dataflow\\ChaosFleshGenerateSkeletalBindingsNode.h",
+   "base": "FDataflowNode",
+   "define": "FGenerateSkeletalBindings, \"GenerateSkeletalBindings\", \"Flesh\", \"\"",
+   "properties": [
+    {
+     "meta": "meta = (DataflowInput, DataflowOutput, DisplayName = \"Collection\", DataflowPassthrough = \"Collection\")",
+     "decl": "FManagedArrayCollection Collection"
+    },
+    {
+     "meta": "meta = (DataflowInput, DisplayName = \"BoneIndex\")",
+     "decl": "int32 BoneIndexIn = 0"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (DataflowInput, DisplayName = \"SkeletalMesh\")",
+     "decl": "TObjectPtr<const USkeletalMesh> SkeletalMeshIn = nullptr"
+    }
+   ],
+   "connections": [
+    [
+     "Input",
+     "Collection"
+    ],
+    [
+     "Output",
+     "Collection"
+    ],
+    [
+     "Input",
+     "BoneIndexIn"
+    ],
+    [
+     "Input",
+     "SkeletalMeshIn"
+    ]
+   ]
+  },
+  "FGenerateSurfaceBindings": {
+   "file": "Plugins\\Experimental\\ChaosFlesh\\Source\\ChaosFleshNodes\\Public\\Dataflow\\ChaosFleshGenerateSurfaceBindingsNode.h",
+   "base": "FDataflowNode",
+   "define": "FGenerateSurfaceBindings, \"GenerateSurfaceBindings\", \"Flesh\", \"\"",
+   "properties": [
+    {
+     "meta": "meta = (DataflowInput, DataflowOutput, DataflowPassthrough = \"Collection\", DisplayName = \"Collection\")",
+     "decl": "FManagedArrayCollection Collection"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Render Mesh\", DisplayName = \"Static Mesh\", meta = (DataflowInput, EditCondition = \"SkeletalMeshIn == nullptr\")",
+     "decl": "TObjectPtr<const UStaticMesh> StaticMeshIn = nullptr"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Render Mesh\", DisplayName = \"Skeletal Mesh\", meta = (DataflowInput, EditCondition = \"StaticMeshIn == nullptr\")",
+     "decl": "TObjectPtr<const USkeletalMesh> SkeletalMeshIn = nullptr"
+    },
+    {
+     "meta": "meta = (DataflowInput, DisplayName = \"(Optional) TransformSelection\")",
+     "decl": "FDataflowTransformSelection TransformSelection"
+    },
+    {
+     "meta": "meta = (DataflowInput, DisplayName = \"(Optional) GeometryGroupGuids\")",
+     "decl": "TArray<FString> GeometryGroupGuidsIn"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Render Mesh\", meta = (DisplayName = \"Skeletal Mesh LOD List\", EditCondition = \"SkeletalMeshIn != nullptr && !bUseSkeletalMeshImportModel\")",
+     "decl": "TArray<int32> SkeletalMeshLODList"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Surface Projection\", meta = (DisplayName = \"DoSurfaceProjection\")",
+     "decl": "bool bDoSurfaceProjection = true"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Surface Projection\", meta = (DisplayName = \"SurfaceProjectionSearchRadius\", EditCondition = \"bDoSurfaceProjection == true\")",
+     "decl": "float SurfaceProjectionSearchRadius = 1.f"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Orphan Reparenting\", meta = (DisplayName = \"DoOrphanReparenting\")",
+     "decl": "bool bDoOrphanReparenting = true"
+    },
+    {
+     "meta": "meta = (DataflowOutput)",
+     "decl": "TObjectPtr<UDynamicMesh> SKMDynamicMesh"
+    }
+   ],
+   "connections": [
+    [
+     "Input",
+     "Collection"
+    ],
+    [
+     "Output",
+     "Collection"
+    ],
+    [
+     "Input",
+     "StaticMeshIn"
+    ],
+    [
+     "Input",
+     "SkeletalMeshIn"
+    ],
+    [
+     "Input",
+     "TransformSelection"
+    ],
+    [
+     "Input",
+     "GeometryGroupGuidsIn"
+    ],
+    [
+     "Output",
+     "SKMDynamicMesh"
+    ]
+   ]
+  },
+  "FGetFleshAssetDataflowNode": {
+   "file": "Plugins\\Experimental\\ChaosFlesh\\Source\\ChaosFleshNodes\\Public\\Dataflow\\ChaosFleshGetFleshAssetNode.h",
+   "base": "FDataflowNode",
+   "define": "FGetFleshAssetDataflowNode, \"GetFleshAsset\", \"Flesh\", \"\"",
+   "properties": [
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (DisplayName = \"FleshAsset\")",
+     "decl": "TObjectPtr<const UFleshAsset> FleshAsset = nullptr"
+    },
+    {
+     "meta": "meta = (DataflowOutput, DisplayName = \"Collection\")",
+     "decl": "FManagedArrayCollection Output"
+    }
+   ],
+   "connections": [
+    [
+     "Output",
+     "Output"
+    ]
+   ]
+  },
+  "FGetSurfaceIndicesNode": {
+   "file": "Plugins\\Experimental\\ChaosFlesh\\Source\\ChaosFleshNodes\\Public\\Dataflow\\ChaosFleshGetSurfaceIndicesNode.h",
+   "base": "FDataflowNode",
+   "define": "FGetSurfaceIndicesNode, \"GetSurfaceIndices\", \"Flesh\", \"\"",
+   "properties": [
+    {
+     "meta": "meta = (DataflowInput, DisplayName = \"Collection\")",
+     "decl": "FManagedArrayCollection Collection"
+    },
+    {
+     "meta": "meta = (DataflowInput, DisplayName = \"GeometryGroupGuidsIn\")",
+     "decl": "TArray<FString> GeometryGroupGuidsIn"
+    },
+    {
+     "meta": "meta = (DataflowOutput, DisplayName = \"SurfaceVertexSelection\")",
+     "decl": "FDataflowVertexSelection SurfaceVertexSelection"
+    }
+   ],
+   "connections": [
+    [
+     "Input",
+     "Collection"
+    ],
+    [
+     "Input",
+     "GeometryGroupGuidsIn"
+    ],
+    [
+     "Output",
+     "SurfaceVertexSelection"
+    ]
+   ]
+  },
+  "FIsolateComponentNode": {
+   "file": "Plugins\\Experimental\\ChaosFlesh\\Source\\ChaosFleshNodes\\Public\\Dataflow\\ChaosFleshIsolateComponentNode.h",
+   "base": "FDataflowNode",
+   "define": "FIsolateComponentNode, \"IsolateComponent\", \"Flesh\", \"\"",
+   "properties": [
+    {
+     "meta": "meta = (DataflowInput, DataflowOutput, DisplayName = \"Collection\", DataflowPassthrough = \"Collection\")",
+     "decl": "FManagedArrayCollection Collection"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\"",
+     "decl": "bool bDeleteHiddenFaces = false"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\"",
+     "decl": "FString TargetGeometryIndex = \"\""
+    }
+   ],
+   "connections": [
+    [
+     "Input",
+     "Collection"
+    ],
+    [
+     "Output",
+     "Collection"
+    ]
+   ]
+  },
+  "FKinematicInitializationDataflowNode": {
+   "file": "Plugins\\Experimental\\ChaosFlesh\\Source\\ChaosFleshNodes\\Public\\Dataflow\\ChaosFleshKinematicConstraintNode.h",
+   "base": "FDataflowNode",
+   "define": "FKinematicInitializationDataflowNode, \"KinematicInitialization\", \"Flesh\", \"\"",
+   "properties": [
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\"",
+     "decl": "float Radius = 40.f"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\"",
+     "decl": "ESkeletalSeletionMode SkeletalSelectionMode = ESkeletalSeletionMode::Dataflow_SkeletalSelection_Single"
+    },
+    {
+     "meta": "meta = (DataflowInput, DataflowOutput, DisplayName = \"Collection\", DataflowPassthrough = \"Collection\")",
+     "decl": "FManagedArrayCollection Collection"
+    },
+    {
+     "meta": "meta = (DataflowInput, DisplayName = \"SkeletalMesh\")",
+     "decl": "TObjectPtr<USkeletalMesh> SkeletalMeshIn"
+    },
+    {
+     "meta": "meta = (DataflowInput, DisplayName = \"VertexIndices\")",
+     "decl": "TArray<int32> VertexIndicesIn"
+    },
+    {
+     "meta": "meta = (DataflowInput, DisplayName = \"BoneIndex\")",
+     "decl": "int32 BoneIndexIn = INDEX_NONE"
+    }
+   ],
+   "connections": [
+    [
+     "Input",
+     "Collection"
+    ],
+    [
+     "Output",
+     "Collection"
+    ],
+    [
+     "Input",
+     "SkeletalMeshIn"
+    ],
+    [
+     "Input",
+     "VertexIndicesIn"
+    ],
+    [
+     "Input",
+     "BoneIndexIn"
+    ]
+   ]
+  },
+  "FKinematicMuscleAttachmentsDataflowNode": {
+   "file": "Plugins\\Experimental\\ChaosFlesh\\Source\\ChaosFleshNodes\\Public\\Dataflow\\ChaosFleshKinematicMuscleAttachmentsNode.h",
+   "base": "FDataflowNode",
+   "define": "FKinematicMuscleAttachmentsDataflowNode, \"KinematicMuscleAttachments\", \"Flesh\", \"\"",
+   "properties": [
+    {
+     "meta": "meta = (DataflowInput, DataflowOutput, DisplayName = \"Collection\", DataflowPassthrough = \"Collection\")",
+     "decl": "FManagedArrayCollection Collection"
+    },
+    {
+     "meta": "meta = (DataflowInput, DisplayName = \"OriginVertexIndices\")",
+     "decl": "TArray<int32> OriginVertexIndicesIn"
+    },
+    {
+     "meta": "meta = (DataflowInput, DisplayName = \"InsertionVertexIndices\")",
+     "decl": "TArray<int32> InsertionVertexIndicesIn"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (DataflowInput, DisplayName = \"SkeletalMesh\")",
+     "decl": "TObjectPtr<USkeletalMesh> SkeletalMeshIn"
+    }
+   ],
+   "connections": [
+    [
+     "Input",
+     "Collection"
+    ],
+    [
+     "Output",
+     "Collection"
+    ],
+    [
+     "Input",
+     "OriginVertexIndicesIn"
+    ],
+    [
+     "Input",
+     "InsertionVertexIndicesIn"
+    ],
+    [
+     "Input",
+     "SkeletalMeshIn"
+    ]
+   ]
+  },
+  "FKinematicSkeletonConstraintDataflowNode": {
+   "file": "Plugins\\Experimental\\ChaosFlesh\\Source\\ChaosFleshNodes\\Public\\Dataflow\\ChaosFleshKinematicSkeletonConstraintNode.h",
+   "base": "FDataflowNode",
+   "define": "FKinematicSkeletonConstraintDataflowNode, \"KinematicSkeletonConstraint\", \"Flesh\", \"\"",
+   "properties": [
+    {
+     "meta": "meta = (DataflowInput, DataflowOutput, DisplayName = \"Collection\", DataflowPassthrough = \"Collection\")",
+     "decl": "FManagedArrayCollection Collection"
+    },
+    {
+     "meta": "meta = (DataflowInput, DisplayName = \"Skeleton\")",
+     "decl": "TObjectPtr<USkeleton> SkeletonIn = nullptr"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\"",
+     "decl": "FString ExclusionList = \"\""
+    }
+   ],
+   "connections": [
+    [
+     "Input",
+     "Collection"
+    ],
+    [
+     "Output",
+     "Collection"
+    ],
+    [
+     "Input",
+     "SkeletonIn"
+    ]
+   ]
+  },
+  "FMakeFleshAssetNode": {
+   "file": "Plugins\\Experimental\\ChaosFlesh\\Source\\ChaosFleshNodes\\Public\\Dataflow\\ChaosFleshMakeFleshAssetNode.h",
+   "base": "FDataflowNode",
+   "define": "FMakeFleshAssetNode, \"MakeFleshAsset\", \"Flesh\", \"Asset\"",
+   "properties": [
+    {
+     "meta": "",
+     "decl": "TArray<FManagedArrayCollection> CollectionLods"
+    },
+    {
+     "meta": "meta = (DataflowOutput)",
+     "decl": "TObjectPtr<UFleshAsset> Asset"
+    }
+   ],
+   "connections": []
+  },
+  "FRadialTetrahedronDataflowNodes": {
+   "file": "Plugins\\Experimental\\ChaosFlesh\\Source\\ChaosFleshNodes\\Public\\Dataflow\\ChaosFleshRadialTetrahedronNode.h",
+   "base": "FDataflowNode",
+   "define": "FRadialTetrahedronDataflowNodes, \"RadialTetrahedron\", \"Flesh\", \"\"",
+   "properties": [
+    {
+     "meta": "meta = (DataflowInput, DataflowOutput, DisplayName = \"Collection\")",
+     "decl": "FManagedArrayCollection Collection"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (ClampMin = \"0.0\")",
+     "decl": "double InnerRadius = double(1.0)"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (ClampMin = \"0.0\")",
+     "decl": "double OuterRadius = double(2.0)"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (ClampMin = \"0.0\")",
+     "decl": "double Height = double(1.0)"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (ClampMin = \"2\")",
+     "decl": "int32 RadialSample = 2"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (ClampMin = \"3\")",
+     "decl": "int32 AngularSample = 4"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (ClampMin = \"2\")",
+     "decl": "int32 VerticalSample = 2"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (ClampMin = \"0.0\", ClampMax = \"1.0\")",
+     "decl": "double BulgeRatio = double(0.0)"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\"",
+     "decl": "bool bDiscardInteriorTriangles = true"
+    }
+   ],
+   "connections": [
+    [
+     "Input",
+     "Collection"
+    ],
+    [
+     "Output",
+     "Collection"
+    ]
+   ]
+  },
+  "FSetFleshBonePositionTargetBindingDataflowNode": {
+   "file": "Plugins\\Experimental\\ChaosFlesh\\Source\\ChaosFleshNodes\\Public\\Dataflow\\ChaosFleshSetFleshBonePositionTargetBindingNode.h",
+   "base": "FDataflowNode",
+   "define": "FSetFleshBonePositionTargetBindingDataflowNode, \"SetFleshBonePositionTargetBinding\", \"Flesh\", \"\"",
+   "properties": [
+    {
+     "meta": "meta = (DataflowInput, DataflowOutput, DisplayName = \"Collection\", DataflowPassthrough = \"Collection\")",
+     "decl": "FManagedArrayCollection Collection"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\"",
+     "decl": "ESkeletalBindingMode SkeletalBindingMode = ESkeletalBindingMode::Dataflow_SkeletalBinding_PositionTarget"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (ClampMin = \"0.0\", EditCondition = \"SkeletalBindingMode == ESkeletalBindingMode::Dataflow_SkeletalBinding_PositionTarget\", EditConditionHides)",
+     "decl": "float PositionTargetStiffness = 10000.f"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (DataflowInput, DisplayName = \"SkeletalMesh\")",
+     "decl": "TObjectPtr<USkeletalMesh> SkeletalMeshIn = nullptr"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (ClampMin = \"0.0\", ClampMax = \"2.0\", UIMin = \"0.0\", UIMax = \"2.0\")",
+     "decl": "float VertexRadiusRatio = .001f"
+    }
+   ],
+   "connections": [
+    [
+     "Input",
+     "Collection"
+    ],
+    [
+     "Input",
+     "SkeletalMeshIn"
+    ],
+    [
+     "Output",
+     "Collection"
+    ]
+   ]
+  },
+  "FSetFleshBonePositionTargetBindingDataflowNode_v2": {
+   "file": "Plugins\\Experimental\\ChaosFlesh\\Source\\ChaosFleshNodes\\Public\\Dataflow\\ChaosFleshSetFleshBonePositionTargetBindingNode.h",
+   "base": "FDataflowNode",
+   "define": "FSetFleshBonePositionTargetBindingDataflowNode_v2, \"SetFleshBonePositionTargetBinding\", \"Flesh\", \"\"",
+   "properties": [
+    {
+     "meta": "meta = (DataflowInput, DataflowOutput, DisplayName = \"Collection\", DataflowPassthrough = \"Collection\")",
+     "decl": "FManagedArrayCollection Collection"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\"",
+     "decl": "ESkeletalBindingMode SkeletalBindingMode = ESkeletalBindingMode::Dataflow_SkeletalBinding_PositionTarget"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (ClampMin = \"0.0\", EditCondition = \"SkeletalBindingMode == ESkeletalBindingMode::Dataflow_SkeletalBinding_PositionTarget\", EditConditionHides)",
+     "decl": "float PositionTargetStiffness = 10000.f"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (DataflowInput, DisplayName = \"SkeletalMesh\")",
+     "decl": "TObjectPtr<USkeletalMesh> SkeletalMeshIn = nullptr"
+    },
+    {
+     "meta": "meta = (DataflowInput, DisplayName = \"(Optional) VertexSelection\")",
+     "decl": "FDataflowVertexSelection VertexSelection"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (ClampMin = \"0.0\")",
+     "decl": "float SearchRadius = 0.f"
+    }
+   ],
+   "connections": [
+    [
+     "Input",
+     "Collection"
+    ],
+    [
+     "Input",
+     "SkeletalMeshIn"
+    ],
+    [
+     "Input",
+     "VertexSelection"
+    ],
+    [
+     "Output",
+     "Collection"
+    ]
+   ]
+  },
+  "FSetFleshDefaultPropertiesNode": {
+   "file": "Plugins\\Experimental\\ChaosFlesh\\Source\\ChaosFleshNodes\\Public\\Dataflow\\ChaosFleshSetFleshDefaultPropertiesNode.h",
+   "base": "FDataflowNode",
+   "define": "FSetFleshDefaultPropertiesNode, \"SetFleshDefaultProperties\", \"Flesh\", \"\"",
+   "properties": [
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\"",
+     "decl": "float Density = 1.f"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\"",
+     "decl": "float VertexStiffness = 1e6"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (ClampMin = \"0.0\", ClampMax = \"1.0\", UIMin = \"0.0\", UIMax = \"1.0\")",
+     "decl": "float VertexDamping = 0.f"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (ClampMin = \"0.00001\", ClampMax = \"1.0\", UIMin = \"0.00001\", UIMax = \"1.0\")",
+     "decl": "float VertexIncompressibility = 0.6f"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (ClampMin = \"0.00001\", UIMin = \"0.00001\")",
+     "decl": "float VertexInflation = 0.5f"
+    },
+    {
+     "meta": "meta = (DataflowInput, DataflowOutput, DisplayName = \"Collection\", DataflowPassthrough = \"Collection\")",
+     "decl": "FManagedArrayCollection Collection"
+    }
+   ],
+   "connections": [
+    [
+     "Input",
+     "Collection"
+    ],
+    [
+     "Output",
+     "Collection"
+    ]
+   ]
+  },
+  "FSetVertexTetrahedraPositionTargetBindingDataflowNode": {
+   "file": "Plugins\\Experimental\\ChaosFlesh\\Source\\ChaosFleshNodes\\Public\\Dataflow\\ChaosFleshSetVertexTetrahedraPositionTargetBindingNode.h",
+   "base": "FDataflowNode",
+   "define": "FSetVertexTetrahedraPositionTargetBindingDataflowNode, \"SetVertexTetrahedraPositionTargetBinding\", \"Flesh\", \"\"",
+   "properties": [
+    {
+     "meta": "meta = (DataflowInput, DataflowOutput, DisplayName = \"Collection\", DataflowPassthrough = \"Collection\")",
+     "decl": "FManagedArrayCollection Collection"
+    },
+    {
+     "meta": "meta = (DataflowInput, DisplayName = \"TargetIndicesIn\")",
+     "decl": "TArray<int32> TargetIndicesIn"
+    },
+    {
+     "meta": "meta = (DataflowInput, DisplayName = \"GeometryGroupGuidsIn\")",
+     "decl": "TArray<FString> GeometryGroupGuidsIn"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\"",
+     "decl": "float PositionTargetStiffness = 10000.f"
+    }
+   ],
+   "connections": [
+    [
+     "Input",
+     "Collection"
+    ],
+    [
+     "Output",
+     "Collection"
+    ],
+    [
+     "Input",
+     "TargetIndicesIn"
+    ],
+    [
+     "Input",
+     "GeometryGroupGuidsIn"
+    ]
+   ]
+  },
+  "FSetVertexTrianglePositionTargetBindingDataflowNode": {
+   "file": "Plugins\\Experimental\\ChaosFlesh\\Source\\ChaosFleshNodes\\Public\\Dataflow\\ChaosFleshSetVertexTrianglePositionTargetBindingNode.h",
+   "base": "FDataflowNode",
+   "define": "FSetVertexTrianglePositionTargetBindingDataflowNode, \"SetVertexTrianglePositionTargetBinding\", \"Flesh\", \"\"",
+   "properties": [
+    {
+     "meta": "meta = (DataflowInput, DataflowOutput, DisplayName = \"Collection\", DataflowPassthrough = \"Collection\")",
+     "decl": "FManagedArrayCollection Collection"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\"",
+     "decl": "float PositionTargetStiffness = 1.f"
+    },
+    {
+     "meta": "meta = (DataflowInput, DisplayName = \"(Optional) VertexSelection\")",
+     "decl": "FDataflowVertexSelection VertexSelection"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (ClampMin = \"0.0\")",
+     "decl": "float SearchRadius = 0.f"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (DisplayName = \"Allow Sliding\")",
+     "decl": "bool bAllowSliding = false"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (InlineEditConditionToggle)",
+     "decl": "bool bZeroRestLengthEditable = false"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (DisplayName = \"Use zero rest length springs\", EditCondition = \"bZeroRestLengthEditable\")",
+     "decl": "bool bUseZeroRestLengthSprings = false"
+    }
+   ],
+   "connections": [
+    [
+     "Input",
+     "Collection"
+    ],
+    [
+     "Input",
+     "VertexSelection"
+    ],
+    [
+     "Output",
+     "Collection"
+    ]
+   ]
+  },
+  "FDeleteVertexTrianglePositionTargetBindingDataflowNode": {
+   "file": "Plugins\\Experimental\\ChaosFlesh\\Source\\ChaosFleshNodes\\Public\\Dataflow\\ChaosFleshSetVertexTrianglePositionTargetBindingNode.h",
+   "base": "FDataflowNode",
+   "define": "FDeleteVertexTrianglePositionTargetBindingDataflowNode, \"DeleteVertexTrianglePositionTargetBinding\", \"Flesh\", \"\"",
+   "properties": [
+    {
+     "meta": "meta = (DataflowInput, DataflowIntrinsic, DataflowOutput, DisplayName = \"Collection\", DataflowPassthrough = \"Collection\")",
+     "decl": "FManagedArrayCollection Collection"
+    },
+    {
+     "meta": "meta = (DataflowInput, DataflowIntrinsic, DisplayName = \"VertexSelection1\")",
+     "decl": "FDataflowVertexSelection VertexSelection1"
+    },
+    {
+     "meta": "meta = (DataflowInput, DataflowIntrinsic, DisplayName = \"VertexSelection2\")",
+     "decl": "FDataflowVertexSelection VertexSelection2"
+    }
+   ],
+   "connections": [
+    [
+     "Input",
+     "Collection"
+    ],
+    [
+     "Input",
+     "VertexSelection1"
+    ],
+    [
+     "Input",
+     "VertexSelection2"
+    ],
+    [
+     "Output",
+     "Collection"
+    ]
+   ]
+  },
+  "FSetCollidableVerticesDataflowNode": {
+   "file": "Plugins\\Experimental\\ChaosFlesh\\Source\\ChaosFleshNodes\\Public\\Dataflow\\ChaosFleshSetVertexTrianglePositionTargetBindingNode.h",
+   "base": "FDataflowNode",
+   "define": "FSetCollidableVerticesDataflowNode, \"SetCollidableVertices\", \"Flesh\", \"\"",
+   "properties": [
+    {
+     "meta": "meta = (DataflowInput, DataflowIntrinsic, DataflowOutput, DisplayName = \"Collection\", DataflowPassthrough = \"Collection\")",
+     "decl": "FManagedArrayCollection Collection"
+    },
+    {
+     "meta": "meta = (DataflowInput, DataflowIntrinsic, DisplayName = \"Collision Vertex Selection\")",
+     "decl": "FDataflowVertexSelection VertexSelection"
+    }
+   ],
+   "connections": [
+    [
+     "Input",
+     "Collection"
+    ],
+    [
+     "Input",
+     "VertexSelection"
+    ],
+    [
+     "Output",
+     "Collection"
+    ]
+   ]
+  },
+  "FCreateAirTetrahedralConstraintDataflowNode": {
+   "file": "Plugins\\Experimental\\ChaosFlesh\\Source\\ChaosFleshNodes\\Public\\Dataflow\\ChaosFleshSetVertexTrianglePositionTargetBindingNode.h",
+   "base": "FDataflowNode",
+   "define": "FCreateAirTetrahedralConstraintDataflowNode, \"CreateAirTetrahedralConstraint\", \"Flesh\", \"\"",
+   "properties": [
+    {
+     "meta": "meta = (DataflowInput, DataflowOutput, DisplayName = \"Collection\", DataflowPassthrough = \"Collection\")",
+     "decl": "FManagedArrayCollection Collection"
+    },
+    {
+     "meta": "meta = (DataflowInput, DisplayName = \"(Optional) VertexSelection\")",
+     "decl": "FDataflowVertexSelection VertexSelection"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (ClampMin = \"0.0\")",
+     "decl": "float SearchRadius = 0.f"
+    },
+    {
+     "meta": "meta = (DataflowOutput)",
+     "decl": "TObjectPtr<UDynamicMesh> DynamicMesh"
+    }
+   ],
+   "connections": [
+    [
+     "Input",
+     "Collection"
+    ],
+    [
+     "Input",
+     "VertexSelection"
+    ],
+    [
+     "Output",
+     "Collection"
+    ],
+    [
+     "Output",
+     "DynamicMesh"
+    ]
+   ]
+  },
+  "FCreateAirVolumeConstraintDataflowNode": {
+   "file": "Plugins\\Experimental\\ChaosFlesh\\Source\\ChaosFleshNodes\\Public\\Dataflow\\ChaosFleshSetVertexTrianglePositionTargetBindingNode.h",
+   "base": "FDataflowNode",
+   "define": "FCreateAirVolumeConstraintDataflowNode, \"CreateAirVolumeConstraint\", \"Flesh\", \"\"",
+   "properties": [
+    {
+     "meta": "meta = (DataflowInput, DataflowOutput, DisplayName = \"Collection\", DataflowPassthrough = \"Collection\")",
+     "decl": "FManagedArrayCollection Collection"
+    },
+    {
+     "meta": "meta = (DataflowInput, DisplayName = \"(Optional) VertexSelection\")",
+     "decl": "FDataflowVertexSelection VertexSelection"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (ClampMin = \"0.0\")",
+     "decl": "float SearchRadius = 0.f"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (ClampMin = \"0.0\")",
+     "decl": "float Stiffness = 1.f"
+    },
+    {
+     "meta": "meta = (DataflowOutput)",
+     "decl": "TObjectPtr<UDynamicMesh> DynamicMesh"
+    }
+   ],
+   "connections": [
+    [
+     "Input",
+     "Collection"
+    ],
+    [
+     "Input",
+     "VertexSelection"
+    ],
+    [
+     "Output",
+     "Collection"
+    ],
+    [
+     "Output",
+     "DynamicMesh"
+    ]
+   ]
+  },
+  "FSetVertexVertexPositionTargetBindingDataflowNode": {
+   "file": "Plugins\\Experimental\\ChaosFlesh\\Source\\ChaosFleshNodes\\Public\\Dataflow\\ChaosFleshSetVertexVertexPositionTargetBindingNode.h",
+   "base": "FDataflowNode",
+   "define": "FSetVertexVertexPositionTargetBindingDataflowNode, \"SetVertexVertexPositionTargetBinding\", \"Flesh\", \"\"",
+   "properties": [
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (ClampMin = \"0.0\", ClampMax = \"1.0\", UIMin = \"0.0\", UIMax = \"1.0\")",
+     "decl": "float RadiusRatio = .1f"
+    },
+    {
+     "meta": "meta = (DataflowInput, DataflowOutput, DisplayName = \"Collection\", DataflowPassthrough = \"Collection\")",
+     "decl": "FManagedArrayCollection Collection"
+    },
+    {
+     "meta": "meta = (DataflowInput, DisplayName = \"TargetIndicesIn\")",
+     "decl": "TArray<int32> TargetIndicesIn"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\"",
+     "decl": "float PositionTargetStiffness = 10000.f"
+    }
+   ],
+   "connections": [
+    [
+     "Input",
+     "Collection"
+    ],
+    [
+     "Output",
+     "Collection"
+    ],
+    [
+     "Input",
+     "TargetIndicesIn"
+    ]
+   ]
+  },
+  "FKinematicSkeletalMeshInitializationDataflowNode": {
+   "file": "Plugins\\Experimental\\ChaosFlesh\\Source\\ChaosFleshNodes\\Public\\Dataflow\\ChaosFleshSkeletalMeshConstraintNode.h",
+   "base": "FDataflowNode",
+   "define": "FKinematicSkeletalMeshInitializationDataflowNode, \"KinematicSkeletalMeshInitialization\", \"Flesh\", \"\"",
+   "properties": [
+    {
+     "meta": "meta = (DataflowInput, DataflowOutput, DisplayName = \"Collection\")",
+     "decl": "FManagedArrayCollection Collection"
+    },
+    {
+     "meta": "meta = (DataflowInput, DisplayName = \"SkeletalMesh\")",
+     "decl": "TObjectPtr<USkeletalMesh> SkeletalMeshIn"
+    },
+    {
+     "meta": "meta = (DataflowOutput, DisplayName = \"SelectionSet\")",
+     "decl": "TArray<int32> IndicesOut"
+    }
+   ],
+   "connections": [
+    [
+     "Input",
+     "Collection"
+    ],
+    [
+     "Input",
+     "SkeletalMeshIn"
+    ],
+    [
+     "Output",
+     "Collection"
+    ],
+    [
+     "Output",
+     "IndicesOut"
+    ]
+   ]
+  },
+  "FSkinSimulationPropertiesDataflowNodes": {
+   "file": "Plugins\\Experimental\\ChaosFlesh\\Source\\ChaosFleshNodes\\Public\\Dataflow\\ChaosFleshSkinSimulationPropertiesNode.h",
+   "base": "FDataflowNode",
+   "define": "FSkinSimulationPropertiesDataflowNodes, \"SkinSimulationProperties\", \"Flesh\", \"\"",
+   "properties": [
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (DisplayName = \"UseSkinConstraints\")",
+     "decl": "bool bSkinConstraints = false"
+    },
+    {
+     "meta": "meta = (DataflowInput, DataflowOutput, DisplayName = \"Collection\")",
+     "decl": "FManagedArrayCollection Collection"
+    }
+   ],
+   "connections": [
+    [
+     "Input",
+     "Collection"
+    ],
+    [
+     "Output",
+     "Collection"
+    ]
+   ]
+  },
+  "FTriangleMeshSimulationPropertiesDataflowNodes": {
+   "file": "Plugins\\Experimental\\ChaosFlesh\\Source\\ChaosFleshNodes\\Public\\Dataflow\\ChaosFleshTriangleMeshSimulationPropertiesNode.h",
+   "base": "FDataflowNode",
+   "define": "FTriangleMeshSimulationPropertiesDataflowNodes, \"TriangleMeshSimulationProperties\", \"Flesh\", \"\"",
+   "properties": [
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (DisplayName = \"MeshNames\")",
+     "decl": "TArray<FString> MeshNames"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\"",
+     "decl": "float TriangleMeshDensity = 1.f"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\"",
+     "decl": "float VertexTriangleMeshStiffness = 1e6"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\"",
+     "decl": "float VertexTriangleMeshDamping = 0.f"
+    },
+    {
+     "meta": "meta = (DataflowInput, DataflowOutput, DisplayName = \"Collection\")",
+     "decl": "FManagedArrayCollection Collection"
+    }
+   ],
+   "connections": [
+    [
+     "Input",
+     "Collection"
+    ],
+    [
+     "Output",
+     "Collection"
+    ]
+   ]
+  },
+  "FSetVerticesKinematicDataflowNode": {
+   "file": "Plugins\\Experimental\\ChaosFlesh\\Source\\ChaosFleshNodes\\Public\\Dataflow\\ChaosFleshVertexConstraintNode.h",
+   "base": "FDataflowNode",
+   "define": "FSetVerticesKinematicDataflowNode, \"SetVerticesKinematic\", \"Flesh\", \"\"",
+   "properties": [
+    {
+     "meta": "meta = (DataflowInput, DataflowOutput, DisplayName = \"Collection\", DataflowPassthrough = \"Collection\")",
+     "decl": "FManagedArrayCollection Collection"
+    },
+    {
+     "meta": "meta = (DataflowInput, DisplayName = \"SelectionSet\")",
+     "decl": "TArray<int32> VertexIndicesIn"
+    }
+   ],
+   "connections": [
+    [
+     "Input",
+     "Collection"
+    ],
+    [
+     "Output",
+     "Collection"
+    ],
+    [
+     "Input",
+     "VertexIndicesIn"
+    ]
+   ]
+  },
+  "FVisualizeFiberFieldNode": {
+   "file": "Plugins\\Experimental\\ChaosFlesh\\Source\\ChaosFleshNodes\\Public\\Dataflow\\ChaosFleshVisualizeFiberFieldNode.h",
+   "base": "FDataflowNode",
+   "define": "FVisualizeFiberFieldNode, \"VisualizeFiberField\", \"Flesh\", \"\"",
+   "properties": [
+    {
+     "meta": "meta = (DataflowInput, DisplayName = \"Collection\")",
+     "decl": "FManagedArrayCollection Collection"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\"",
+     "decl": "float VectorScale = 1.0"
+    },
+    {
+     "meta": "meta = (DataflowOutput, DisplayName = \"VectorField\")",
+     "decl": "FFieldCollection VectorField"
+    }
+   ],
+   "connections": [
+    [
+     "Input",
+     "Collection"
+    ],
+    [
+     "Output",
+     "VectorField"
+    ]
+   ]
+  },
+  "FVisualizePositionTargetsNode": {
+   "file": "Plugins\\Experimental\\ChaosFlesh\\Source\\ChaosFleshNodes\\Public\\Dataflow\\ChaosFleshVisualizeFiberFieldNode.h",
+   "base": "FDataflowNode",
+   "define": "FVisualizePositionTargetsNode, \"VisualizePositionTargets\", \"Flesh\", \"\"",
+   "properties": [
+    {
+     "meta": "meta = (DataflowInput, DisplayName = \"Collection\")",
+     "decl": "FManagedArrayCollection Collection"
+    },
+    {
+     "meta": "meta = (DataflowOutput, DisplayName = \"VectorField\")",
+     "decl": "FFieldCollection VectorField"
+    }
+   ],
+   "connections": [
+    [
+     "Input",
+     "Collection"
+    ],
+    [
+     "Output",
+     "VectorField"
+    ]
+   ]
+  },
+  "FVisualizeKinematicFacesNode": {
+   "file": "Plugins\\Experimental\\ChaosFlesh\\Source\\ChaosFleshNodes\\Public\\Dataflow\\ChaosFleshVisualizeFiberFieldNode.h",
+   "base": "FDataflowNode",
+   "define": "FVisualizeKinematicFacesNode, \"VisualizeKinematicFaces\", \"Flesh\", \"\"",
+   "properties": [
+    {
+     "meta": "meta = (DataflowInput, DataflowOutput, DisplayName = \"Collection\", DataflowPassthrough = \"Collection\")",
+     "decl": "FManagedArrayCollection Collection"
+    }
+   ],
+   "connections": [
+    [
+     "Input",
+     "Collection"
+    ],
+    [
+     "Output",
+     "Collection"
+    ]
+   ]
+  },
+  "FMeshToSkeletalMeshTerminalNode": {
+   "file": "Plugins\\Experimental\\GeometryCollectionPlugin\\Source\\GeometryCollectionNodes\\Private\\Dataflow\\MeshToSkeletalMeshTerminalNode.h",
+   "base": "FDataflowTerminalNode",
+   "define": "FMeshToSkeletalMeshTerminalNode, \"MeshToSkeletalMeshTerminal\", \"Terminal\", \"Path Asset Mesh Skeletal Skeleton\"",
+   "properties": [
+    {
+     "meta": "meta = (DataflowInput, DataflowIntrinsic)",
+     "decl": "TObjectPtr<const UDynamicMesh> Mesh"
+    },
+    {
+     "meta": "meta = (DataflowInput)",
+     "decl": "TArray<TObjectPtr<UMaterialInterface>> Materials"
+    },
+    {
+     "meta": "EditAnywhere, Category = Asset, meta = (DataflowInput)",
+     "decl": "FString SkeletalMeshAssetPath"
+    },
+    {
+     "meta": "EditAnywhere, Category = Asset, meta = (DataflowInput)",
+     "decl": "FString SkeletonAssetPath"
+    },
+    {
+     "meta": "meta = (DataflowOutput)",
+     "decl": "TObjectPtr<USkeletalMesh> SkeletalMeshAsset = nullptr"
+    },
+    {
+     "meta": "meta = (DataflowOutput)",
+     "decl": "TObjectPtr<USkeleton> SkeletonAsset = nullptr"
+    }
+   ],
+   "connections": []
+  },
+  "FMeshToSkeletalMeshTerminalNode_v2": {
+   "file": "Plugins\\Experimental\\GeometryCollectionPlugin\\Source\\GeometryCollectionNodes\\Private\\Dataflow\\MeshToSkeletalMeshTerminalNode.h",
+   "base": "FDataflowTerminalNode",
+   "define": "FMeshToSkeletalMeshTerminalNode_v2, \"MeshToSkeletalMeshTerminal\", \"Terminal\", \"Path Asset Mesh Skeletal Skeleton\"",
+   "properties": [
+    {
+     "meta": "meta = (DataflowInput, DataflowIntrinsic)",
+     "decl": "TObjectPtr<const UDataflowMesh> Mesh"
+    },
+    {
+     "meta": "EditAnywhere, Category = Asset, meta = (DataflowInput)",
+     "decl": "FString SkeletalMeshAssetPath"
+    },
+    {
+     "meta": "EditAnywhere, Category = Asset, meta = (DataflowInput)",
+     "decl": "FString SkeletonAssetPath"
+    },
+    {
+     "meta": "meta = (DataflowOutput)",
+     "decl": "TObjectPtr<USkeletalMesh> SkeletalMeshAsset = nullptr"
+    },
+    {
+     "meta": "meta = (DataflowOutput)",
+     "decl": "TObjectPtr<USkeleton> SkeletonAsset = nullptr"
+    }
+   ],
+   "connections": []
+  },
+  "FSkeletalMeshTerminalNode": {
+   "file": "Plugins\\Experimental\\GeometryCollectionPlugin\\Source\\GeometryCollectionNodes\\Private\\Dataflow\\MeshToSkeletalMeshTerminalNode.h",
+   "base": "FDataflowTerminalNode",
+   "define": "FSkeletalMeshTerminalNode, \"SkeletalMeshTerminal\", \"Terminal\", \"Asset\"",
+   "properties": [
+    {
+     "meta": "meta = (DataflowInput, DataflowIntrinsic)",
+     "decl": "TObjectPtr<const UDataflowMesh> Mesh"
+    },
+    {
+     "meta": "EditAnywhere, Category = Asset, meta = (DataflowInput)",
+     "decl": "FString AssetPath"
+    },
+    {
+     "meta": "meta = (DataflowOutput)",
+     "decl": "TObjectPtr<USkeletalMesh> SkeletalMeshAsset = nullptr"
+    }
+   ],
+   "connections": []
+  },
+  "FSkeletalMeshToCollectionDataflowNode": {
+   "file": "Plugins\\Experimental\\GeometryCollectionPlugin\\Source\\GeometryCollectionNodes\\Public\\Dataflow\\GeometryCollectionSkeletalMeshToCollectionNode.h",
+   "base": "FDataflowNode",
+   "define": "FSkeletalMeshToCollectionDataflowNode, \"SkeletalMeshToCollection\", \"GeometryCollection\", \"\"",
+   "properties": [
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (DataflowInput, DisplayName = \"SkeletalMesh\")",
+     "decl": "TObjectPtr<const USkeletalMesh> SkeletalMesh = nullptr"
+    },
+    {
+     "meta": "meta = (DataflowOutput, DisplayName = \"Collection\")",
+     "decl": "FManagedArrayCollection Collection"
+    },
+    {
+     "meta": "EditAnywhere, Category = \"Dataflow\", meta = (DisplayName = \"Transforms Only\")",
+     "decl": "bool bImportTransformOnly = false"
+    }
+   ],
+   "connections": [
+    [
+     "Input",
+     "SkeletalMesh"
+    ],
+    [
+     "Output",
+     "Collection"
+    ]
+   ]
+  },
+  "FCollectionToSkeletalMeshDataflowNode": {
+   "file": "Plugins\\Experimental\\GeometryCollectionPlugin\\Source\\GeometryCollectionNodes\\Public\\Dataflow\\GeometryCollectionSkeletalMeshToCollectionNode.h",
+   "base": "FDataflowNode",
+   "define": "FCollectionToSkeletalMeshDataflowNode, \"CollectionToSkeletalMesh\", \"GeometryCollection\", \"\"",
+   "properties": [
+    {
+     "meta": "meta = (DataflowInput)",
+     "decl": "FManagedArrayCollection Collection"
+    },
+    {
+     "meta": "meta = (DataflowInput)",
+     "decl": "TArray<TObjectPtr<UMaterialInterface>> Materials"
+    },
+    {
+     "meta": "meta = (DataflowOutput)",
+     "decl": "TObjectPtr<const USkeletalMesh> SkeletalMesh = nullptr"
+    },
+    {
+     "meta": "meta = (DataflowOutput)",
+     "decl": "TObjectPtr<const USkeleton> Skeleton = nullptr"
+    }
+   ],
+   "connections": []
+  },
+  "FMakeMutableSkeletalMeshParametersArrayNode": {
+   "file": "Plugins\\Experimental\\MutableDataflow\\Source\\MutableDataflowEditor\\Public\\Nodes\\MakeMutableSkeletalMeshParametersArrayNode.h",
+   "base": "FMakeMutableParametersArrayBaseNode",
+   "define": "FMakeMutableSkeletalMeshParametersArrayNode, \"MakeMutableSkeletalMeshParametersArray\", \"Mutable|Parameters\", \"\"",
+   "properties": [
+    {
+     "meta": "",
+     "decl": "TArray<FMutableSkeletalMeshParameter> InputSkeletalMeshParameters"
+    },
+    {
+     "meta": "meta = (DataflowOutput, DisplayName = \"Skeletal Mesh Parameters\")",
+     "decl": "TArray<FMutableSkeletalMeshParameter> GroupedParameters"
+    }
+   ],
+   "connections": []
+  },
+  "FMutableSkeletalMeshParameterNode": {
+   "file": "Plugins\\Experimental\\MutableDataflow\\Source\\MutableDataflowEditor\\Public\\Nodes\\MutableSkeletalMeshParameterNode.h",
+   "base": "FMutableParameterNode",
+   "define": "FMutableSkeletalMeshParameterNode, \"MutableSkeletalMeshParameter\", \"Mutable|Parameters\", \"\"",
+   "properties": [
+    {
+     "meta": "EditAnywhere, Category = \"Mutable\", meta = (DataflowInput)",
+     "decl": "TObjectPtr<USkeletalMesh> SkeletalMesh"
+    },
+    {
+     "meta": "meta = (DataflowOutput)",
+     "decl": "FMutableSkeletalMeshParameter SkeletalMeshParameter"
+    }
+   ],
+   "connections": []
+  },
+  "FSkeletalMeshNodeLodDataStaticData": {
+   "file": "Plugins\\Interchange\\Runtime\\Source\\FactoryNodes\\Public\\InterchangeSkeletalMeshLodDataNode.h",
+   "base": "FBaseNodeStaticData",
+   "define": null,
+   "properties": [],
+   "connections": []
+  }
+ },
+ "api": {
+  "Plugins\\Animation\\MLDeformer\\ChaosFleshGenerator\\Intermediate\\Build\\Win64\\UnrealEditor\\Inc\\ChaosFleshGenerator\\UHT\\ChaosFleshGeneratorClasses.h": [],
+  "Plugins\\Animation\\MLDeformer\\ChaosFleshGenerator\\Source\\ChaosFleshGenerator\\Private\\ChaosFleshGenerator.h": [
+   "class UGeometryCache;",
+   "class UFleshGeneratorProperties;",
+   "struct FTaskResource;",
+   "class FChaosFleshGenerator : public FTickableEditorObject",
+   "public:",
+   "virtual ~FChaosFleshGenerator();",
+   "virtual void Tick(float DeltaTime) override;",
+   "virtual TStatId GetStatId() const override;",
+   "virtual ETickableTickType GetTickableTickType() const override { return ETickableTickType::Always; }",
+   "UFleshGeneratorProperties& GetProperties() const;",
+   "void RequestAction(EFleshGeneratorActions Action);",
+   "private:",
+   "void StartGenerate();",
+   "void TickGenerate();",
+   "void FreeTaskResource(bool bCancelled);",
+   "UGeometryCache* GetCache() const;"
+  ],
+  "Plugins\\Animation\\MLDeformer\\ChaosFleshGenerator\\Source\\ChaosFleshGenerator\\Private\\ChaosFleshGeneratorPrivate.h": [
+   "class FFleshCollection;",
+   "class USkinnedAsset;",
+   "class UFleshAsset;",
+   "class UGeometryCache;",
+   "class USkeletalMesh;",
+   "class FSkeletalMeshLODRenderData;",
+   "class FTimeScope",
+   "public:",
+   "explicit FTimeScope(FString InName);",
+   "TArray<int32> ParseFrames(const FString& FramesString);",
+   "TArray<int32> Range(int32 End);",
+   "TArray<uint32> Range(uint32 Start, uint32 End);",
+   "TOptional<TArray<int32>> GetMeshImportVertexMap(const USkinnedAsset& SkinnedMeshAsset, const UFleshAsset& FleshAsset);"
+  ],
+  "Plugins\\Animation\\MLDeformer\\ChaosFleshGenerator\\Source\\ChaosFleshGenerator\\Private\\ChaosFleshGeneratorSimulation.h": [
+   "class UFleshGeneratorComponent;",
+   "class USkeletalGeneratorComponent;",
+   "class UDeformableSolverComponent;",
+   "class UFleshGeneratorProperties;",
+   "class FAsyncTaskNotification;",
+   "class UGeometryCache;",
+   "struct FTaskResource;",
+   "class TTaskRunner : public FNonAbandonableTask",
+   "public:",
+   ": Task(MoveTemp(InTask))",
+   "void DoWork()",
+   "bool CanAbandon()",
+   "FORCEINLINE TStatId GetStatId() const",
+   "private:",
+   "struct FSimResource",
+   "bool IsCancelled() const",
+   "void FinishFrame()",
+   "class FLaunchSimsTask",
+   "public:",
+   "void DoWork();",
+   "private:",
+   "void Simulate(FSimResource& SimResource, int32 AnimFrame, int32 CacheFrame) const;",
+   "void PrepareAnimationSequence();",
+   "void RestoreAnimationSequence();",
+   "TArray<FTransform> GetBoneTransforms(USkeletalMeshComponent& InSkeletalComponent, int32 Frame) const;",
+   "TArray<FVector3f> GetRenderPositions(FSimResource& SimResource) const;"
+  ],
+  "Plugins\\Animation\\MLDeformer\\ChaosFleshGenerator\\Source\\ChaosFleshGenerator\\Private\\ChaosFleshGeneratorThreading.h": [
+   "class FAsyncTaskNotification;",
+   "class UGeometryCache;",
+   "struct FSimResource;",
+   "struct FTaskResource",
+   "bool AllocateSimResources_GameThread(TObjectPtr<UFleshGeneratorProperties> Properties, int32 Num);",
+   "void FreeSimResources_GameThread();",
+   "void FlushRendering();",
+   "void Cancel();"
+  ],
+  "Plugins\\Animation\\MLDeformer\\ChaosFleshGenerator\\Source\\ChaosFleshGenerator\\Private\\ChaosFleshGeneratorToolsMenuExtender.h": [
+   "struct FChaosFleshGeneratorTabSummoner : public FWorkflowTabFactory",
+   "public:",
+   "static const FName TabID;",
+   "virtual TSharedRef<SWidget> CreateTabBody(const FWorkflowTabSpawnInfo& Info) const override;",
+   "virtual TSharedPtr<SToolTip> CreateTabToolTipWidget(const FWorkflowTabSpawnInfo& Info) const override;",
+   "class FChaosFleshGeneratorToolsMenuExtender : public UE::MLDeformer::FToolsMenuExtender",
+   "public:",
+   "virtual FMenuEntryParams GetMenuEntry(FMLDeformerEditorToolkit& Toolkit) const override;",
+   "virtual TSharedPtr<FWorkflowTabFactory> GetTabSummoner(const TSharedRef<FMLDeformerEditorToolkit>& Toolkit) const;",
+   "TUniquePtr<FChaosFleshGeneratorToolsMenuExtender> CreateToolsMenuExtender();"
+  ],
+  "Plugins\\Animation\\MLDeformer\\ChaosFleshGenerator\\Source\\ChaosFleshGenerator\\Private\\FleshGeneratorComponent.h": [
+   "class USkeletalGeneratorComponent;",
+   "class UFleshGeneratorComponent : public UFleshComponent",
+   "public:",
+   "void Pose(USkeletalGeneratorComponent& InSkeletalComponent, const TArray<FTransform>& InComponentSpaceTransforms);",
+   "protected:",
+   "virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;",
+   "class USkeletalGeneratorComponent : public USkeletalMeshComponent",
+   "public:",
+   "void FlipSpaceBuffer();"
+  ],
+  "Plugins\\Animation\\MLDeformer\\ChaosFleshGenerator\\Source\\ChaosFleshGenerator\\Private\\FleshGeneratorProperties.h": [
+   "struct FFleshGeneratorSolverTimingGroup",
+   "UPROPERTY(EditAnywhere, Category = \"SolverTiming\", meta = (Min = 1))",
+   "UPROPERTY(EditAnywhere, Category = \"SolverTiming\", meta = (Min = 0))",
+   "UPROPERTY(EditAnywhere, Category = \"SolverTiming\", meta = (Min = 0))",
+   "UPROPERTY(EditAnywhere, Category = \"SolverTiming\", meta = (Min = 0))",
+   "class UFleshGeneratorProperties : public UObject",
+   "public:",
+   "UPROPERTY(EditAnywhere, Category = Input)",
+   "UPROPERTY(EditAnywhere, Category = Input)",
+   "UPROPERTY(EditAnywhere, Category = Input)",
+   "UPROPERTY(EditAnywhere, Category = Input)",
+   "UPROPERTY(EditAnywhere, Category = Output)",
+   "UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = \"SimulationSettings\")",
+   "UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = \"SimulationSettings\")",
+   "UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = \"SimulationSettings\")",
+   "UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = \"SimulationSettings\")",
+   "UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = \"SimulationSettings\")",
+   "UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = \"SimulationSettings\")"
+  ],
+  "Plugins\\Animation\\MLDeformer\\ChaosFleshGenerator\\Source\\ChaosFleshGenerator\\Private\\SFleshGeneratorWidget.h": [
+   "class UFleshGeneratorProperties;",
+   "class IDetailsView;",
+   "class FChaosFleshGenerator;",
+   "class SFleshGeneratorWidget : public SCompoundWidget",
+   "public:",
+   "void Construct(const FArguments& InArgs);",
+   "TWeakObjectPtr<UFleshGeneratorProperties> GetProperties() const;",
+   "private:",
+   "class FFleshGeneratorDetails : public IDetailCustomization",
+   "public:",
+   "static TSharedRef<IDetailCustomization> MakeInstance();",
+   "virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override;",
+   "private:",
+   "TWeakObjectPtr<UFleshGeneratorProperties> GetProperties(IDetailLayoutBuilder& DetailBuilder) const;"
+  ],
+  "Plugins\\Animation\\MLDeformer\\MLDeformerFramework\\Source\\MLDeformerFramework\\Public\\MLDeformerAsset.h": [
+   "class UMLDeformerModel;",
+   "class UMLDeformerAsset",
+   "public:",
+   "UE_API virtual void Serialize(FArchive& Archive) override;",
+   "UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;",
+   "UMLDeformerModel* GetModel() const { return Model.Get(); }",
+   "void SetModel(UMLDeformerModel* InModel) { Model = InModel; }",
+   "public:",
+   "UPROPERTY()"
+  ],
+  "Plugins\\Animation\\MLDeformer\\MLDeformerFramework\\Source\\MLDeformerFramework\\Public\\MLDeformerModel.h": [
+   "class UMLDeformerAsset;",
+   "class UMLDeformerVizSettings;",
+   "class UMLDeformerModelInstance;",
+   "class UMLDeformerComponent;",
+   "class UMLDeformerInputInfo;",
+   "class UMLDeformerTrainingDataProcessorSettings;",
+   "class FVertexMapBuffer",
+   "public:",
+   "void Init(const TArray<int32>& InVertexMap) { VertexMap = InVertexMap; }",
+   "private:",
+   "UE_API virtual void InitRHI(FRHICommandListBase& RHICmdList) override;",
+   "class UMLDeformerModel",
+   "public:",
+   "virtual ~UMLDeformerModel() = default;",
+   "UE_API virtual void Init(UMLDeformerAsset* InDeformerAsset);",
+   "UE_API virtual void InitGPUData();",
+   "UE_API virtual UMLDeformerInputInfo* CreateInputInfo();",
+   "UE_API virtual UMLDeformerModelInstance* CreateModelInstance(UMLDeformerComponent* Component);",
+   "UE_API virtual FString GetDisplayName() const;",
+   "virtual bool DoesSupportBones() const { return true; }",
+   "virtual bool DoesSupportCurves() const { return true; }",
+   "virtual bool DoesSupportLOD() const { return false; }",
+   "virtual bool IsNeuralNetworkOnGPU() const { return false; } // CPU neural network.",
+   "virtual FString GetDefaultDeformerGraphAssetPath() const { return FString(); }",
+   "virtual int32 GetNumFloatsPerBone() const { return 6; }",
+   "virtual int32 GetNumFloatsPerCurve() const { return 1; }",
+   "virtual bool IsTrained() const { ensureMsgf(false, TEXT(\"Please override the UMLDeformerModel::IsTrained() inside your model.\")); return false; }",
+   "const USkeletalMesh* GetSkeletalMesh() const { return SkeletalMesh.Get(); }",
+   "USkeletalMesh* GetSkeletalMesh() { return SkeletalMesh.Get(); }",
+   "void SetSkeletalMesh(USkeletalMesh* SkelMesh) { SkeletalMesh = SkelMesh; }",
+   "UE_API virtual bool IsCompatibleDebugActor(const AActor* Actor, UMLDeformerComponent** OutDebugComponent = nullptr) const;",
+   "const int32 GetMaxNumLODs() const { return MaxNumLODs; }",
+   "virtual bool HasTrainingGroundTruth() const { return false; }",
+   "virtual void SampleGroundTruthPositions(float SampleTime, TArray<FVector3f>& OutPositions) {}",
+   "* Sample the positions from the target (ground truth) mesh, at a specific frame.",
+   "virtual void SampleGroundTruthPositionsAtFrame(int32 FrameIndex, TArray<FVector3f>& OutPositions) {}",
+   "UFUNCTION()",
+   "UE_API TArray<FName> GetVertexAttributeNames() const;",
+   "UE_API virtual void UpdateCachedNumVertices();",
+   "UE_API virtual void UpdateNumBaseMeshVertices();",
+   "UE_API virtual void UpdateNumTargetMeshVertices();",
+   "* Extract the number of imported (DCC) vertices from a skeletal mesh.",
+   "static UE_API int32 ExtractNumImportedSkinnedVertices(const USkeletalMesh* SkeletalMesh);",
+   "UE_API void InvalidateMemUsage();",
+   "UE_API bool IsMemUsageInvalidated() const;",
+   "UE_API uint64 GetEditorAssetSizeInBytes() const;",
+   "UE_API uint64 GetCookedAssetSizeInBytes() const;",
+   "UE_API uint64 GetMainMemUsageInBytes() const;",
+   "UE_API uint64 GetGPUMemUsageInBytes() const;",
+   "UE_API virtual void UpdateMemoryUsage();",
+   "UE_API virtual void Serialize(FArchive& Archive) override;",
+   "UE_API virtual void PreSave(FObjectPreSaveContext SaveContext) override;",
+   "UE_API virtual void PostLoad() override;",
+   "UE_API virtual void BeginDestroy() override;",
+   "UE_API virtual bool IsReadyForFinishDestroy() override;",
+   "UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;",
+   "UE_API virtual USkeleton* GetSkeleton(bool& bInvalidSkeletonIsError, const IPropertyHandle* PropertyHandle) override;",
+   "UE_API UMLDeformerAsset* GetDeformerAsset() const;",
+   "UMLDeformerInputInfo* GetInputInfo() const { return InputInfo.Get(); }",
+   "* Get the number of vertices in the base mesh (linear skinned skeletal mesh).",
+   "int32 GetNumBaseMeshVerts() const { return NumBaseMeshVerts; }",
+   "int32 GetNumTargetMeshVerts() const { return NumTargetMeshVerts; }",
+   "const TArray<int32>& GetVertexMap() const { return VertexMap; }",
+   "void SetVertexMap(const TArray<int32>& Map) { VertexMap = Map; }",
+   "const UE::MLDeformer::FVertexMapBuffer& GetVertexMapBuffer() const { return VertexMapBuffer; }",
+   "FMLDeformerReinitModelInstancesDelegate& GetReinitModelInstanceDelegate() { return ReinitModelInstanceDelegate; }",
+   "UE_API void SetRecoverStrippedDataAfterCook(bool bRecover);",
+   "UE_API bool GetRecoverStrippedDataAfterCook() const;",
+   "UFUNCTION()",
+   "const TArray<FString>& GetTrainingDeviceList() const { return TrainingDeviceList; }",
+   "UFUNCTION(BlueprintCallable, Category = \"Training\")",
+   "const FString& GetTrainingDevice() const { return TrainingDevice; }",
+   "UFUNCTION()",
+   "UE_API void SetTrainingDevice(const FString& DeviceName);",
+   "void SetTrainingDeviceToCpu() { TrainingDevice = \"Cpu\"; }",
+   "void SetTrainingDeviceList(const TArray<FString>& Devices) { TrainingDeviceList = Devices; }",
+   "UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;",
+   "UE_API virtual void PostTransacted(const FTransactionObjectEvent& Event) override;",
+   "UE_API virtual void PreEditUndo() override;",
+   "UE_API virtual void PostEditUndo() override;",
+   "UE_API void InitVertexMap();",
+   "FMLDeformerModelOnPostEditProperty& OnPostEditChangeProperty() { return PostEditPropertyDelegate; }",
+   "FMLDeformerModelOnPostTransacted& OnPostTransacted() { return PostTransactedDelegate; }",
+   "FMLDeformerModelOnPreEditUndo& OnPreEditUndo() { return PreEditUndoDelegate; }",
+   "FMLDeformerModelOnPostEditUndo& OnPostEditUndo() { return PostEditUndoDelegate; }",
+   "UMLDeformerVizSettings* GetVizSettings() const { return VizSettings; }",
+   "int32 GetTrainingFrameLimit() const { return MaxTrainingFrames; }",
+   "void SetTrainingFrameLimit(int32 MaxNumFrames) { MaxTrainingFrames = MaxNumFrames; }",
+   "const FTransform& GetAlignmentTransform() const { return AlignmentTransform; }",
+   "void SetAlignmentTransform(const FTransform& Transform) { AlignmentTransform = Transform; }",
+   "TArray<FBoneReference>& GetBoneIncludeList() { return BoneIncludeList; }",
+   "const TArray<FBoneReference>& GetBoneIncludeList() const { return BoneIncludeList; }",
+   "void SetBoneIncludeList(const TArray<FBoneReference>& List) { BoneIncludeList = List; }",
+   "TArray<FMLDeformerCurveReference>& GetCurveIncludeList() { return CurveIncludeList; }",
+   "const TArray<FMLDeformerCurveReference>& GetCurveIncludeList() const { return CurveIncludeList; }",
+   "void SetCurveIncludeList(const TArray<FMLDeformerCurveReference>& List) { CurveIncludeList = List; }",
+   "void SetVizSettings(UMLDeformerVizSettings* VizSettingsObject) { VizSettings = VizSettingsObject; }",
+   "UMLDeformerTrainingDataProcessorSettings* GetTrainingDataProcessorSettings() const { return TrainingDataProcessorSettings; }",
+   "void SetTrainingDataProcessorSettings(UMLDeformerTrainingDataProcessorSettings* Settings) { TrainingDataProcessorSettings = Settings; }",
+   "static FName GetSkeletalMeshPropertyName() { return GET_MEMBER_NAME_CHECKED(UMLDeformerModel, SkeletalMesh); }",
+   "static FName GetAlignmentTransformPropertyName() { return GET_MEMBER_NAME_CHECKED(UMLDeformerModel, AlignmentTransform); }",
+   "static FName GetBoneIncludeListPropertyName() { return GET_MEMBER_NAME_CHECKED(UMLDeformerModel, BoneIncludeList); }",
+   "static FName GetCurveIncludeListPropertyName() { return GET_MEMBER_NAME_CHECKED(UMLDeformerModel, CurveIncludeList); }",
+   "static FName GetMaxTrainingFramesPropertyName() { return GET_MEMBER_NAME_CHECKED(UMLDeformerModel, MaxTrainingFrames); }",
+   "static FName GetMaxNumLODsPropertyName() { return GET_MEMBER_NAME_CHECKED(UMLDeformerModel, MaxNumLODs); }",
+   "static FName GetTrainingDevicePropertyName() { return GET_MEMBER_NAME_CHECKED(UMLDeformerModel, TrainingDevice); }",
+   "protected:",
+   "void SetInputInfo(UMLDeformerInputInfo* Input) { InputInfo = Input; }",
+   "* A requirement is that the number of items in the float array is a multiple of 3 (xyz).",
+   "UE_API void FloatArrayToVector3Array(const TArray<float>& FloatArray, TArray<FVector3f>& OutVectorArray);",
+   "* This is the number of imported (dcc) vertices, so not render vertices.",
+   "void SetNumBaseMeshVerts(int32 NumVerts) { NumBaseMeshVerts = NumVerts; }",
+   "* This is the number of imported (dcc) vertices, so not render vertices.",
+   "void SetNumTargetMeshVerts(int32 NumVerts) { NumTargetMeshVerts = NumVerts; }",
+   "protected:",
+   "UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage=\"Use the training input anims instead.\"))",
+   "private:",
+   "UPROPERTY()",
+   "UPROPERTY()",
+   "UPROPERTY(EditAnywhere, AdvancedDisplay, Category = \"Training Settings\", meta = (GetOptions = \"GetTrainingDeviceList\", NoResetToDefault))",
+   "UPROPERTY(EditAnywhere, Category = \"LOD Generation Settings\", meta = (ClampMin = \"1\"))",
+   "UPROPERTY()",
+   "UPROPERTY()",
+   "UPROPERTY()",
+   "UPROPERTY(EditAnywhere, Category = \"Base Mesh\")",
+   "UPROPERTY()",
+   "UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = \"This property has been removed and isn't used anymore.\"))",
+   "UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = \"This property has been removed and isn't used anymore.\"))",
+   "UPROPERTY(EditAnywhere, Category = \"Inputs\", DisplayName = \"Target Alignment Transform\")",
+   "UPROPERTY(meta = (EditCondition = \"bIncludeBones\"))",
+   "UPROPERTY(meta = (EditCondition = \"bIncludeCurves\"))",
+   "UPROPERTY(EditAnywhere, Category = \"Training Settings\", meta = (ClampMin = \"1\"))",
+   "* Deltas that are longer than the cutoff value (in units), will be ignored and set to zero length.",
+   "UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = \"This property has been removed and isn't used anymore.\"))"
+  ],
+  "Plugins\\Animation\\MLDeformer\\MLDeformerFramework\\Source\\MLDeformerFrameworkEditor\\Public\\MLDeformerEditorModel.h": [
+   "class UMLDeformerModel;",
+   "class UMLDeformerInputInfo;",
+   "class AAnimationEditorPreviewActor;",
+   "class IPersonaPreviewScene;",
+   "class FEditorViewportClient;",
+   "class FSceneView;",
+   "class FViewport;",
+   "class FPrimitiveDrawInterface;",
+   "class UWorld;",
+   "class UMeshDeformer;",
+   "class USkeletalMesh;",
+   "class UAnimSequence;",
+   "class UMaterial;",
+   "class UGeometryCache;",
+   "class UMorphTarget;",
+   "class FMorphTargetVertexInfoBuffers;",
+   "struct FMLDeformerTrainingInputAnim;",
+   "struct FMLDeformerTrainingInputAnimName;",
+   "class FMLDeformerEditorToolkit;",
+   "class FMLDeformerSampler;",
+   "class FMLDeformerEditorModel;",
+   "class SMLDeformerInputWidget;",
+   "class FMLDeformerEditorModel",
+   "public:",
+   "struct InitSettings",
+   "UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;",
+   "virtual FString GetReferencerName() const override { return TEXT(\"FMLDeformerEditorModel\"); }",
+   "UE_API virtual void CopyBaseSettingsFromModel(const FMLDeformerEditorModel* SourceEditorModel);",
+   "static UE_API void ChangeSkeletalMeshOnComponent(USkeletalMeshComponent* SkelMeshComponent, USkeletalMesh* Mesh);",
+   "UE_API virtual int32 GetNumTrainingFrames() const;",
+   "* Updates the number of available training frames as returned by GetNumTrainingFrames().",
+   "UE_API virtual void UpdateNumTrainingFrames();",
+   "* class YourModelPythonTrainingModel(unreal.YourTrainingModel):",
+   "* def train(self):",
+   "UE_API virtual ETrainingResult Train();",
+   "UE_API virtual void Init(const InitSettings& Settings);",
+   "UE_API virtual void CreateActors(const TSharedRef<IPersonaPreviewScene>& InPersonaPreviewScene);",
+   "UE_API virtual void ClearWorld();",
+   "UE_API virtual void ClearPersonaPreviewScene();",
+   "UE_API virtual void ClearWorldAndPersonaPreviewScene();",
+   "UE_API virtual FMLDeformerEditorActor* CreateEditorActor(const FMLDeformerEditorActor::FConstructSettings& Settings) const;",
+   "UE_API virtual TSharedPtr<FMLDeformerSampler> CreateSamplerObject() const;",
+   "UE_API virtual int32 GetNumTrainingInputAnims() const;",
+   "UE_API virtual FMLDeformerTrainingInputAnim* GetTrainingInputAnim(int32 Index) const;",
+   "UE_API virtual void UpdateTimelineTrainingAnimList();",
+   "UE_API virtual double GetTrainingTimeAtFrame(int32 FrameNumber) const;",
+   "UE_API virtual int32 GetTrainingFrameAtTime(double TimeInSeconds) const;",
+   "UE_API virtual double GetTestTimeAtFrame(int32 FrameNumber) const;",
+   "UE_API virtual int32 GetTestFrameAtTime(double TimeInSeconds) const;",
+   "UE_API virtual int32 GetNumTestFrames() const;",
+   "UE_API virtual void Tick(FEditorViewportClient* ViewportClient, float DeltaTime);",
+   "UE_API virtual void CreateTrainingLinearSkinnedActor(const TSharedRef<IPersonaPreviewScene>& InPersonaPreviewScene);",
+   "UE_API virtual void CreateTestLinearSkinnedActor(UWorld* World);",
+   "UE_API virtual void CreateTestMLDeformedActor(UWorld* World);",
+   "UE_API virtual void CreateTestCompareActors(UWorld* World);",
+   "UE_API virtual bool IsCompatibleDeformer(UMLDeformerAsset* Deformer) const;",
+   "UE_API virtual void UpdateMeshOffsetFactors();",
+   "virtual void CreateTrainingGroundTruthActor(UWorld* World) {}",
+   "virtual void CreateTestGroundTruthActor(UWorld* World) {}",
+   "UE_API virtual void OnTrainingDataFrameChanged();",
+   "UE_API virtual void UpdateActorTransforms();",
+   "UE_API virtual void UpdateActorVisibility();",
+   "UE_API virtual void UpdateLabels();",
+   "UE_API virtual void OnInputAssetsChanged();",
+   "UE_API virtual void OnPostInputAssetChanged();",
+   "UE_API virtual void OnPropertyChanged(FPropertyChangedEvent& PropertyChangedEvent);",
+   "virtual void OnPreEditUndo() {}",
+   "virtual void OnPostEditUndo() {}",
+   "UE_API virtual void OnPostTransacted(const FTransactionObjectEvent& Event);",
+   "UE_API virtual void OnPlayPressed();",
+   "virtual void OnPreTraining() {}",
+   "UE_API virtual void OnPostTraining(ETrainingResult TrainingResult, bool bUsePartiallyTrainedWhenAborted);",
+   "virtual void OnTrainingAborted(bool bUsePartiallyTrainedData) {}",
+   "UE_API virtual bool IsPlayingAnim() const;",
+   "UE_API virtual bool IsPlayingForward() const;",
+   "UE_API virtual double CalcTrainingTimelinePosition() const;",
+   "UE_API virtual double CalcTestTimelinePosition() const;",
+   "UE_API virtual void OnTimeSliderScrubPositionChanged(double NewScrubTime, bool bIsScrubbing);",
+   "UE_API virtual void UpdateTestAnimPlaySpeed();",
+   "UE_API virtual void ClampCurrentTrainingFrameIndex();",
+   "* A valid range would be between 0 and the number of frames in the test data (anim sequence / ground truth).",
+   "UE_API virtual void ClampCurrentTestFrameIndex();",
+   "UE_API virtual int32 GetNumFramesForTraining() const;",
+   "UE_API virtual void SetTrainingFrame(int32 FrameNumber, bool bIsScrubbing);",
+   "UE_API virtual void SetTestFrame(int32 FrameNumber, bool bIsScrubbing);",
+   "* Render additional (debug) things in the viewport.",
+   "UE_API virtual void Render(const FSceneView* View, FViewport* Viewport, FPrimitiveDrawInterface* PDI);",
+   "virtual void UpdateIsReadyForTrainingState() { bIsReadyForTraining = false; }",
+   "UE_API virtual FText GetOverlayText() const;",
+   "UE_API virtual void InitInputInfo(UMLDeformerInputInfo* InputInfo);",
+   "UE_API virtual void RefreshMLDeformerComponents();",
+   "UE_API virtual void CreateHeatMapMaterial();",
+   "UE_API virtual void CreateHeatMapDeformerGraph();",
+   "UE_API virtual void CreateHeatMapAssets();",
+   "* Get the heat map deformer that should currently be used (when heatmaps are enabled).",
+   "UE_API virtual UMeshDeformer* GetActiveHeatMapDeformer() const;",
+   "UE_API virtual void SetHeatMapMaterialEnabled(bool bEnabled);",
+   "UE_API virtual UMeshDeformer* LoadDefaultDeformerGraph() const;",
+   "UE_API virtual void SetDefaultDeformerGraphIfNeeded();",
+   "UE_API virtual void UpdateDeformerGraph();",
+   "virtual void OnMaxNumLODsChanged() {}",
+   "UE_API virtual void SampleDeltas();",
+   "virtual bool LoadTrainedNetwork() const { return false; }",
+   "UE_API virtual FString GetTrainedNetworkOnnxFile() const;",
+   "virtual bool IsTrained() const { return Model->IsTrained(); }",
+   "UE_API virtual FMLDeformerEditorActor* GetTimelineEditorActor() const;",
+   "UE_API virtual FString GetHeatMapMaterialPath() const;",
+   "UE_API virtual FString GetHeatMapDeformerGraphPath() const;",
+   "UE_API virtual FString GetHeatMapDeformerGraphDualQuatPath() const;",
+   "UE_API virtual void RefreshInputWidget();",
+   "UE_API virtual TSharedPtr<SMLDeformerInputWidget> CreateInputWidget();",
+   "UE_API virtual void UpdatePreviewScene();",
+   "UE_API virtual void OnDebugActorChanged(TObjectPtr<AActor> DebugActor);",
+   "UE_API virtual void ApplyDebugActorTransforms(const TArray<FTransform>& DebugActorComponentSpaceTransforms);",
+   "UE_API virtual void UpdatePaintModePose(bool bFullUpdate=true);",
+   "UE_API virtual void DrawPIEDebugActors();",
+   "virtual bool GetSupportsPerTrainingInputAnimVertexMask() const { return false; }",
+   "UE_API virtual void UpdateActorLODs();",
+   "* if (TrainingModel)",
+   "* def update_available_devices(self):",
+   "* reload(mldeformer.training_helpers)",
+   "virtual void UpdateTrainingDeviceList() {}",
+   "UE_API void ApplyDebugActorTransforms();",
+   "UE_API void UpdateMemoryUsage();",
+   "UE_API UAnimSequence* GetActiveTrainingInputAnimSequence() const;",
+   "UE_API TRange<double> GetViewRange() const;",
+   "UE_API void SetViewRange(TRange<double> InRange);",
+   "UE_API TRange<double> GetWorkingRange() const;",
+   "UE_API TRange<FFrameNumber> GetPlaybackRange() const;",
+   "UE_API FFrameNumber GetTickResScrubPosition() const;",
+   "UE_API int32 GetTicksPerFrame() const;",
+   "UE_API float GetScrubTime() const;",
+   "UE_API void SetScrubPosition(FFrameTime NewScrubPosition, bool bIsScrubbing);",
+   "UE_API void SetScrubPosition(FFrameNumber NewScrubPosition, bool bIsScrubbing);",
+   "UE_API void SetDisplayFrames(bool bDisplayFrames);",
+   "UE_API bool IsDisplayingFrames() const;",
+   "UE_API void HandleModelChanged();",
+   "UE_API void HandleVizModeChanged(EMLDeformerVizMode Mode);",
+   "UE_API void HandleViewRangeChanged(TRange<double> InRange);",
+   "UE_API void HandleWorkingRangeChanged(TRange<double> InRange);",
+   "UE_API double GetFrameRate() const;",
+   "UE_API int32 GetTickResolution() const;",
+   "FMLDeformerEditorToolkit* GetEditor() const { return Editor; }",
+   "UMLDeformerModel* GetModel() const { return Model.Get(); }",
+   "UE_API UWorld* GetWorld() const;",
+   "const TArray<FMLDeformerEditorActor*>& GetEditorActors() const { return EditorActors; }",
+   "UE_API FMLDeformerEditorActor* FindEditorActor(int32 ActorTypeID) const;",
+   "bool IsReadyForTraining() const { return bIsReadyForTraining; }",
+   "FMLDeformerSampler* GetSamplerForTrainingAnim(int32 AnimIndex) const { return Samplers.IsValidIndex(AnimIndex) ? Samplers[AnimIndex].Get() : nullptr; }",
+   "void SetResamplingInputOutputsNeeded(bool bNeeded) { bNeedToResampleInputOutputs = bNeeded; }",
+   "bool GetResamplingInputOutputsNeeded() const { return bNeedToResampleInputOutputs; }",
+   "UE_API FText GetBaseAssetChangedErrorText() const;",
+   "UE_API FText GetVertexMapChangedErrorText() const;",
+   "UE_API FText GetInputsErrorText() const;",
+   "UE_API FText GetIncompatibleSkeletonErrorText(const USkeletalMesh* InSkelMesh, const UAnimSequence* InAnimSeq) const;",
+   "UE_API FText GetSkeletalMeshNeedsReimportErrorText() const;",
+   "UE_API FText GetTargetAssetChangedErrorText() const;",
+   "UMLDeformerInputInfo* GetEditorInputInfo() const { return EditorInputInfo.Get(); }",
+   "UE_API void UpdateEditorInputInfo();",
+   "UE_API void TriggerInputAssetChanged(bool bRefreshVizSettings=false);",
+   "UE_API void InitBoneIncludeListToAnimatedBonesOnly();",
+   "UE_API void InitCurveIncludeListToAnimatedCurvesOnly();",
+   "UE_API void AddAnimatedBonesToBonesIncludeList();",
+   "UE_API void AddAnimatedCurvesToCurvesIncludeList();",
+   "UE_API int32 GetNumCurvesOnSkeletalMesh(USkeletalMesh* SkelMesh) const;",
+   "int32 GetCurrentTrainingFrame() const { return CurrentTrainingFrame; }",
+   "UE_API void CheckTrainingDataFrameChanged();",
+   "UE_API UMLDeformerComponent* FindMLDeformerComponent(int32 ActorID = ActorID_Test_MLDeformed) const;",
+   "static UE_API float CorrectedFrameTime(int32 FrameNumber, float FrameTimeForFrameNumber, FFrameRate FrameRate);",
+   "TSharedPtr<SMLDeformerInputWidget> GetInputWidget() const { return InputWidget; }",
+   "void SetInputWidget(const TSharedPtr<SMLDeformerInputWidget>& Widget) { InputWidget = Widget; }",
+   "UE_API FMLDeformerSampler* GetSamplerForActiveAnim() const;",
+   "UE_API void SetActiveTrainingInputAnimIndex(int32 Index);",
+   "UE_API int32 GetActiveTrainingInputAnimIndex() const;",
+   "UE_API void InvalidateDeltas();",
+   "UE_API TVertexAttributesConstRef<float> FindVertexAttributes(FName AttributeName) const;",
+   "bool IsScrubbingTimeline() const { return bIsScrubbingTimeline; }",
+   "const TArray<TSharedPtr<FName>>& GetVertexAttributeNames() const { return VertexAttributeNames; }",
+   "UE_API void UpdateVertexAttributeNames();",
+   "void RequestTriggerInputAssetsChangedNextTick() { bNeedsAssetReinit = true; }",
+   "protected:",
+   "UE_API virtual void CreateSamplers();",
+   "UE_API void AddAnimatedBonesToBonesIncludeList(const UAnimSequence* AnimSequence);",
+   "UE_API void AddAnimatedCurvesToCurvesIncludeList(const UAnimSequence* AnimSequence);",
+   "UE_API void OnPostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent);",
+   "UE_API void BroadcastPropertyChanged(const FName PropertyName);",
+   "* If you want to check more things (your target mesh), you need to check for that.",
+   "UE_API virtual void OnObjectModified(UObject* Object);",
+   "UE_API void DeleteEditorActors();",
+   "UE_API void SetTimelineAnimNames(const TArray<TSharedPtr<FMLDeformerTrainingInputAnimName>>& AnimNames);",
+   "UE_API bool IsEditorReadyForTrainingBasicChecks();",
+   "* Get the base actor depending on the currently active mode (train or test mode).",
+   "UE_API FMLDeformerEditorActor* GetVisualizationModeBaseActor() const;",
+   "UE_API const UAnimSequence* GetAnimSequence() const;",
+   "UE_API double CalcTimelinePosition() const;",
+   "UE_API void UpdateRanges();",
+   "UE_API void AddCompareActor(int32 ArrayIndex);",
+   "UE_API void RemoveCompareActor(int32 ArrayIndex);",
+   "UE_API void RemoveAllCompareActors();",
+   "UE_API void UpdateCompareActorLabels();",
+   "UE_API int32 CalcNumValidCompareActorsPriorTo(int32 CompareActorIndex) const;",
+   "UE_API virtual bool IsAnimIndexValid(int32 AnimIndex) const;",
+   "UE_API void UpdateLODMappings();",
+   "UE_API void UpdateStepInterpolationMode();",
+   "UE_API void UpdateHeatMapMaterialBasedOnMode();",
+   "protected:",
+   "struct FLODInfo",
+   "* Call UpdateNumTrainingFrames() to refresh this value.",
+   "ETrainingResult TrainModel(FMLDeformerEditorModel* EditorModel)"
+  ],
+  "Plugins\\Animation\\MLDeformer\\MLDeformerFramework\\Source\\MLDeformerFrameworkEditor\\Public\\MLDeformerEditorToolkit.h": [
+   "struct FMenuEntryParams;",
+   "class FTabManager;",
+   "class IDetailsView;",
+   "class UMLDeformerAsset;",
+   "class SSimpleTimeSlider;",
+   "class SMLDeformerTimeline;",
+   "class FMLDeformerApplicationMode;",
+   "class SMLDeformerDebugSelectionWidget;",
+   "class FMLDeformerEditorToolkit;",
+   "class FToolsMenuExtender",
+   "public:",
+   "virtual ~FToolsMenuExtender() = default;",
+   "virtual FMenuEntryParams GetMenuEntry(FMLDeformerEditorToolkit& Toolkit) const = 0;",
+   "virtual TSharedPtr<FWorkflowTabFactory> GetTabSummoner(const TSharedRef<FMLDeformerEditorToolkit>& Toolkit) const { return nullptr; }",
+   "class FMLDeformerEditorToolkit :",
+   "public:",
+   "UE_API void InitAssetEditor(",
+   "UE_API virtual void RegisterTabSpawners(const TSharedRef<FTabManager>& InTabManager) override;",
+   "UE_API virtual void UnregisterTabSpawners(const TSharedRef<FTabManager>& InTabManager) override;",
+   "UE_API virtual FName GetToolkitFName() const override;",
+   "UE_API virtual FText GetBaseToolkitName() const override;",
+   "UE_API virtual FText GetToolkitName() const override;",
+   "UE_API virtual FLinearColor GetWorldCentricTabColorScale() const override;",
+   "UE_API virtual FString GetWorldCentricTabPrefix() const override;",
+   "UE_API virtual void AddViewportOverlayWidget(TSharedRef<SWidget> InViewportOverlayWidget, int32 ZOrder = INDEX_NONE) override;",
+   "UE_API virtual void RemoveViewportOverlayWidget(TSharedRef<SWidget> InViewportOverlayWidget) override;",
+   "virtual FString GetReferencerName() const override { return TEXT(\"FMLDeformerEditorToolkit\"); }",
+   "UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;",
+   "UE_API virtual void Tick(float DeltaTime) override;",
+   "virtual ETickableTickType GetTickableTickType() const override { return ETickableTickType::Always; }",
+   "UE_API virtual TStatId GetStatId() const override;",
+   "UE_API void PostUndo(bool bSuccess) override;",
+   "UE_API void PostRedo(bool bSuccess) override;",
+   "UE_API virtual TSharedRef<IPersonaToolkit> GetPersonaToolkit() const override;",
+   "IPersonaToolkit* GetPersonaToolkitPointer() const { return PersonaToolkit.Get(); }",
+   "void SetVizSettingsDetailsView(TSharedPtr<IDetailsView> InDetailsView) { VizSettingsDetailsView = InDetailsView; }",
+   "UE_API IDetailsView* GetVizSettingsDetailsView() const;",
+   "UE_API IDetailsView* GetModelDetailsView() const;",
+   "UE_API void SetTimeSlider(TSharedPtr<SMLDeformerTimeline> InTimeSlider);",
+   "UE_API SMLDeformerTimeline* GetTimeSlider() const;",
+   "UMLDeformerAsset* GetDeformerAsset() const { return DeformerAsset.Get(); }",
+   "FMLDeformerEditorModel* GetActiveModel() { return ActiveModel.Get(); }",
+   "TWeakPtr<FMLDeformerEditorModel> GetActiveModelPointer() { return TWeakPtr<FMLDeformerEditorModel>(ActiveModel); }",
+   "const FMLDeformerEditorModel* GetActiveModel() const { return ActiveModel.Get(); }",
+   "FMLDeformerApplicationMode* GetApplicationMode() const { return ApplicationMode; }",
+   "TSharedPtr<IPersonaViewport> GetViewport() const { return PersonaViewport; }",
+   "void SetNeedsPaintModeDisable(bool bNeedsDisable) { bNeedsPaintModeDisable = bNeedsDisable; }",
+   "UE_API double CalcTimelinePosition() const;",
+   "UE_API void OnTimeSliderScrubPositionChanged(double NewScrubTime, bool bIsScrubbing);",
+   "UE_API void UpdateTimeSliderRange();",
+   "UE_API void SetTimeSliderRange(double StartTime, double EndTime);",
+   "UE_API void EnablePaintMode();",
+   "UE_API void DisablePaintMode();",
+   "UE_API bool IsDefaultModeActive() const;",
+   "UE_API bool IsPaintModeActive() const;",
+   "bool IsInitialized() const { return bIsInitialized; }",
+   "UE_API bool SwitchModelType(UClass* ModelType, bool bForceChange);",
+   "UE_API void SwitchVizMode(EMLDeformerVizMode Mode);",
+   "UE_API bool Train(bool bSuppressDialogs);",
+   "UE_API bool IsTrainButtonEnabled() const;",
+   "UE_API bool IsTraining() const;",
+   "UE_API AActor* GetDebugActor() const;",
+   "UE_API TArray<FTransform> GetDebugActorComponentSpaceTransforms() const;",
+   "UE_API void ZoomOnActors();",
+   "TSharedPtr<SMLDeformerDebugSelectionWidget> GetDebugWidget() const { return DebugWidget; }",
+   "static UE_API void AddToolsMenuExtender(TUniquePtr<FToolsMenuExtender> Extender);",
+   "static UE_API TConstArrayView<TUniquePtr<FToolsMenuExtender>> GetToolsMenuExtenders();",
+   "private:",
+   "UE_API void OnModelChanged(int Index, bool bForceChange);",
+   "UE_API void ExtendToolbar();",
+   "UE_API void FillToolbar(FToolBarBuilder& ToolbarBuilder);",
+   "UE_API void HandlePreviewSceneCreated(const TSharedRef<IPersonaPreviewScene>& InPersonaPreviewScene);",
+   "UE_API void HandleViewportCreated(const TSharedRef<IPersonaViewport>& InPersonaViewport);",
+   "UE_API void HandleDetailsCreated(const TSharedRef<class IDetailsView>& InDetailsView);",
+   "UE_API void OnFinishedChangingDetails(const FPropertyChangedEvent& PropertyChangedEvent);",
+   "UE_API void ShowNotification(const FText& Message, SNotificationItem::ECompletionState State, bool PlaySound) const;",
+   "UE_API FText GetOverlayText() const;",
+   "UE_API void OnSwitchedVisualizationMode();",
+   "UE_API bool HandleTrainingResult(ETrainingResult TrainingResult, double TrainingDuration, bool& bOutUsePartiallyTrained, bool bSuppressDialogs, bool& bOutSuccess);",
+   "UE_API FText GetActiveModelName() const;",
+   "UE_API FText GetCurrentVizModeName() const;",
+   "UE_API FText GetVizModeName(EMLDeformerVizMode Mode) const;",
+   "UE_API void ShowNoModelsWarningIfNeeded();",
+   "UE_API EVisibility GetDebuggingVisibility() const;",
+   "UE_API FSlateIcon GetTrainingStatusIcon() const;",
+   "UE_API TSharedRef<SWidget> GenerateModelButtonContents(TSharedRef<FUICommandList> InCommandList);",
+   "UE_API TSharedRef<SWidget> GenerateVizModeButtonContents(TSharedRef<FUICommandList> InCommandList);",
+   "UE_API TSharedRef<SWidget> GenerateToolsMenuContents(TSharedRef<FUICommandList> InCommandList);",
+   "private:",
+   "static UE_API TArray<TUniquePtr<FToolsMenuExtender>> ToolsMenuExtenders;",
+   "static UE_API FCriticalSection ExtendersMutex;"
+  ],
+  "Plugins\\Dataflow\\Source\\DataflowEditor\\Public\\Dataflow\\DataflowSimulationGenerator.h": [
+   "class UChaosCacheCollection;",
+   "class AChaosCacheManager;",
+   "class FDataflowSimulationTask : public FNonAbandonableTask",
+   "public:",
+   "void DoWork();",
+   "bool CanAbandon()",
+   "TStatId GetStatId() const",
+   "struct FDataflowSimulationResource",
+   "bool IsCancelled() const",
+   "void FinishFrame()",
+   "struct FDataflowTaskManager",
+   "bool AllocateSimulationResource(const FVector2f& TimeRange, const int32 FrameRate,",
+   "bool AllocateSimulationResource(const FVector2f& TimeRange, const int32 FrameRate,",
+   "void FreeSimulationResource();",
+   "void CancelSimulationGeneration();",
+   "class FDataflowSimulationGenerator : public FTickableEditorObject",
+   "public:",
+   "virtual ~FDataflowSimulationGenerator();",
+   "virtual void Tick(float DeltaTime) override;",
+   "virtual TStatId GetStatId() const override;",
+   "virtual ETickableTickType GetTickableTickType() const override { return ETickableTickType::Always; }",
+   "void SetBlueprintClass(const TSubclassOf<AActor>& InBlueprintClass);",
+   "void SetBlueprintTransform(const FTransform& InBlueprintTransform);",
+   "void SetBlueprintVariables(const FInstancedPropertyBag& InBlueprintVariables);",
+   "void SetCacheParams(const FDataflowPreviewCacheParams& InCacheParams);",
+   "void SetCacheAsset(const TObjectPtr<UChaosCacheCollection>& InCacheAsset);",
+   "void SetDataflowContent(const TObjectPtr<UDataflowBaseContent>& InDataflowContent);",
+   "void SetSkeletalMeshVisibility(const bool bInSkeletalMeshVisibility);",
+   "void SetDeltaTime(float InDeltaTime) { GeneratorDeltaTime = InDeltaTime; };",
+   "void RequestGeneratorAction(EDataflowGeneratorActions Action);",
+   "bool IsSimulating() { return PendingAction != EDataflowGeneratorActions::NoAction; };",
+   "private:",
+   "void StartGenerateSimulation();",
+   "void TickGenerateSimulation();",
+   "void FreeTaskResource(bool bCancelled);"
+  ],
+  "Plugins\\Dataflow\\Source\\DataflowEditor\\Public\\Dataflow\\DataflowSimulationGeometryCache.h": [
+   "class USkinnedAsset;",
+   "class UStaticMesh;",
+   "class UGeometryCache;",
+   "DATAFLOWEDITOR_API void SaveGeometryCache(UGeometryCache& GeometryCache, float FrameRate, const USkinnedAsset& Asset, TConstArrayView<uint32> ImportedVertexNumbers, TArrayView<TArray<FVector3f>> PositionsToMoveFrom);",
+   "DATAFLOWEDITOR_API void SaveGeometryCache(UGeometryCache& GeometryCache, float FrameRate, const UStaticMesh& StaticMesh, TArrayView<TArray<FVector3f>> PositionsToMoveFrom);",
+   "DATAFLOWEDITOR_API void SavePackage(UObject& Object);"
+  ],
+  "Plugins\\Experimental\\ChaosCaching\\Source\\ChaosCaching\\Public\\Chaos\\CacheManagerActor.h": [
+   "class UChaosCacheCollection;",
+   "class UPrimitiveComponent;",
+   "class UBillboardComponent;",
+   "class FComponentCacheAdapter;",
+   "None UMETA(DisplayName = \"Static Pose\"),",
+   "struct FObservedComponent",
+   ": CacheName(NAME_None)",
+   ", bIsSimulating(true)",
+   ", bPlaybackEnabled(true)",
+   ", bHasNotifyBreaks(false)",
+   ", Cache(nullptr)",
+   ", BestFitAdapter(nullptr)",
+   "UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = \"Caching\")",
+   "UPROPERTY()",
+   "UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = \"Caching\", meta = (UseComponentPicker, AllowAnyActor))",
+   "UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = \"Caching\")",
+   "UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = \"Caching\")",
+   "UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = \"Caching\", meta=(ContentDir))",
+   "UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = \"Caching\")",
+   "CHAOSCACHING_API void PostSerialize(const FArchive& Ar);",
+   "CHAOSCACHING_API void ResetRuntimeData(const EStartMode ManagerStartMode);",
+   "CHAOSCACHING_API bool IsEnabled(ECacheMode CacheMode) const;",
+   "UChaosCache* GetChaosCache() const {return Cache;}",
+   "CHAOSCACHING_API UPrimitiveComponent* GetComponent(AActor* OwningActor);",
+   "CHAOSCACHING_API UPrimitiveComponent* GetComponent(AActor* OwningActor) const;",
+   "UPrimitiveComponent* GetComponent() { return GetComponent(nullptr); }",
+   "UPrimitiveComponent* GetComponent() const { return GetComponent(nullptr); }",
+   "private:",
+   "struct FPerSolverData",
+   "class AChaosCacheManager : public AActor",
+   "public:",
+   "CHAOSCACHING_API AChaosCacheManager(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());",
+   "UPROPERTY(EditInstanceOnly, Category = \"Caching\")",
+   "UPROPERTY(EditAnywhere, Category = \"Caching\", meta = (EditCondition = \"CacheCollection != nullptr\"))",
+   "UPROPERTY(EditAnywhere, Category = \"Caching\")",
+   "UPROPERTY(EditAnywhere, Category = \"Caching\")",
+   "* Defines the (random access) time that represents the rest pose of the components managed by this cache.",
+   "UPROPERTY(EditAnywhere, Interp, BlueprintReadWrite, Category = \"Caching\", meta=(SequencerTrackClass=\"/Script/MovieSceneTracks.MovieSceneFloatTrack\"))",
+   "* if true, cache will start automatically on begin play(playing or recording)",
+   "* if false, the function Start must be used to tsrat the cache again ( and can be stopped again using Stop )",
+   "UPROPERTY(EditAnywhere, Category = \"Caching\")",
+   "UPROPERTY(EditAnywhere, Category = \"Caching\", meta = (EditCondition = \"CacheMode == ECacheMode::None\"))",
+   "CHAOSCACHING_API void TickActor(float DeltaTime, enum ELevelTick TickType, FActorTickFunction& ThisTickFunction) override;",
+   "CHAOSCACHING_API virtual void Serialize(FArchive& Ar) override;",
+   "bool ContainsProperty(const UStruct* Struct, const void* InProperty) const;",
+   "CHAOSCACHING_API virtual bool CanEditChange(const FProperty* InProperty) const override;",
+   "CHAOSCACHING_API virtual void PreEditChange(class FProperty* PropertyAboutToChange) override;",
+   "CHAOSCACHING_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;",
+   "CHAOSCACHING_API void SetCacheMode(ECacheMode NewCacheMode);",
+   "UFUNCTION(BlueprintCallable, Category = \"Caching\")",
+   "CHAOSCACHING_API bool IsRecording() const;",
+   "* Note this will be ignored for evaluating in Play mode ( for that case, make sure to use Start(time) instead as this will properly stop the physics thread evalution and restert it after setting the time )",
+   "UFUNCTION(CallInEditor)",
+   "CHAOSCACHING_API void SetStartTime(float InStartTime);",
+   "* Note this will be ignored for evaluating in Play mode ( for that case, make sure to use Start(time) instead as this will properly stop the physics thread evalution and restert it after setting the time )",
+   "UFUNCTION(BlueprintCallable, Category = \"Caching\")",
+   "CHAOSCACHING_API void SetCurrentTime(float CurrentTime);",
+   "UFUNCTION(BlueprintCallable, Category = \"Caching\")",
+   "CHAOSCACHING_API void Start(float InStartTime = 0);",
+   "UFUNCTION(BlueprintCallable, Category = \"Caching\")",
+   "CHAOSCACHING_API void Stop();",
+   "UFUNCTION(BlueprintCallable, Category = \"Caching\")",
+   "CHAOSCACHING_API void ResetAllComponentTransforms();",
+   "UFUNCTION(BlueprintCallable, Category = \"Caching\")",
+   "CHAOSCACHING_API void ResetSingleTransform(int32 InIndex);",
+   "CHAOSCACHING_API void SelectComponent(int32 InIndex);",
+   "bool CanRecord() const { return bCanRecord; }",
+   "CHAOSCACHING_API void BeginEvaluate();",
+   "CHAOSCACHING_API void EndEvaluate();",
+   "const TArray<FObservedComponent>& GetObservedComponents() const {return ObservedComponents;}",
+   "TArray<FObservedComponent>& GetObservedComponents() {return ObservedComponents;}",
+   "UFUNCTION(BlueprintCallable, Category = \"Caching\", meta = (DisplayName = \"UpdateOrAddObservedComponent\"))",
+   "CHAOSCACHING_API void FindOrAddObservedComponent(UPrimitiveComponent* InComponent, const FName& CacheName = TEXT(\"\"), const bool bTransferSimulationFlag = false);",
+   "UFUNCTION(BlueprintCallable, Category = \"Caching\")",
+   "CHAOSCACHING_API void RemoveObservedComponent(UPrimitiveComponent* InComponent);",
+   "UFUNCTION(BlueprintCallable, Category = \"Caching\")",
+   "CHAOSCACHING_API void ClearObservedComponents(bool bDestroyComponents = true);",
+   "CHAOSCACHING_API void SetObservedComponentProperties(const ECacheMode& NewCacheMode);",
+   "CHAOSCACHING_API void SetEditorIconVisibility(bool bVisibility);",
+   "void SetRestartSimulation(bool InbRestartSimulation) { bRestartSimulation = InbRestartSimulation; };",
+   "void SetRestartTimeRange(float InRestartTimeStart, float InRestartTimeEnd) {",
+   "void SetIsSimulating(bool InbIsSimulating) { bIsSimulating = InbIsSimulating; };",
+   "CHAOSCACHING_API void ReadRestartData();",
+   "protected:",
+   "CHAOSCACHING_API void BeginPlay() override;",
+   "CHAOSCACHING_API void EndPlay(const EEndPlayReason::Type EndPlayReason) override;",
+   "CHAOSCACHING_API void Destroyed() override;",
+   "CHAOSCACHING_API void HandlePreSolve(Chaos::FReal InDt, Chaos::FPhysicsSolverEvents* InSolver);",
+   "CHAOSCACHING_API void HandlePreBuffer(Chaos::FReal InDt, Chaos::FPhysicsSolverEvents* InSolver);",
+   "CHAOSCACHING_API void HandlePostSolve(Chaos::FReal InDt, Chaos::FPhysicsSolverEvents* InSolver);",
+   "CHAOSCACHING_API void HandleTeardown(Chaos::FPhysicsSolverEvents* InSolver);",
+   "CHAOSCACHING_API void OnStartFrameChanged(Chaos::FReal InT);",
+   "UFUNCTION(BlueprintCallable, Category = \"Caching\")",
+   "CHAOSCACHING_API void SetCacheCollection(UChaosCacheCollection* InCacheCollection);",
+   "public:",
+   "UFUNCTION(BlueprintCallable, Category = \"Caching\")",
+   "CHAOSCACHING_API void TriggerComponent(UPrimitiveComponent* InComponent);",
+   "UFUNCTION(BlueprintCallable, Category = \"Caching\")",
+   "CHAOSCACHING_API void TriggerComponentByCache(FName InCacheName);",
+   "UFUNCTION(BlueprintCallable, Category = \"Caching\")",
+   "CHAOSCACHING_API void TriggerAll();",
+   "protected:",
+   "UFUNCTION(BlueprintCallable, Category = \"Caching\")",
+   "CHAOSCACHING_API void EnablePlaybackByCache(FName InCacheName, bool bEnable);",
+   "UFUNCTION(BlueprintCallable, Category = \"Caching\")",
+   "CHAOSCACHING_API void EnablePlayback(int32 Index, bool bEnable);",
+   "CHAOSCACHING_API FObservedComponent* FindObservedComponent(UPrimitiveComponent* InComponent);",
+   "CHAOSCACHING_API FObservedComponent& AddNewObservedComponent(UPrimitiveComponent* InComponent);",
+   "private:",
+   "CHAOSCACHING_API void TickObservedComponents(const TArray<int32>& InIndices, Chaos::FReal InDt, FTickObservedFunction InCallable);",
+   "CHAOSCACHING_API void WaitForObservedComponentSolverTasks();",
+   "void CreateAndSetNewCacheAsset();",
+   "void OnObservedComponentDestroyed(const FObservedComponent& Component);",
+   "void RegisterObservedComponentsNotifiers();",
+   "void UnregisterObservedComponentsNotifiers();",
+   "void EnsureObservedComponentsNotifierRegistration();",
+   "UPROPERTY(EditAnywhere, Category = \"Caching\")",
+   "UPROPERTY(Transient)",
+   "class AChaosCachePlayer : public AChaosCacheManager",
+   "public:",
+   "CHAOSCACHING_API AChaosCachePlayer(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());"
+  ],
+  "Plugins\\Experimental\\ChaosFlesh\\Source\\ChaosFleshEditor\\Public\\ChaosFlesh\\Cmd\\ChaosFleshCommands.h": [
+   "class CHAOSFLESHEDITOR_API FChaosFleshCommands",
+   "public:",
+   "static void ImportFile(const TArray<FString>& Args, UWorld* World);",
+   "static void FindQualifyingTetrahedra(const TArray<FString>& Args, UWorld* World);",
+   "static void CreateGeometryCache(const TArray<FString>& Args, UWorld* World);"
+  ],
+  "Plugins\\Experimental\\ChaosFlesh\\Source\\ChaosFleshEditor\\Public\\ChaosFlesh\\Cmd\\FleshAssetConversion.h": [
+   "class CHAOSFLESHEDITOR_API FFleshAssetConversion",
+   "public:",
+   "static TUniquePtr<FFleshCollection> ImportTetFromFile(const FString& Filename);"
+  ],
+  "Plugins\\Experimental\\ChaosFlesh\\Source\\ChaosFleshEngine\\Public\\ChaosFlesh\\ChaosDeformablePhysicsComponent.h": [
+   "class ADeformableSolverActor;",
+   "class UDeformableSolverComponent;",
+   "class CHAOSFLESHENGINE_API UDeformablePhysicsComponent : public UPrimitiveComponent, public IDeformableInterface",
+   "public:",
+   "UFUNCTION(BlueprintCallable, Category = \"Physics\")",
+   "void EnableSimulation(UDeformableSolverComponent* DeformableSolverComponent);",
+   "UFUNCTION(BlueprintCallable, Category = \"Physics\")",
+   "void DisableSimulation();",
+   "UFUNCTION(BlueprintCallable, Category = \"Physics\")",
+   "void EnableSimulationFromActor(ADeformableSolverActor* DeformableSolverActor);",
+   "virtual FThreadingProxy* NewProxy() { return nullptr; }",
+   "virtual void AddProxy(Chaos::Softs::FDeformableSolver::FGameThreadAccess& GameThreadSolver);",
+   "virtual void RemoveProxy(Chaos::Softs::FDeformableSolver::FGameThreadAccess& GameThreadSolver);",
+   "virtual void PreSolverUpdate() {};",
+   "virtual FDataMapValue NewDeformableData() { return FDataMapValue(nullptr); }",
+   "virtual void UpdateFromSimulation(const FDataMapValue* SimulationBuffer) {}",
+   "virtual FDataMapValue WriteRestartDataToSimulation() { return FDataMapValue(nullptr); }",
+   "virtual void OnCreatePhysicsState() override;",
+   "virtual void OnDestroyPhysicsState() override;",
+   "virtual bool ShouldCreatePhysicsState() const override;",
+   "virtual bool HasValidPhysicsState() const override;",
+   "UDeformableSolverComponent* GetDeformableSolver();",
+   "const UDeformableSolverComponent* GetDeformableSolver() const;",
+   "UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = \"Physics\", meta = (DisplayPriority = 2))",
+   "const FThreadingProxy* GetPhysicsProxy() const { return PhysicsProxy; }",
+   "FThreadingProxy* GetPhysicsProxy() { return PhysicsProxy; }",
+   "virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override;",
+   "protected:"
+  ],
+  "Plugins\\Experimental\\ChaosFlesh\\Source\\ChaosFleshEngine\\Public\\ChaosFlesh\\ChaosDeformableSolverActor.h": [
+   "class UDeformableSolverComponent;",
+   "class CHAOSFLESHENGINE_API ADeformableSolverActor : public AActor, public IDeformableInterface",
+   "public:",
+   "UDeformableSolverComponent* GetDeformableSolverComponent() { return SolverComponent; }",
+   "const UDeformableSolverComponent* GetDeformableSolverComponent() const { return SolverComponent; }",
+   "UPROPERTY(Category = \"Physics\", VisibleAnywhere, BlueprintReadOnly, meta = (AllowPrivateAccess = \"true\"))",
+   "UPROPERTY()",
+   "virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override;",
+   "private:",
+   "void CreateBillboardIcon(const FObjectInitializer& ObjectInitializer);"
+  ],
+  "Plugins\\Experimental\\ChaosFlesh\\Source\\ChaosFleshEngine\\Public\\ChaosFlesh\\ChaosDeformableSolverComponent.h": [
+   "class UDeformablePhysicsComponent;",
+   "class UDeformableCollisionsComponent;",
+   "struct FConnectedObjectsGroup",
+   "UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = \"ConnectedObjects\", meta = (EditCondition = \"false\"))",
+   "struct FDataflowFleshSolverProxy : public FDataflowPhysicsSolverProxy",
+   "virtual ~FDataflowFleshSolverProxy() override = default;",
+   "virtual void AdvanceSolverDatas(const float DeltaTime) override",
+   "Chaos::Softs::FDeformableSolver::FPhysicsThreadAccess PhysicsThreadAccess(Solver.Get(), Chaos::Softs::FPhysicsThreadAccessor());",
+   "virtual float GetTimeStep() override",
+   "const Chaos::Softs::FDeformableSolver::FPhysicsThreadAccess PhysicsThreadAccess(Solver.Get(), Chaos::Softs::FPhysicsThreadAccessor());",
+   "virtual bool IsValid() const override { return Solver.IsValid();}",
+   "virtual const UScriptStruct* GetScriptStruct() const override",
+   "return StaticStruct();",
+   "struct TStructOpsTypeTraits<FDataflowFleshSolverProxy> : public TStructOpsTypeTraitsBase2<FDataflowFleshSolverProxy>",
+   "class CHAOSFLESHENGINE_API UDeformableSolverComponent : public USceneComponent, public IDeformableInterface, public IDataflowPhysicsSolverInterface",
+   "public:",
+   "void UpdateTickGroup();",
+   "virtual FString GetSimulationName() const override {return GetName();};",
+   "virtual FDataflowSimulationAsset& GetSimulationAsset() override {return SimulationAsset;};",
+   "virtual const FDataflowSimulationAsset& GetSimulationAsset() const override {return SimulationAsset;};",
+   "virtual FDataflowSimulationProxy* GetSimulationProxy() override {return &FleshSolverProxy;}",
+   "virtual const FDataflowSimulationProxy* GetSimulationProxy() const override {return &FleshSolverProxy;}",
+   "virtual void BuildSimulationProxy() override;",
+   "virtual void ResetSimulationProxy() override;",
+   "virtual void WriteToSimulation(const float DeltaTime, const bool bAsyncTask) override;",
+   "virtual void ReadFromSimulation(const float DeltaTime, const bool bAsyncTask) override;",
+   "virtual void ReadRestartData() override;",
+   "virtual bool CanEditChange(const FProperty* InProperty) const override;",
+   "virtual bool ShouldCreatePhysicsState() const override {return true;}",
+   "virtual void BeginPlay() override;",
+   "virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;",
+   "virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;",
+   "FDeformableSolver::FGameThreadAccess GameThreadAccess();",
+   "FDeformableSolver::FPhysicsThreadAccess PhysicsThreadAccess();",
+   "bool IsSimulating(UDeformablePhysicsComponent*) const;",
+   "bool IsSimulatable() const;",
+   "void AddDeformableProxy(UDeformablePhysicsComponent* InComponent);",
+   "void RemoveDeformableProxy(UDeformablePhysicsComponent* InComponent);",
+   "void Simulate(float DeltaTime);",
+   "void SetSimulationTicking(const bool InSimulationTicking) {bSimulationTicking = InSimulationTicking;}",
+   "void UpdateDeformableEndTickState(bool bRegister);",
+   "UFUNCTION(CallInEditor, BlueprintCallable, Category = \"Physics\")",
+   "void ResetSimulationProperties(const FSolverTimingGroup& TimingGroup, const FSolverEvolutionGroup& EvolutionGroup,",
+   "UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = \"Physics\", meta=(EditConditionHides), AdvancedDisplay)",
+   "UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = \"Physics\", meta = (EditCondition = \"false\"))",
+   "UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = \"Physics\")",
+   "UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = \"Physics\")",
+   "UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = \"Physics\")",
+   "UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = \"Physics\")",
+   "UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = \"Physics\")",
+   "UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = \"Physics\")",
+   "UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = \"Physics\")",
+   "virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override;",
+   "protected:"
+  ],
+  "Plugins\\Experimental\\ChaosFlesh\\Source\\ChaosFleshEngine\\Public\\ChaosFlesh\\ChaosDeformableTetrahedralComponent.h": [
+   "class FFleshCollection;",
+   "class ADeformableSolverActor;",
+   "class UDeformableSolverComponent;",
+   "class FChaosDeformableTetrahedralSceneProxy;",
+   "class USkinnedAsset;",
+   "class USkeletalMesh;",
+   "WorldPos UMETA(DisplayName = \"World Positions\"),",
+   "WorldDelta UMETA(DisplayName = \"World Deltas\"),",
+   "ComponentPos UMETA(DisplayName = \"Component Positions\"),",
+   "ComponentDelta UMETA(DisplayName = \"Component Deltas\"),",
+   "BonePos UMETA(DisplayName = \"Bone Positions\"),",
+   "BoneDelta UMETA(DisplayName = \"Bone Deltas\"),",
+   "struct FFleshSimulationSpaceGroup",
+   "* Bone from the associated skeletal mesh (indicated by RestCollection.TargetSkeletalMesh) to use as",
+   "UPROPERTY(EditAnywhere, Category = \"Physics\", meta = (GetOptions = \"GetSimSpaceBoneNameOptions\", EditCondition = \"SimSpace == ChaosDeformableSimSpace::Bone\"))",
+   "UPROPERTY(EditAnywhere, Category = \"Physics\")",
+   "UPROPERTY()",
+   "struct FBodyForcesGroup",
+   "UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = \"Physics\")",
+   "UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = \"Physics\", meta = (ClampMin = \"0.0\", ClampMax = \"1.0\", UIMin = \"0.0\", UIMax = \"1.0\"))",
+   "UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = \"Physics\", meta = (ClampMin = \"0.0\", ClampMax = \"1.0\", UIMin = \"0.0\", UIMax = \"1.0\"))",
+   "UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = \"Physics\", meta = (ClampMin = \"0.0\", ClampMax = \"1.0\", UIMin = \"0.0\", UIMax = \"1.0\"))",
+   "UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = \"Physics\", meta = (ClampMin = \"0.0\", ClampMax = \"1.0\", UIMin = \"0.0\", UIMax = \"1.0\"))",
+   "class CHAOSFLESHENGINE_API UDeformableTetrahedralComponent : public UDeformablePhysicsComponent, public IDataflowGeometryCachable",
+   "public:",
+   "virtual void BeginPlay() override;",
+   "virtual void OnRegister() override;",
+   "virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction *ThisTickFunction) override;",
+   "virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;",
+   "void UpdateLocalBounds();",
+   "virtual void EndPlay(const EEndPlayReason::Type ReasonEnd) override;",
+   "void Invalidate();",
+   "Chaos::Softs::FChaosFleshDeformableGPUManager& GetGPUBufferManager() { return GPUBufferManager; }",
+   "virtual FThreadingProxy* NewProxy() override;",
+   "virtual FDataMapValue NewDeformableData() override;",
+   "virtual void UpdateFromSimulation(const FDataMapValue* SimulationBuffer) override;",
+   "virtual FDataMapValue WriteRestartDataToSimulation() override;",
+   "UFUNCTION(BlueprintCallable, Category = \"Physics\")",
+   "void SetRestCollection(const UFleshAsset * InRestCollection);",
+   "UFUNCTION(BlueprintCallable, Category = \"Physics\")",
+   "const UFleshAsset* GetRestCollection() const { return RestCollection; }",
+   "void ResetDynamicCollection();",
+   "UFleshDynamicAsset* GetDynamicCollection() { return DynamicCollection; }",
+   "const UFleshDynamicAsset* GetDynamicCollection() const { return DynamicCollection; }",
+   "void ResetSimulationCollection();",
+   "USimulationAsset* GetSimulationCollection() { return SimulationCollection; }",
+   "const USimulationAsset* GetSimulationCollection() const { return SimulationCollection; }",
+   "UFUNCTION(BlueprintCallable, Category = \"Physics\", meta = (DeprecatedFunction, DeprecationMessage = \"Use GetSkeletalMeshEmbeddedPositions() instead.\"))",
+   "TArray<FVector> GetSkeletalMeshBindingPositions(const USkeletalMesh* InSkeletalMesh) const;",
+   "virtual TArray<FVector3f> GetGeometryCachePositions(const USkeletalMesh* SkeletalMesh) const override;",
+   "virtual TArray<FVector3f> GetGeometryCachePositions(const UStaticMesh* StaticMesh) const override;",
+   "virtual TOptional<TArray<int32>> GetMeshImportVertexMap(const USkinnedAsset& SkinnedMeshAsset) const override;",
+   "virtual bool IsSkeletalMeshAnimationCompatible(const USkeletalMeshComponent* SkeletalMeshComponent) const override;",
+   "virtual void SetMaterial(int32 Index, UMaterialInterface* InMaterial) override",
+   "UFUNCTION(BlueprintCallable, Category = \"Physics\")",
+   "TArray<FVector> GetSkeletalMeshEmbeddedPositions(const ChaosDeformableBindingOption Format, const FTransform TargetDeformationSkeletonOffset, const FName TargetBone = \"\", const float SimulationBlendWeight = 1.f) const;",
+   "UPROPERTY(EditAnywhere, Category = \"Physics\", meta = (DisplayPriority = 10))",
+   "UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = \"Physics\", meta = (DisplayPriority = 10))",
+   "UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = \"Physics\", meta = (ClampMin = \"0.0\", ClampMax = \"1.0\", UIMin = \"0.0\", UIMax = \"1.0\", DisplayPriority = 100))",
+   "UPROPERTY(EditAnywhere, Category = \"Rendering\")",
+   "UPROPERTY(BlueprintReadWrite, Category = \"Rendering\")",
+   "UPROPERTY(EditAnywhere, Category = \"Rendering\")",
+   "private:",
+   "UPROPERTY(EditAnywhere, Category = \"Physics\", meta = (DisplayPriority = 1))",
+   "UPROPERTY()",
+   "UPROPERTY()",
+   "UFUNCTION(CallInEditor)",
+   "TArray<FString> GetSimSpaceBoneNameOptions() const;",
+   "bool UpdateSimSpaceTransformIndex();",
+   "FTransform GetSimSpaceRestTransform() const;",
+   "struct FFleshRenderMesh",
+   "void RenderProceduralMesh();",
+   "void ResetProceduralMesh();",
+   "TArray<FVector> GetSkeletalMeshEmbeddedPositionsInternal(const ChaosDeformableBindingOption Format, const FTransform TargetDeformationSkeletonOffset, const FName TargetBone = \"\", const float SimulationBlendWeight = 1.f, TArray<bool>* OutInfluence = nullptr) const;",
+   "TArray<FVector> GetEmbeddedPositionsInternal(const TArray<FVector>& InPositions, const FName SkeletalMeshName, const float SimulationBlendWeight = 1.f, TArray<bool>* OutInfluence = nullptr) const;",
+   "TArray<FVector> GetSkeletalMeshBindingPositionsInternal(const USkeletalMesh* InSkeletalMesh, TArray<bool>* OutInfluence = nullptr) const;",
+   "void DebugDrawSkeletalMeshBindingPositions() const;"
+  ],
+  "Plugins\\Experimental\\ChaosFlesh\\Source\\ChaosFleshEngine\\Public\\ChaosFlesh\\FleshActor.h": [
+   "class CHAOSFLESHENGINE_API AFleshActor : public AActor, public IDeformableInterface",
+   "public:",
+   "UFUNCTION(BlueprintCallable, Category = \"Physics\")",
+   "void EnableSimulation(ADeformableSolverActor* Actor);",
+   "UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = \"Physics\")",
+   "UFleshComponent* GetFleshComponent() const { return FleshComponent; }",
+   "UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = \"Physics\", meta = (DisplayPriority = 1))",
+   "virtual void PreEditChange(FProperty* PropertyThatWillChange) override;",
+   "virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;",
+   "virtual bool GetReferencedContentObjects(TArray<UObject*>& Objects) const override;",
+   "virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override;"
+  ],
+  "Plugins\\Experimental\\ChaosFlesh\\Source\\ChaosFleshEngine\\Public\\ChaosFlesh\\FleshComponent.h": [
+   "class FFleshCollection;",
+   "class ADeformableSolverActor;",
+   "class UDeformableSolverComponent;",
+   "class CHAOSFLESHENGINE_API UFleshComponent : public UDeformableGameplayComponent",
+   "public:"
+  ],
+  "Plugins\\Runtime\\GeometryCache\\Source\\GeometryCache\\Classes\\GeometryCache.h": [
+   "class UGeometryCacheTrack;",
+   "class UMaterialInterface;",
+   "struct FGeometryCacheMeshData;",
+   "class UGeometryCache : public UObject, public IInterface_AssetUserData",
+   "public:",
+   "UE_API virtual void PreSave(FObjectPreSaveContext SaveContext) override;",
+   "UE_API virtual void Serialize(FArchive& Ar) override;",
+   "UE_API virtual void PostInitProperties() override;",
+   "UE_API virtual FString GetDesc() override;",
+   "UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;",
+   "UE_API virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;",
+   "UE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;",
+   "UE_API virtual void BeginDestroy() override;",
+   "UE_API virtual bool IsReadyForFinishDestroy() override;",
+   "UE_API virtual void PreEditChange(FProperty* PropertyAboutToChange) override;",
+   "UE_API void AddTrack(UGeometryCacheTrack* Track);",
+   "UE_API void ClearForReimporting();",
+   "UPROPERTY(Category = ImportSettings, VisibleAnywhere, Instanced)",
+   "UPROPERTY(VisibleAnywhere, Instanced, Category = Thumbnail)",
+   "UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = GeometryCache)",
+   "UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = GeometryCache)",
+   "UPROPERTY(VisibleAnywhere, Category=GeometryCache)",
+   "UE_API void SetFrameStartEnd(int32 InStartFrame, int32 InEndFrame);",
+   "UE_API int32 GetStartFrame() const;",
+   "UE_API int32 GetEndFrame() const;",
+   "UE_API float CalculateDuration() const;",
+   "UE_API int32 GetFrameAtTime(const float Time) const;",
+   "UE_API void GetMeshDataAtTime(float Time, TArray<FGeometryCacheMeshData>& OutMeshData) const;",
+   "UE_API FString GetHash() const;",
+   "public:",
+   "UPROPERTY(EditAnywhere, AdvancedDisplay, Instanced, Category = Hidden)",
+   "UE_API virtual void AddAssetUserData(UAssetUserData* InUserData) override;",
+   "UE_API virtual void RemoveUserDataOfClass(TSubclassOf<UAssetUserData> InUserDataClass) override;",
+   "UE_API virtual UAssetUserData* GetAssetUserDataOfClass(TSubclassOf<UAssetUserData> InUserDataClass) override;",
+   "UE_API virtual const TArray<UAssetUserData*>* GetAssetUserDataArray() const override;",
+   "private:",
+   "protected:",
+   "UPROPERTY(BlueprintReadOnly, Category = GeometryCache)",
+   "UPROPERTY(BlueprintReadOnly, Category = GeometryCache)",
+   "UPROPERTY()"
+  ],
+  "Plugins\\Runtime\\GeometryCache\\Source\\GeometryCache\\Classes\\GeometryCacheCodecBase.h": [
+   "struct FResourceSizeEx;",
+   "struct FGeometryCacheMeshData;",
+   "class UGeometryCacheTrackStreamable;",
+   "class FGeometryCacheTrackStreamableRenderResource;",
+   "class FRHICommandListBase;",
+   "struct FStreamedGeometryCacheChunk",
+   "void Serialize(FArchive& Ar, UObject* Owner, int32 ChunkIndex);",
+   "void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize);",
+   "struct FGeometryCacheCodecDecodeArguments",
+   ": Track(SetTrack),",
+   "class FGeometryCacheCodecRenderStateBase",
+   "public:",
+   "virtual ~FGeometryCacheCodecRenderStateBase() { check(IsInRenderingThread()); }",
+   "virtual void InitRHI(FRHICommandListBase&) {};",
+   "virtual bool DecodeSingleFrame(FGeometryCacheCodecDecodeArguments &Args) { return false; }",
+   "virtual bool IsTopologyCompatible(int32 SampleIndexA, int32 SampleIndexB);",
+   "private:",
+   "struct FGeometryCacheCodecEncodeArguments",
+   ": MeshData(SetMeshData),",
+   "class UGeometryCacheCodecBase : public UObject",
+   "virtual ~UGeometryCacheCodecBase() = default;",
+   "virtual bool DecodeSingleFrame(FGeometryCacheCodecDecodeArguments &Args) { return false; }",
+   "virtual bool DecodeBuffer(const uint8* Buffer, uint32 BufferSize, FGeometryCacheMeshData& OutMeshData) { return false; }",
+   "virtual FGeometryCacheCodecRenderStateBase *CreateRenderState() { return nullptr; }",
+   "UE_API virtual void BeginCoding(TArray<FStreamedGeometryCacheChunk> &AppendChunksTo);",
+   "virtual void EndCoding() {}",
+   "UE_API virtual void CodeFrame(const FGeometryCacheCodecEncodeArguments& Args);",
+   "virtual int32 GetEncoderFrameNumer() { return EncoderBaseData.FrameId; }",
+   "static UE_API bool IsSameTopology(const TArray<int32>& TopologyRanges, int32 FrameA, int32 FrameB);",
+   "virtual bool IsSameTopology(int32 FrameA, int32 FrameB) { return IsSameTopology(TopologyRanges, FrameA, FrameB); }",
+   "protected:",
+   "struct FEncoderBaseData",
+   "UPROPERTY(VisibleAnywhere, Category = GeometryCache)"
+  ],
+  "Plugins\\Runtime\\GeometryCache\\Source\\GeometryCache\\Classes\\GeometryCacheCodecRaw.h": [
+   "class UGeometryCacheTrackStreamable;",
+   "struct FGeometryCacheCodecRenderStateRaw : FGeometryCacheCodecRenderStateBase",
+   "virtual bool DecodeSingleFrame(FGeometryCacheCodecDecodeArguments &Args) override;",
+   "class UGeometryCacheCodecRaw : public UGeometryCacheCodecBase",
+   "UE_API virtual bool DecodeSingleFrame(FGeometryCacheCodecDecodeArguments &Args) override;",
+   "UE_API virtual void BeginCoding(TArray<FStreamedGeometryCacheChunk> &AppendChunksTo) override;",
+   "UE_API virtual void EndCoding() override;",
+   "UE_API virtual void CodeFrame(const FGeometryCacheCodecEncodeArguments& Args) override;",
+   "private:",
+   "UPROPERTY(VisibleAnywhere, Category = GeometryCache)",
+   "struct FEncoderData"
+  ],
+  "Plugins\\Runtime\\GeometryCache\\Source\\GeometryCache\\Classes\\GeometryCacheCodecV1.h": [
+   "class UGeometryCacheTrackStreamable;",
+   "class ICodecDecoder;",
+   "class ICodecEncoder;",
+   "struct FGeometryCacheCodecRenderStateV1 : FGeometryCacheCodecRenderStateBase",
+   "virtual bool DecodeSingleFrame(FGeometryCacheCodecDecodeArguments &Args) override;",
+   "class UGeometryCacheCodecV1 : public UGeometryCacheCodecBase",
+   "UE_API virtual bool DecodeSingleFrame(FGeometryCacheCodecDecodeArguments &Args) override;",
+   "UE_API virtual bool DecodeBuffer(const uint8* Buffer, uint32 BufferSize, FGeometryCacheMeshData& OutMeshData) override;",
+   "UE_API virtual void InitializeEncoder(float InVertexQuantizationPrecision, int32 InUVQuantizationBitRange);",
+   "UE_API virtual void BeginCoding(TArray<FStreamedGeometryCacheChunk> &AppendChunksTo) override;",
+   "UE_API virtual void EndCoding() override;",
+   "UE_API virtual void CodeFrame(const FGeometryCacheCodecEncodeArguments& Args) override;",
+   "private:",
+   "struct FEncoderData"
+  ],
+  "Plugins\\Runtime\\GeometryCache\\Source\\GeometryCache\\Classes\\GeometryCacheMeshData.h": [
+   "struct FGeometryCacheMeshBatchInfo",
+   "struct FGeometryCacheVertexInfo",
+   "struct FGeometryCacheMeshData",
+   ": BoundingBox(EForceInit::ForceInitToZero)",
+   ", Hash(0)",
+   "void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) const",
+   "UE_API uint64 GetHash() const;",
+   "private:"
+  ],
+  "Plugins\\Runtime\\GeometryCache\\Source\\GeometryCache\\Classes\\GeometryCacheTrack.h": [
+   "struct FResourceSizeEx;",
+   "struct FGeometryCacheMeshData;",
+   "struct FGeometryCacheTrackSampleInfo;",
+   "class UGeometryCacheTrack : public UObject",
+   "UE_API virtual void Serialize(FArchive& Ar) override;",
+   "UE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;",
+   "UE_API virtual const bool UpdateMatrixData(const float Time, const bool bLooping, int32& InOutMatrixSampleIndex, FMatrix& OutWorldMatrix);",
+   "UE_API virtual const bool UpdateBoundsData(const float Time, const bool bLooping, const bool bIsPlayingBackward, int32& InOutBoundsSampleIndex, FBox& OutBounds);",
+   "UE_API virtual const bool UpdateMeshData(const float Time, const bool bLooping, int32& InOutMeshSampleIndex, FGeometryCacheMeshData*& OutMeshData );",
+   "UE_API virtual void SetMatrixSamples(const TArray<FMatrix>& Matrices, const TArray<float>& SampleTimes);",
+   "* AddMatrixSample, Adds a single matrix animation sample (recalculates duration according to SampleTime)",
+   "UE_API virtual void AddMatrixSample(const FMatrix& Matrix, const float SampleTime);",
+   "UE_API virtual void SetDuration(float NewDuration);",
+   "UE_API virtual float GetDuration();",
+   "UE_API virtual const float GetMaxSampleTime() const;",
+   "* GetNumMaterials, total number of materials inside this track (depends on batches)",
+   "const uint32 GetNumMaterials() const { return NumMaterials; }",
+   "UE_API virtual const FGeometryCacheTrackSampleInfo& GetSampleInfo(float Time, const bool bLooping);",
+   "virtual bool GetMeshDataAtTime(float Time, FGeometryCacheMeshData& OutMeshData) { return false; }",
+   "virtual bool GetMeshDataAtSampleIndex(int32 SampleIndex, FGeometryCacheMeshData& OutMeshData) { return false; }",
+   "virtual uint64 GetHash() const { return 0; }",
+   "virtual void UpdateTime(float Time, bool bLooping) { }",
+   "protected:",
+   "UPROPERTY(VisibleAnywhere, Category = GeometryCache)",
+   "UE_API const uint32 FindSampleIndexFromTime(const TArray<float>& SampleTimes, const float Time, const bool bLooping);",
+   "struct FGeometryCacheTrackSampleInfo",
+   "static UE_API const FGeometryCacheTrackSampleInfo EmptySampleInfo;",
+   "struct FVisibilitySample",
+   ": bVisibilityState(bVisible)",
+   "static UE_API const FVisibilitySample VisibleSample;",
+   "static UE_API const FVisibilitySample InvisibleSample;"
+  ],
+  "Plugins\\Runtime\\GeometryCache\\Source\\GeometryCache\\Classes\\GeometryCacheTrackStreamable.h": [
+   "class UGeometryCacheTrackStreamable;",
+   "class FGeometryCachePreprocessor;",
+   "struct FGeometryCacheTrackMeshDataUpdate",
+   "class FGeometryCacheTrackStreamableRenderResource : public FRenderResource",
+   "void InitGame(UGeometryCacheTrackStreamable *Track);",
+   "void InitRHI(FRHICommandListBase& RHICmdList) override;",
+   "void ReleaseRHI() override;",
+   "bool UpdateMeshData(float Time, bool bLooping, int32& InOutMeshSampleIndex, FGeometryCacheMeshData& OutMeshData);",
+   "bool DecodeMeshData(int32 SampleIndexToDecode, FGeometryCacheMeshData& OutMeshData);",
+   "bool IsTopologyCompatible(int32 SampleIndexA, int32 SampleIndexB);",
+   "protected:",
+   "struct FGeometryCacheTrackStreamableSampleInfo : public FGeometryCacheTrackSampleInfo",
+   "class UGeometryCacheTrackStreamable : public UGeometryCacheTrack",
+   "UE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;",
+   "UE_API virtual void Serialize(FArchive& Ar) override;",
+   "UE_API virtual void BeginDestroy() override;",
+   "UE_API virtual bool IsReadyForFinishDestroy() override;",
+   "UE_API virtual void FinishDestroy() override;",
+   "UE_API virtual void PostLoad() override;",
+   "UE_API virtual void PostInitProperties() override;",
+   "UE_API virtual const bool UpdateMeshData(const float Time, const bool bLooping, int32& InOutMeshSampleIndex, FGeometryCacheMeshData*& OutMeshData) override;",
+   "UE_API virtual const bool UpdateBoundsData(const float Time, const bool bLooping, const bool bIsPlayingBackward, int32& InOutBoundsSampleIndex, FBox& OutBounds) override;",
+   "UE_API virtual const float GetMaxSampleTime() const override;",
+   "UE_API virtual void SetDuration(float NewDuration) override;",
+   "UE_API virtual const FGeometryCacheTrackSampleInfo& GetSampleInfo(float Time, const bool bLooping) override;",
+   "UE_API virtual bool GetMeshDataAtTime(float Time, FGeometryCacheMeshData& OutMeshData) override;",
+   "UE_API virtual bool GetMeshDataAtSampleIndex(int32 SampleIndex, FGeometryCacheMeshData& OutMeshData) override;",
+   "UE_API virtual uint64 GetHash() const override;",
+   "UE_API void BeginCoding(UGeometryCacheCodecBase* SetCodec, bool bForceSingleOptimization, bool bCalculateAndStoreMotionVectors, bool bOptimizeIndexBuffers);",
+   "UE_API void AddMeshSample(const FGeometryCacheMeshData& MeshData, const float SampleTime, bool bSameTopologyAsPrevious);",
+   "UE_API void AddVisibilitySample(const bool bVisible, const float SampleTime);",
+   "UE_API bool EndCoding();",
+   "UPROPERTY(VisibleAnywhere, Category = GeometryCache)",
+   "UE_API void GetChunksForTimeRange(float StartTime, float EndTime, bool Looping, TArray<int32>& OutChunkIndexes);",
+   "UE_API const uint32 FindSampleIndexFromTime(const float Time, const bool bLooping) const;",
+   "UE_API void FindSampleIndexesFromTime(float Time, bool bLooping, bool bIsPlayingBackwards, int32 &OutFrameIndex, int32 &OutNextFrameIndex, float &InterpolationFactor);",
+   "UE_API const FGeometryCacheTrackStreamableSampleInfo& GetSampleInfo(int32 SampleID) const;",
+   "UE_API const FVisibilitySample& GetVisibilitySample(float Time, const bool bLooping) const;",
+   "static UE_API void TriggerSerializationCrash();",
+   "private:",
+   "UE_API void ReleaseRenderResources();",
+   "UE_API void InitializeRenderResources();",
+   "UPROPERTY()"
+  ],
+  "Plugins\\Runtime\\GeometryCache\\Source\\GeometryCache\\Classes\\NiagaraRendererGeometryCache.h": [
+   "class UGeometryCacheComponent;",
+   "class UNiagaraGeometryCacheRendererProperties;",
+   "class FNiagaraDataSet;",
+   "class FNiagaraRendererGeometryCache : public FNiagaraRenderer",
+   "public:",
+   "virtual ~FNiagaraRendererGeometryCache();",
+   "virtual void Initialize(const UNiagaraRendererProperties* InProps, const FNiagaraEmitterInstance* Emitter, const FNiagaraSystemInstanceController& InController) override;",
+   "virtual void DestroyRenderState_Concurrent() override;",
+   "virtual void PostSystemTick_GameThread(const UNiagaraRendererProperties* InProperties, const FNiagaraEmitterInstance* Emitter) override;",
+   "virtual void OnSystemComplete_GameThread(const UNiagaraRendererProperties* InProperties, const FNiagaraEmitterInstance* Emitter) override;",
+   "private:",
+   "struct FComponentPoolEntry",
+   "UGeometryCacheComponent* CreateOrGetPooledComponent(",
+   "void ResetComponentPool(bool bResetOwner);"
+  ],
+  "Plugins\\Runtime\\GeometryCache\\Source\\GeometryCache\\Public\\GeometryCacheHelpers.h": [
+   "struct GeometyCacheHelpers",
+   "static inline float WrapAnimationTime(float Time, float Duration)",
+   "struct FGeometryCacheMeshData;",
+   "struct FMeshDescription;",
+   "struct FMeshDataConversionArguments",
+   "GEOMETRYCACHE_API void GetGeometryCacheMeshDataFromMeshDescription(FGeometryCacheMeshData& OutMeshData, FMeshDescription& MeshDescription, const FMeshDataConversionArguments& Args);"
+  ],
+  "Plugins\\Runtime\\GeometryCache\\Source\\GeometryCacheEd\\Classes\\ActorFactoryGeometryCache.h": [
+   "class AActor;",
+   "struct FAssetData;",
+   "class UActorFactoryGeometryCache : public UActorFactory",
+   "virtual bool CanCreateActorFrom(const FAssetData& AssetData, FText& OutErrorMsg) override;",
+   "virtual void PostSpawnActor(UObject* Asset, AActor* NewActor) override;"
+  ],
+  "Plugins\\Runtime\\GeometryCache\\Source\\GeometryCacheEd\\Classes\\AssetDefinition_GeometryCache.h": [
+   "class UAssetDefinition_GeometryCache : public UAssetDefinitionDefault",
+   "public:",
+   "virtual FText GetAssetDisplayName() const override;",
+   "virtual FLinearColor GetAssetColor() const override;",
+   "virtual TSoftClassPtr<UObject> GetAssetClass() const override;",
+   "virtual bool CanImport() const override;",
+   "virtual TConstArrayView<FAssetCategoryPath> GetAssetCategories() const override;",
+   "virtual EAssetCommandResult OpenAssets(const FAssetOpenArgs& OpenArgs) const override;"
+  ],
+  "Plugins\\Runtime\\GeometryCache\\Source\\GeometryCacheTracks\\Classes\\MovieSceneGeometryCacheTrack.h": [
+   "class UGeometryCacheComponent;",
+   "class UMovieSceneGeometryCacheTrack",
+   "public:",
+   "virtual UMovieSceneSection* AddNewAnimation(FFrameNumber KeyTime, UGeometryCacheComponent* GeomCacheComp);",
+   "TArray<UMovieSceneSection*> GetAnimSectionsAtTime(FFrameNumber Time);",
+   "public:",
+   "virtual void RemoveAllAnimationData() override;",
+   "virtual bool HasSection(const UMovieSceneSection& Section) const override;",
+   "virtual void AddSection(UMovieSceneSection& Section) override;",
+   "virtual void RemoveSection(UMovieSceneSection& Section) override;",
+   "virtual void RemoveSectionAt(int32 SectionIndex) override;",
+   "virtual bool IsEmpty() const override;",
+   "virtual const TArray<UMovieSceneSection*>& GetAllSections() const override;",
+   "virtual bool SupportsType(TSubclassOf<UMovieSceneSection> SectionClass) const override;",
+   "virtual UMovieSceneSection* CreateNewSection() override;",
+   "virtual FMovieSceneEvalTemplatePtr CreateTemplateForSection(const UMovieSceneSection& InSection) const override;",
+   "virtual FText GetDefaultDisplayName() const override;",
+   "private:",
+   "UPROPERTY()"
+  ],
+  "Plugins\\Runtime\\HairStrands\\Source\\HairStrandsCore\\Private\\GroomGeometryCache.h": [
+   "struct FCachedGeometry;",
+   "class FGlobalShaderMap;",
+   "class FRDGBuilder;",
+   "class FGeometryCacheSceneProxy;",
+   "void BuildCacheGeometry("
+  ],
+  "Plugins\\VirtualProduction\\DMX\\DMXPixelMapping\\Source\\DMXPixelMappingRuntime\\Internal\\Components\\DMXPixelMappingComponentGeometryCache.h": [
+   "class UDMXPixelMappingOutputComponent;",
+   "struct FDMXPixelMappingComponentGeometryCache",
+   "public:",
+   "void Initialize(UDMXPixelMappingOutputComponent* InOwner, const FVector2D& InPosition, const FVector2D& InSize, double InRotation);",
+   "FVector2D SetPositionAbsolute(const FVector2D& NewPosition);",
+   "const FVector2D& GetPositionAbsolute() const { return Position; }",
+   "FVector2D SetPositionRotatedAbsolute(const FVector2D& NewPositionRotated);",
+   "FVector2D GetPositionRotatedAbsolute() const;",
+   "void SetSizeAbsolute(const FVector2D& InNewSize, FVector2D& OutDeltaSize, FVector2D& OutDeltaPosition);",
+   "void SetSizeAbsolute(const FVector2D& InNewSize);",
+   "const FVector2D& GetSizeAbsolute() const { return Size; }",
+   "double SetRotationAbsolute(double NewRotation);",
+   "double GetRotationAbsolute() const { return Rotation; }",
+   "void GetSinCos(double& OutSin, double& OutCos) const;",
+   "void GetEdgesAbsolute(FVector2D& A, FVector2D& B, FVector2D& C, FVector2D& D) const;",
+   "void PropagonatePositionChangesToChildren(const FVector2D& Translation);",
+   "void PropagonateSizeChangesToChildren(const FVector2D& DeltaSize, const FVector2D& DeltaPosition);",
+   "void PropagonateRotationChangesToChildren(double DeltaRotation);",
+   "private:",
+   "UPROPERTY(Transient)",
+   "UPROPERTY(Transient)",
+   "UPROPERTY(Transient)",
+   "UPROPERTY(Transient)",
+   "UPROPERTY(Transient)"
+  ]
+ }
+}
