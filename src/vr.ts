@@ -139,6 +139,8 @@ export type VrAction =
   | { type: 'photo' }
   | { type: 'diag' }
   | { type: 'sound' }
+  | { type: 'undo' }
+  | { type: 'redo' }
   | { type: 'turn'; dir: 1 | -1 }
   | { type: 'page'; page: 0 | 1 };
 
@@ -159,6 +161,10 @@ export function vrActionId(action: VrAction): string {
       return 'diag';
     case 'sound':
       return 'sound';
+    case 'undo':
+      return 'undo';
+    case 'redo':
+      return 'redo';
     case 'turn':
       return `turn:${action.dir}`;
     case 'page':
@@ -179,6 +185,8 @@ export function parseVrActionId(id: string): VrAction | null {
   if (id === 'photo') return { type: 'photo' };
   if (id === 'diag') return { type: 'diag' };
   if (id === 'sound') return { type: 'sound' };
+  if (id === 'undo') return { type: 'undo' };
+  if (id === 'redo') return { type: 'redo' };
   if (id.startsWith('look:')) {
     const lookId = id.slice('look:'.length);
     return lookId ? { type: 'look', id: lookId } : null;
@@ -391,6 +399,9 @@ export interface VrPanelState {
   diagOn?: boolean;
   /** Whether procedural UI sound is enabled. */
   soundOn?: boolean;
+  /** Whether session edit undo/redo currently have targets. */
+  canUndo?: boolean;
+  canRedo?: boolean;
 }
 
 const PANEL_INNER_WIDTH = VR_PANEL_WIDTH - 0.12;
@@ -691,7 +702,7 @@ export class VrPanel {
         parts.push(look.id, look.name);
       }
     } else {
-      parts.push(state.diagOn === true ? '1' : '0', state.soundOn === false ? '0' : '1');
+      parts.push(state.diagOn === true ? '1' : '0', state.soundOn === false ? '0' : '1', state.canUndo === true ? '1' : '0', state.canRedo === true ? '1' : '0');
     }
     return parts.join('\u001f');
   }
@@ -818,6 +829,8 @@ export class VrPanel {
         [
           { label: t('vr.turnLeft'), selected: false, actionId: vrActionId({ type: 'turn', dir: -1 }) },
           { label: t('vr.turnRight'), selected: false, actionId: vrActionId({ type: 'turn', dir: 1 }) },
+          { label: t('ui.undo'), selected: state.canUndo === true, actionId: vrActionId({ type: 'undo' }) },
+          { label: t('ui.redo'), selected: state.canRedo === true, actionId: vrActionId({ type: 'redo' }) },
         ],
         cursorY,
       );
@@ -868,6 +881,11 @@ export interface VrHost {
   toggleSound?(): boolean;
   soundOn?(): boolean;
   playTap?(): void;
+  /** Session edit undo/redo (optional host feature). */
+  undoEdit?(): void;
+  redoEdit?(): void;
+  canUndo?(): boolean;
+  canRedo?(): boolean;
 }
 
 export interface VrRig {
@@ -912,7 +930,7 @@ export function createVrRig(stage: StageLike, host: VrHost): VrRig {
   const rotMatrix = new THREE.Matrix4();
 
   function refreshPanel(): void {
-    panel.refresh({ outfit: host.getOutfit(), looks: host.getLooks(), page, diagOn: host.diagnosticsOn?.() === true, soundOn: host.soundOn?.() !== false });
+    panel.refresh({ outfit: host.getOutfit(), looks: host.getLooks(), page, diagOn: host.diagnosticsOn?.() === true, soundOn: host.soundOn?.() !== false, canUndo: host.canUndo?.() === true, canRedo: host.canRedo?.() === true });
   }
 
   function dispatch(action: VrAction): void {
@@ -936,6 +954,12 @@ export function createVrRig(stage: StageLike, host: VrHost): VrRig {
         break;
       case 'sound':
         host.toggleSound?.();
+        break;
+      case 'undo':
+        host.undoEdit?.();
+        break;
+      case 'redo':
+        host.redoEdit?.();
         break;
       case 'turn': {
         const player = stage.player;

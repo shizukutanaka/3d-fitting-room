@@ -15,7 +15,7 @@ A VR-first 3D fitting room that runs entirely in the browser using WebXR. No ins
 - 服の丈を体の目印で表示（例「膝上 5 cm」）
 - 関節まわりの体積保持と呼吸の柔らかい変形を足す、端末内の小型神経補正変形
 - 素材ファイルなしの手続き生成のUI音（選択・着替え・写真・静かな室内音）と1アクションのミュート
-- 人物編集と着せ替えのセッション内アンドゥ／リドゥ（ボタンまたは Ctrl/Cmd+Z・Ctrl/Cmd+Shift+Z）
+- 人物編集と着せ替えのセッション内アンドゥ／リドゥ（平画面ボタン・VRパネル、または Ctrl/Cmd+Z・Ctrl/Cmd+Shift+Z）
 - 人物とコーデをシード付き写真カードで持ち帰り、そのまま完全復元
 - GLB／VRM 1.0 書き出し（three-vrm／Blender／Godot で開けることを実測済み）
 - 自分の LLM／画像生成エンドポイントへの接続（任意。接続先とキーは端末内のみ）

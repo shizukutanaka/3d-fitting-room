@@ -94,6 +94,8 @@ describe('VR action ids', () => {
     { type: 'look', id: 'labc-1-xyz' },
     { type: 'photo' },
     { type: 'sound' },
+    { type: 'undo' },
+    { type: 'redo' },
     { type: 'turn', dir: 1 },
     { type: 'turn', dir: -1 },
     { type: 'page', page: 0 },
@@ -144,6 +146,8 @@ describe('outfit patches from VR actions', () => {
   it('host-level actions have no outfit patch', () => {
     expect(outfitPatchForAction({ type: 'photo' }, categories)).toBeNull();
     expect(outfitPatchForAction({ type: 'sound' }, categories)).toBeNull();
+    expect(outfitPatchForAction({ type: 'undo' }, categories)).toBeNull();
+    expect(outfitPatchForAction({ type: 'redo' }, categories)).toBeNull();
     expect(outfitPatchForAction({ type: 'turn', dir: 1 }, categories)).toBeNull();
     expect(outfitPatchForAction({ type: 'look', id: 'x' }, categories)).toBeNull();
     expect(outfitPatchForAction({ type: 'page', page: 1 }, categories)).toBeNull();

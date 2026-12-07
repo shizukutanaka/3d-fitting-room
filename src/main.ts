@@ -2257,6 +2257,10 @@ vrRig = createVrRig(stage, {
   },
   soundOn: () => uiSound.isEnabled(),
   playTap: () => uiSound.play('tap'),
+  undoEdit,
+  redoEdit,
+  canUndo: () => editHistory.canUndo(),
+  canRedo: () => editHistory.canRedo(),
 });
 
 // The "VRで入る" entry: shown only when an immersive-vr session
