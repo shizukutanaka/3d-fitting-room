@@ -29,7 +29,7 @@ W3 は作業用 VM で確認済み。GLB をハーネスの姿勢と照合した
 
 | 工程 | 種別 | 内容 |
 |---|---|---|
-| U1 UE の導入 | **[GUI]** | Epic Games Launcher にユーザーがログインし、UE 5.7 以降を入れる（Chaos Flesh のクイックスタートは 5.5.0 以降が条件）。Options 画面に出る容量を記録する。Visual Studio（C++ のゲーム開発ワークロード）も入れる |
+| U1 UE の導入 | **[GUI]** | Epic Games Launcher にユーザーがログインし、UE 5.7 以降を入れる（実機では 5.8.4 を導入済み）（Chaos Flesh のクイックスタートは 5.5.0 以降が条件）。Options 画面に出る容量を記録する。Visual Studio（C++ のゲーム開発ワークロード）も入れる |
 | U2 プロジェクトの作成と取り込み | コマンド | `tools/deform-harness/ue/` の `DeformHarness.uproject` と `DeformHarnessExport/` を、新しいフォルダの `X:\DH\` と `X:\DH\Plugins\` に置く。`EngineAssociation` を導入した版に合わせて一度開き、プラグインのビルドを承認する（ここだけダイアログが出る **[GUI]**）。続けて `UnrealEditor-Cmd.exe X:\DH\DeformHarness.uproject -run=pythonscript -script="<repo>\tools\deform-harness\ue\scripts\import_assets.py"` を実行する。環境変数 `DEFORM_REPO=<repo>` を設定しておく |
 | U3 Chaos Flesh の組み立て | **[GUI]** | Epic の Chaos Flesh サンプルを読み込み、Dataflow グラフで Body を四面体化し、スケルトンへの拘束と GenerateSurfaceBindings を設定する。使ったサンプルのパスと、四面体化の方式・解像度・材質・ソルバーの値を `stage2-settings.json` の `chaosFlesh` に書き、commit してから次へ進む |
 | U4 正解の生成 | **[GUI]**、CPU が主（GPU の使用量は未確認） | Training アニメで Chaos Flesh を回してキャッシュし、Geometry Cache `GC_Training` を作る（公式クイックスタートの「Caching Dataflow and ML Deformer」の手順）。同様に、Representative アニメを 5 周回したものを `GC_Truth` にする |

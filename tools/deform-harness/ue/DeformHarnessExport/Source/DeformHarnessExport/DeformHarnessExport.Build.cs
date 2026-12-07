@@ -4,7 +4,7 @@ public class DeformHarnessExport : ModuleRules
 {
 	public DeformHarnessExport(ReadOnlyTargetRules Target) : base(Target)
 	{
-		PCHUsageMode = PCHUsageMode.UseExplicitOrSharedPCHs;
+		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 		PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "GeometryCache", "Json" });
 	}
 }
