@@ -1966,6 +1966,39 @@ function renderSoundButton(): void {
   btn.setAttribute('aria-pressed', String(on));
 }
 
+
+// ---- first-visit orientation (WORLD-CLASS M4) ----
+// One small card, once per device: what to do first and what the
+// photo card is for. It never blocks input and never returns after
+// the first dismissal; returning users go straight to dressing.
+const ONBOARDING_KEY = 'fitting-room.onboarding.v1';
+
+function renderOnboarding(): void {
+  const box = document.getElementById('onboarding');
+  if (!box || !box.hidden) {
+    document.getElementById('onboarding-title')!.textContent = t('onboarding.title');
+    document.getElementById('onboarding-body')!.textContent = t('onboarding.body');
+    document.getElementById('btn-onboarding-start')!.textContent = t('onboarding.start');
+  }
+}
+
+function dismissOnboarding(): void {
+  document.getElementById('onboarding')!.hidden = true;
+  try {
+    localStorage.setItem(ONBOARDING_KEY, 'done');
+  } catch {
+    // storage disabled: the card simply appears again next visit
+  }
+}
+
+try {
+  if (!localStorage.getItem(ONBOARDING_KEY)) document.getElementById('onboarding')!.hidden = false;
+} catch {
+  document.getElementById('onboarding')!.hidden = false;
+}
+renderOnboarding();
+document.getElementById('btn-onboarding-start')!.addEventListener('click', dismissOnboarding);
+
 function applyStaticTexts(): void {
   document.getElementById('app-title')!.textContent = t('app.title');
   document.getElementById('working-title')!.textContent = t('app.workingTitle');
@@ -1977,6 +2010,7 @@ function applyStaticTexts(): void {
   document.getElementById('btn-spin')!.textContent = t('ui.spin');
   document.getElementById('btn-reset-view')!.textContent = t('ui.resetView');
   renderSoundButton();
+  renderOnboarding();
   const langSelect = document.getElementById('lang-select') as HTMLSelectElement;
   if (langSelect.options.length === 0) {
     for (const lang of LANGS) {

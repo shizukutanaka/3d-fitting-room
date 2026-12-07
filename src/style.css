@@ -629,3 +629,44 @@ body {
   font-size: 13px;
   width: 100%;
 }
+
+/* First-visit orientation (WORLD-CLASS M4): one small card,
+   dismissible in one action, never blocking the stage again. */
+#onboarding {
+  position: fixed;
+  left: 18px;
+  bottom: 18px;
+  z-index: 40;
+  max-width: min(390px, calc(100vw - 36px));
+}
+
+.onboarding-card {
+  padding: 16px 18px;
+  border: 2px solid var(--accent-soft);
+  border-radius: var(--radius);
+  background: var(--panel);
+  box-shadow: 0 12px 34px rgba(55, 49, 43, 0.18);
+  backdrop-filter: blur(8px);
+}
+
+.onboarding-card h2 {
+  margin: 0 0 7px;
+  font-size: 17px;
+}
+
+.onboarding-card p {
+  margin: 0 0 12px;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--ink-soft);
+}
+
+.onboarding-card button {
+  border: 2px solid var(--accent);
+  border-radius: 999px;
+  padding: 8px 15px;
+  background: var(--accent);
+  color: #fff;
+  font-weight: 700;
+  cursor: pointer;
+}
