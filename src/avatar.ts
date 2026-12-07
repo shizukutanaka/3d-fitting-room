@@ -1688,6 +1688,10 @@ export function buildAvatar(
     // The satin finish takes a hint of the chosen tone.
     f.body.color.copy(MANNEQUIN_BASE).lerp(new THREE.Color(skinColorForTone(character.skinTone)), 0.35);
     f.eye.color.copy(f.body.color).multiplyScalar(EYE_SHADE);
+    // Restore the last clean bind positions before recalibrating. Otherwise
+    // the corrective pass already applied this frame would be captured as
+    // the new baseline on every pose/character refresh and accumulate.
+    f.neural?.reset();
     applyFitOffsets();
     f.neural?.captureBasePositions();
     applyHeels();

@@ -170,6 +170,27 @@ describe('live avatar neural corrective integration', { timeout: 30000 }, () => 
     expect(headMax).toBeLessThan(elbowMax * 0.2);
   });
 
+
+  it('does not bake corrective displacement into the baseline when the character is refreshed', async () => {
+    const rig = buildAvatar(DEFAULT_OUTFIT.character);
+    applyOutfit(rig, DEFAULT_OUTFIT);
+    await rig.ready;
+    const body = rig.root.getObjectByName('GEO-body_female_realistic') as THREE.SkinnedMesh;
+    const pos = body.geometry.getAttribute('position') as THREE.BufferAttribute;
+
+    const runDeterministicSequence = () => {
+      rig.setCharacter(DEFAULT_OUTFIT.character);
+      for (let i = 1; i <= 40; i++) rig.tick(i / 60);
+      return new Float32Array(pos.array as Float32Array);
+    };
+
+    const first = runDeterministicSequence();
+    const second = runDeterministicSequence();
+    let maxDrift = 0;
+    for (let i = 0; i < first.length; i++) maxDrift = Math.max(maxDrift, Math.abs(first[i] - second[i]));
+    expect(maxDrift).toBeLessThan(1e-5);
+  });
+
   it('breathing produces a small signed chest correction while preserving finite positions', async () => {
     const rig = buildAvatar(DEFAULT_OUTFIT.character);
     applyOutfit(rig, DEFAULT_OUTFIT);
