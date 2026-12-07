@@ -25,7 +25,8 @@ except Exception as e:  # noqa: BLE001
 if model is None or not isinstance(model, unreal.NeuralMorphModel):
     fail(f'MLD_Body model is {type(model).__name__}: run set_model.py (U5) first')
 model.set_editor_property('skeletal_mesh', load(f'{GAME}/Body'))
-gc = unreal.EditorAssetLibrary.load_asset(f'{GAME}/GC_Training')
+# does_asset_exist first: load_asset logs an Error for a missing asset, which makes the commandlet exit 1
+gc = load(f'{GAME}/GC_Training') if unreal.EditorAssetLibrary.does_asset_exist(f'{GAME}/GC_Training') else None
 if gc is None:
     log('GC_Training not found yet (U4): training inputs left unset, run this script again after U4')
 else:
