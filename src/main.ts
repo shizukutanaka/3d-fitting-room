@@ -154,9 +154,16 @@ const hadSavedPerson = ((): boolean => {
 let roster: Roster = loadRoster();
 let outfit: Outfit = decodeSeed(currentEntry(roster).seed) ?? loadOutfit();
 const sharedSeed = seedFromShareUrl(location.href);
+let restoredFromShare = false;
 if (sharedSeed) {
   const decodedShared = decodeSeed(sharedSeed);
-  if (decodedShared) outfit = decodedShared;
+  if (decodedShared) {
+    outfit = decodedShared;
+    restoredFromShare = true;
+    // Consume the inbound link: later reloads follow the person as edited
+    // on this device, not the moment the link originally captured.
+    history.replaceState(null, '', location.pathname + location.search);
+  }
 }
 // Body Scale Calibration (bodyscale.ts): height, leg ratio and the
 // VR world-scale trim, stored on this device only. Optional: a first
@@ -165,7 +172,7 @@ if (sharedSeed) {
 const savedCalibration = loadCalibration();
 let calibration: BodyCalibration =
   savedCalibration ?? (hadSavedPerson ? clampCalibration({ heightM: outfit.character.height }) : { ...DEFAULT_CALIBRATION });
-if (!hadSavedPerson) outfit = { ...outfit, character: { ...outfit.character, height: calibration.heightM } };
+if (!hadSavedPerson && !restoredFromShare) outfit = { ...outfit, character: { ...outfit.character, height: calibration.heightM } };
 const FIGURE_KEY = 'fittingRoom.figure.v1';
 function loadFigureChoice(): FigureId {
   try {
