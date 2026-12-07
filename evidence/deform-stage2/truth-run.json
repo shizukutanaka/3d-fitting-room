@@ -6,7 +6,7 @@
  "iterations": 5,
  "timeStep": "1/30 s, fixed",
  "continuous": true,
- "generatedAt": "2026-12-07T04:06:48.431715Z",
+ "generatedAt": "2026-12-07T04:26:55.026934Z",
  "runs": [
   {
    "name": "truth",
@@ -17,6 +17,16 @@
    "dump": "C:\\AI\\fr\\fr-stage2\\evidence\\deform-stage2\\dump-truth",
    "cache": null,
    "seconds": 255.7
+  },
+  {
+   "name": "training",
+   "anim": "/Game/DeformHarness/Training",
+   "frames": 15869,
+   "poseSequenceHash": "79e9ae4e56970e058c8a8cad8a25c2b0743f2dd0cca7b0691ee0594a833ea4cd",
+   "loops": 1,
+   "dump": null,
+   "cache": "/Game/DeformHarness/GC_Training",
+   "seconds": 1053.0
   }
  ]
 }
