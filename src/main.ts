@@ -118,6 +118,7 @@ import { FrameDiagnostics, diagLogJson, formatDiagLines, type DiagEntry } from '
 import { FittingRoomSound } from './sound';
 import { EditHistory } from './editundo';
 import { buildShareUrl, seedFromShareUrl } from './sharelink';
+import { pickVideoMimeType, videoExtension } from './videoexport';
 import { createGpuTimer, type GpuTimer } from './gputimer';
 
 const LANG_KEY = 'fitting-room.lang.v1';
@@ -2020,6 +2021,7 @@ function applyStaticTexts(): void {
   document.getElementById('footer-note')!.textContent = t('footer.note');
   document.getElementById('footer-principle')!.textContent = t('principle.note');
   document.getElementById('btn-photo')!.textContent = t('ui.savePhoto');
+  document.getElementById('btn-video')!.textContent = t('ui.video');
   document.getElementById('btn-copy-link')!.textContent = t('ui.copyLink');
   document.getElementById('btn-qr-link')!.textContent = t('ui.qrLink');
   document.getElementById('qr-title')!.textContent = t('qr.title');
@@ -2066,6 +2068,117 @@ async function exportPhoto(): Promise<void> {
 
 document.getElementById('btn-photo')!.addEventListener('click', () => {
   void exportPhoto();
+});
+
+// ---- motion export (PERSPECTIVES.md viewpoint 1) ----
+// A few seconds of the live turntable, with the share-link QR drawn
+// into the pixels themselves. The recording is composited and encoded
+// locally by MediaRecorder; nothing is uploaded and no asset or server
+// is involved. Unsupported browsers keep the still-card path.
+const VIDEO_SIZE = 720;
+const VIDEO_SECONDS = 4.2;
+let videoBusy = false;
+
+function drawVideoFrame(
+  ctx: CanvasRenderingContext2D,
+  qrCanvas: HTMLCanvasElement,
+): void {
+  const srcSide = Math.min(canvas.width, canvas.height);
+  const sx = (canvas.width - srcSide) / 2;
+  const sy = (canvas.height - srcSide) / 2;
+  ctx.drawImage(canvas, sx, sy, srcSide, srcSide, 0, 0, VIDEO_SIZE, VIDEO_SIZE);
+  const box = 148;
+  const x = VIDEO_SIZE - box - 18;
+  const y = VIDEO_SIZE - box - 18;
+  ctx.fillStyle = 'rgba(250,246,240,0.96)';
+  ctx.strokeStyle = 'rgba(51,48,42,0.28)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.roundRect(x, y, box, box, 14);
+  ctx.fill();
+  ctx.stroke();
+  ctx.drawImage(qrCanvas, x + 10, y + 10, 128, 128);
+}
+
+async function exportMotionVideo(): Promise<void> {
+  if (videoBusy) return;
+  const btn = document.getElementById('btn-video') as HTMLButtonElement;
+  const canRecord =
+    typeof MediaRecorder !== 'undefined' &&
+    typeof canvas.captureStream === 'function' &&
+    typeof document.createElement('canvas').captureStream === 'function';
+  const mimeType = canRecord ? pickVideoMimeType((candidate) => MediaRecorder.isTypeSupported(candidate)) : null;
+  if (!mimeType) {
+    showToast(t('ui.videoUnsupported'));
+    return;
+  }
+
+  videoBusy = true;
+  btn.disabled = true;
+  btn.textContent = t('ui.recording');
+  const previousRotate = stage.controls.autoRotate;
+  const previousRotateSpeed = stage.controls.autoRotateSpeed;
+  stage.controls.autoRotate = true;
+  stage.controls.autoRotateSpeed = 6;
+  let copying = false;
+  try {
+    const qrCanvas = document.createElement('canvas');
+    const qr = await import('qrcode');
+    await qr.toCanvas(qrCanvas, shareUrlForCurrentPerson(), {
+      errorCorrectionLevel: 'M',
+      margin: 1,
+      width: 128,
+    });
+
+    const composite = document.createElement('canvas');
+    composite.width = VIDEO_SIZE;
+    composite.height = VIDEO_SIZE;
+    const ctx = composite.getContext('2d');
+    if (!ctx) throw new Error('2d context unavailable');
+    const stream = composite.captureStream(30);
+    const recorder = new MediaRecorder(stream, { mimeType });
+    const chunks: Blob[] = [];
+    recorder.addEventListener('dataavailable', (event) => {
+      if (event.data.size > 0) chunks.push(event.data);
+    });
+    const stopped = new Promise<void>((resolve, reject) => {
+      recorder.addEventListener('stop', () => resolve(), { once: true });
+      recorder.addEventListener('error', () => reject(new Error('video recorder failed')), { once: true });
+    });
+
+    copying = true;
+    const copyFrame = (): void => {
+      if (!copying) return;
+      drawVideoFrame(ctx, qrCanvas);
+      requestAnimationFrame(copyFrame);
+    };
+    copyFrame();
+    recorder.start(250);
+    await new Promise((resolve) => window.setTimeout(resolve, VIDEO_SECONDS * 1000));
+    if (recorder.state !== 'inactive') recorder.stop();
+    await stopped;
+    copying = false;
+    for (const track of stream.getTracks()) track.stop();
+
+    if (chunks.length === 0) throw new Error('video recorder produced no data');
+    const { downloadBlob } = await import('./share');
+    downloadBlob(new Blob(chunks, { type: mimeType }), `3d-fitting-room.${videoExtension(mimeType)}`);
+    uiSound.play('photo');
+    showToast(t('ui.videoSaved'));
+  } catch {
+    copying = false;
+    showToast(t('ui.videoUnsupported'));
+  } finally {
+    stage.controls.autoRotate = previousRotate;
+    stage.controls.autoRotateSpeed = previousRotateSpeed;
+    videoBusy = false;
+    btn.disabled = false;
+    btn.textContent = t('ui.video');
+  }
+}
+
+document.getElementById('btn-video')!.addEventListener('click', () => {
+  void exportMotionVideo();
 });
 
 // ---- 3D file export (glTF / VRM) ----
