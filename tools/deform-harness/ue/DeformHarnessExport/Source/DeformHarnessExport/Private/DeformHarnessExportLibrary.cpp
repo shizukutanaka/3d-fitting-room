@@ -15,6 +15,7 @@
 #include "UObject/Package.h"
 #include "Editor.h"
 #include "MLDeformerAsset.h"
+#include "MLDeformerEditorModel.h"
 #include "MLDeformerEditorToolkit.h"
 #include "NeuralMorphModel.h"
 #include "Subsystems/AssetEditorSubsystem.h"
@@ -237,6 +238,16 @@ bool UDeformHarnessExportLibrary::TrainMLDeformer(UMLDeformerAsset* Asset)
 		return false;
 	}
 	UE::MLDeformer::FMLDeformerEditorToolkit* Toolkit = static_cast<UE::MLDeformer::FMLDeformerEditorToolkit*>(Instance);
+	// The editor model's input info stays empty until the editor UI refreshes it; Train asserts on the
+	// empty info when driven programmatically, so update it from the current settings first.
+	// (FMLDeformerEditorToolkit::GetActiveModel / FMLDeformerEditorModel::UpdateEditorInputInfo, UE 5.8 headers.)
+	UE::MLDeformer::FMLDeformerEditorModel* EditorModel = Toolkit->GetActiveModel();
+	if (!EditorModel)
+	{
+		UE_LOG(LogTemp, Error, TEXT("DeformHarness: ML Deformer editor has no active editor model"));
+		return false;
+	}
+	EditorModel->UpdateEditorInputInfo();
 	Toolkit->Train(true);
 	UE_LOG(LogTemp, Display, TEXT("DeformHarness: Train returned for %s"), *Asset->GetName());
 	return true;
