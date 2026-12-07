@@ -1,8 +1,9 @@
 r"""Step U3 (no GUI): builds the Chaos Flesh asset FA_Body from the Body skeletal mesh with a Dataflow graph.
    UnrealEditor-Cmd.exe C:\DH\DeformHarness.uproject -run=pythonscript -script="<repo>\tools\deform-harness\ue\scripts\build_flesh.py"
 Graph (node types and pin names from api-pins.json, UE 5.8.4):
-  SkeletalMesh(Body) -> GenerateTetrahedralCollection -> KinematicSkeletonConstraint(Skeleton) -> SetFleshDefaultProperties
-  -> GenerateSurfaceBindings(SkeletalMesh) -> FleshAssetTerminal(FA_Body)
+  SkeletalMesh(Body) -> SkeletalMeshToCollection(bImportTransformOnly=True) -> GenerateTetrahedralCollection(SkeletalMesh)
+  -> SetFleshDefaultProperties -> KinematicSkeletonConstraint(Skeleton) -> GenerateSurfaceBindings(SkeletalMesh)
+  -> FleshAssetTerminal(FA_Body)
 Values come from stage2-settings.json chaosFlesh; the values actually applied are written to
 evidence/deform-stage2/flesh-build.json. UNVERIFIED on UE."""
 import os
@@ -45,8 +46,8 @@ df = fresh('DF_Body', unreal.Dataflow, unreal.DataflowAssetFactory())
 flesh = fresh('FA_Body', unreal.FleshAsset, unreal.FleshAssetFactory())
 
 
-def node(type_name, base, x):
-    n = lib.add_dataflow_node(df, type_name, base, unreal.Vector2D(x, 0))
+def node(type_name, base, x, y=0):
+    n = lib.add_dataflow_node(df, type_name, base, unreal.Vector2D(x, y))
     if not n or str(n) == 'None':
         fail(f'add_dataflow_node({type_name}) failed')
     record['graph'].append([type_name, str(n)])
@@ -54,7 +55,10 @@ def node(type_name, base, x):
 
 
 def prop(n, name, value):
-    v = value if isinstance(value, str) else json.dumps(value)
+    if isinstance(value, bool):
+        v = 'True' if value else 'False'
+    else:
+        v = value if isinstance(value, str) else json.dumps(value)
     if not lib.set_dataflow_node_property(df, n, name, v):
         fail(f'set_dataflow_node_property({n}, {name}, {v}) failed')
     record['properties'].append([str(n), name, v])
@@ -69,25 +73,29 @@ def wire(a, out, b, inp):
 mat = cfg['material']
 sk = node('FGetSkeletalMeshDataflowNode', 'SkeletalMesh', 0)
 prop(sk, 'SkeletalMesh', body.get_path_name())
-skel = node('FGetSkeletonDataflowNode', 'Skeleton', 0)
+skel = node('FGetSkeletonDataflowNode', 'Skeleton', 0, 200)
 prop(skel, 'Skeleton', skeleton.get_path_name())
-tet = node('FGenerateTetrahedralCollectionDataflowNodes', 'Tetrahedralize', 300)
+bones = node('FSkeletalMeshToCollectionDataflowNode', 'Bones', 300)
+prop(bones, 'bImportTransformOnly', True)
+wire(sk, 'SkeletalMesh', bones, 'SkeletalMesh')
+tet = node('FGenerateTetrahedralCollectionDataflowNodes', 'Tetrahedralize', 600)
 prop(tet, 'Method', cfg['tetrahedralizer'])
 prop(tet, 'NumCells', int(cfg['tetResolution']))
 prop(tet, 'OffsetPercent', float(cfg['isoStuffingOffsetPercent']))
+wire(bones, 'Collection', tet, 'Collection')
 wire(sk, 'SkeletalMesh', tet, 'SkeletalMesh')
-kin = node('FKinematicSkeletonConstraintDataflowNode', 'Kinematics', 600)
-prop(kin, 'ExclusionList', cfg['kinematicExclusionList'])
-wire(tet, 'Collection', kin, 'Collection')
-wire(skel, 'Skeleton', kin, 'SkeletonIn')
 props = node('FSetFleshDefaultPropertiesNode', 'Material', 900)
 for k in ('Density', 'VertexStiffness', 'VertexDamping', 'VertexIncompressibility', 'VertexInflation'):
     prop(props, k, float(mat[k]))
-wire(kin, 'Collection', props, 'Collection')
-bind = node('FGenerateSurfaceBindings', 'SurfaceBindings', 1200)
-wire(props, 'Collection', bind, 'Collection')
+wire(tet, 'Collection', props, 'Collection')
+kin = node('FKinematicSkeletonConstraintDataflowNode', 'Kinematics', 1200)
+prop(kin, 'ExclusionList', cfg['kinematicExclusionList'])
+wire(props, 'Collection', kin, 'Collection')
+wire(skel, 'Skeleton', kin, 'SkeletonIn')
+bind = node('FGenerateSurfaceBindings', 'SurfaceBindings', 1500)
+wire(kin, 'Collection', bind, 'Collection')
 wire(sk, 'SkeletalMesh', bind, 'SkeletalMeshIn')
-term = node('FFleshAssetTerminalDataflowNode', 'FleshTerminal', 1500)
+term = node('FFleshAssetTerminalDataflowNode', 'FleshTerminal', 1800)
 prop(term, 'FleshAsset', flesh.get_path_name())
 wire(bind, 'Collection', term, 'Collection')
 
