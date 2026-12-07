@@ -1,4 +1,4 @@
-r"""Step U0b (no GUI, read-only): records the input/output pins and settable properties of the
+r"""Step U0b/U0c (no GUI, read-only): records the input/output pins and settable properties of the
 Dataflow nodes U3 needs, and the declarations of the generators U4 can use, so U3/U4 are written
 against real names.
    UnrealEditor-Cmd.exe C:\DH\DeformHarness.uproject -run=pythonscript -script="<repo>\tools\deform-harness\ue\scripts\discover_pins.py"
@@ -21,7 +21,10 @@ engine = os.path.abspath(unreal.Paths.convert_relative_path_to_full(unreal.Paths
 NODE_HEADERS = re.compile(r'ChaosFlesh\w*Node\w*\.h$|ChaosFleshImportGEO\.h$|GeometryCollectionSkeletalMeshToCollectionNode\.h$|'
                           r'GeometryCollectionSkeletonToCollectionNode\.h$|DataflowSkeletalMesh\w*\.h$|\w*SkeletalMesh\w*Node\w*\.h$')
 API_HEADERS = re.compile(r'(ChaosFleshGenerator|FleshGenerator\w*|DataflowSimulationGenerator|MLDeformerEditorToolkit|MLDeformerEditorModel|'
-                         r'MLDeformerAsset|MLDeformerModel|ChaosFleshCommands|FleshAssetConversion|ChaosCacheEditor\w*|CacheManagerActor)\.h$')
+                         r'MLDeformerAsset|MLDeformerModel|ChaosFleshCommands|FleshAssetConversion|ChaosCacheEditor\w*|CacheManagerActor|'
+                         r'ChaosDeformableSolverComponent|ChaosDeformableSolverActor|ChaosDeformableTetrahedralComponent|ChaosDeformablePhysicsComponent|'
+                         r'FleshComponent|FleshActor|GeometryCacheTrackStreamable|GeometryCacheMeshData|GeometryCacheCodec\w*|GeometryCacheHelpers|'
+                         r'GeometryCacheTrack|GeometryCache)\.h$')
 out = {'engine': engine, 'nodes': {}, 'api': {}}
 for root, dirs, files in os.walk(os.path.join(engine, 'Plugins')):
     for f in files:
@@ -42,7 +45,7 @@ for root, dirs, files in os.walk(os.path.join(engine, 'Plugins')):
             s = open(p, encoding='utf8', errors='ignore').read()
             lines = [' '.join(l.split()) for l in s.splitlines()]
             keep = [l for l in lines if re.match(r'(class|struct|public:|protected:|private:|UFUNCTION|UPROPERTY|virtual |static |[\w:<>*&, ]+\s+\w+\s*\()', l)]
-            out['api'][rel] = keep[:400]
+            out['api'][rel] = keep[:600]
 os.makedirs(WORK, exist_ok=True)
 dst = os.path.join(WORK, 'api-pins.json')
 with open(dst, 'w', encoding='utf8') as fh:

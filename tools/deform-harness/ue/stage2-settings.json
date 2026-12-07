@@ -2,9 +2,23 @@
   "$comment": "Stage-2 settings, frozen BEFORE any training or measurement (2026-12-06). Chosen by Devin under the user's delegation ('お任せ'); Chaos Flesh values must be copied from Epic's sample the first time the project is opened and then not changed. Changing anything after seeing results invalidates that measurement.",
   "training": {
     "decision": "(b) training segments 1-6 of the representative sequence + 15000 random frames away from segment 7 (user decision 2026-12-06)",
-    "validationSegments": [7],
-    "trainingSegments": [1, 2, 3, 4, 5, 6],
-    "random": { "frames": 15000, "seed": 1, "minDistance": 0.2, "generator": "tools/deform-harness/training-poses.mjs" }
+    "validationSegments": [
+      7
+    ],
+    "trainingSegments": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6
+    ],
+    "random": {
+      "frames": 15000,
+      "seed": 1,
+      "minDistance": 0.2,
+      "generator": "tools/deform-harness/training-poses.mjs"
+    }
   },
   "neuralMorph": {
     "$comment": "Epic doc ranges: iterations 1000-3000 for in-development, 10k+ for final; morph targets per bone 6 default range not stated. Values below are fixed here, not tuned.",
@@ -16,12 +30,24 @@
     "local_num_neurons_per_layer": 6
   },
   "chaosFlesh": {
-    "$comment": "Filled in step U3 from Epic's Chaos Flesh sample (source path recorded), then frozen. Empty = not yet chosen; the reference manifest cannot be written while any is empty.",
-    "sampleSource": "",
-    "tetrahedralizer": "",
-    "tetResolution": "",
-    "material": { "youngsModulus": "", "poissonRatio": "", "density": "", "damping": "" },
-    "solver": { "substeps": "", "iterations": "" }
+    "$comment": "Chosen 2026-12-07 by Devin under the user's delegation ('お任せ'), before any simulation: the node defaults shipped in UE 5.8.4 (read from the engine headers, evidence/deform-stage2/api-pins.json), because no Epic human-body sample is available on the PC. Frozen; changing them after seeing results invalidates the measurement.",
+    "sampleSource": "UE 5.8.4 Dataflow node defaults (FGenerateTetrahedralCollectionDataflowNodes, FSetFleshDefaultPropertiesNode, FKinematicSkeletonConstraintDataflowNode) via api-pins.json",
+    "tetrahedralizer": "IsoStuffing",
+    "tetResolution": 32,
+    "isoStuffingOffsetPercent": 0.05,
+    "kinematicExclusionList": "",
+    "material": {
+      "Density": 1.0,
+      "VertexStiffness": 1000000.0,
+      "VertexDamping": 0.0,
+      "VertexIncompressibility": 0.6,
+      "VertexInflation": 0.5
+    },
+    "solver": {
+      "$comment": "set in U4 when the simulation step is scripted",
+      "substeps": "",
+      "iterations": ""
+    }
   },
   "frameTime": {
     "method": "CSV profiler (-csvprofile), standalone game, GPU otherwise idle",
