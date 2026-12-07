@@ -115,6 +115,7 @@ import {
   type VrSupport,
 } from './vr';
 import { FrameDiagnostics, diagLogJson, formatDiagLines, type DiagEntry } from './diagnostics';
+import { FittingRoomSound } from './sound';
 import { createGpuTimer, type GpuTimer } from './gputimer';
 
 const LANG_KEY = 'fitting-room.lang.v1';
@@ -131,6 +132,7 @@ let vrRig: VrRig | null = null;
 // Performance diagnostics state (the logic is further down, by the
 // frame loop); declared here because the VR panel reads it.
 const diag = new FrameDiagnostics();
+const uiSound = new FittingRoomSound();
 let diagShown = new URLSearchParams(location.search).has('diag');
 let diagRecording = false;
 let gpuTimer: GpuTimer | null | undefined;
@@ -440,8 +442,10 @@ function update(next: Outfit): void {
   // Before/after: when the clothing actually changes, what was
   // worn until now becomes the previous look (character-only
   // changes and re-selecting the same item do not touch it).
-  if (!sameLook(lookOf(outfit), lookOf(sanitized))) prevLook = lookOf(outfit);
+  const lookChanged = !sameLook(lookOf(outfit), lookOf(sanitized));
+  if (lookChanged) prevLook = lookOf(outfit);
   outfit = sanitized;
+  if (lookChanged) uiSound.play('change');
   showCharacter(outfit.character);
   applyOutfit(rig, outfit);
   stage.invalidateShadows();
@@ -1903,6 +1907,14 @@ window.addEventListener('drop', (e) => {
   if (file) void applyCardFile(file);
 });
 
+function renderSoundButton(): void {
+  const btn = document.getElementById('btn-sound') as HTMLButtonElement | null;
+  if (!btn) return;
+  const on = uiSound.isEnabled();
+  btn.textContent = t(on ? 'ui.soundOn' : 'ui.soundOff');
+  btn.setAttribute('aria-pressed', String(on));
+}
+
 function applyStaticTexts(): void {
   document.getElementById('app-title')!.textContent = t('app.title');
   document.getElementById('working-title')!.textContent = t('app.workingTitle');
@@ -1913,6 +1925,7 @@ function applyStaticTexts(): void {
   document.getElementById('btn-random')!.textContent = t('ui.random');
   document.getElementById('btn-spin')!.textContent = t('ui.spin');
   document.getElementById('btn-reset-view')!.textContent = t('ui.resetView');
+  renderSoundButton();
   const langSelect = document.getElementById('lang-select') as HTMLSelectElement;
   if (langSelect.options.length === 0) {
     for (const lang of LANGS) {
@@ -1938,6 +1951,7 @@ async function exportPhoto(): Promise<void> {
     name: outfit.name,
   });
   downloadBlob(blob, '3d-fitting-room.png');
+  uiSound.play('photo');
   showToast(t('ui.saved'));
 }
 
@@ -1976,6 +1990,19 @@ spinBtn.addEventListener('click', () => {
 document.getElementById('btn-reset-view')!.addEventListener('click', () => {
   stage.resetView();
 });
+document.getElementById('btn-sound')!.addEventListener('click', () => {
+  uiSound.toggle();
+  renderSoundButton();
+  vrRig?.refreshPanel();
+});
+// Every flat-screen button press is a user gesture: unlock WebAudio there
+// and give immediate tap feedback. Actual clothing changes add their own
+// softer confirmation in update().
+document.addEventListener('click', (event) => {
+  const target = event.target instanceof Element ? event.target : null;
+  const button = target?.closest('button');
+  if (button && button.id !== 'btn-sound') uiSound.play('tap');
+}, true);
 (document.getElementById('lang-select') as HTMLSelectElement).addEventListener('change', (e) => {
   const next = (e.target as HTMLSelectElement).value as Lang;
   setLang(next);
@@ -2153,6 +2180,13 @@ vrRig = createVrRig(stage, {
   takePhoto: takeVrPhoto,
   toggleDiagnostics: () => setDiagShown(!diagShown),
   diagnosticsOn: () => diagShown,
+  toggleSound: () => {
+    const on = uiSound.toggle();
+    renderSoundButton();
+    return on;
+  },
+  soundOn: () => uiSound.isEnabled(),
+  playTap: () => uiSound.play('tap'),
 });
 
 // The "VRで入る" entry: shown only when an immersive-vr session
@@ -2507,6 +2541,9 @@ interface FittingRoomBridge {
      *  or null when the panel is not showing it. */
     panelNote: string | null;
   };
+  /** Procedural sound state for verification: mute preference and
+   *  whether a user gesture has unlocked WebAudio. */
+  getSoundState(): { enabled: boolean; unlocked: boolean };
   /** Press a VR panel button by its action id, through the
    *  same dispatch a controller select event uses. */
   vrPress(actionId: string): boolean;
@@ -2677,6 +2714,7 @@ const bridge: FittingRoomBridge = {
     lastAction: vrRig?.lastAction ? vrActionId(vrRig.lastAction) : null,
     panelNote: vrRig ? vrRig.panel.noteText : null,
   }),
+  getSoundState: () => ({ enabled: uiSound.isEnabled(), unlocked: uiSound.isUnlocked() }),
   vrPress: (actionId) => (vrRig ? vrRig.press(actionId) : false),
   vrPhotoDataURL: async () => {
     const blob = await composeVrPhotoCard();
