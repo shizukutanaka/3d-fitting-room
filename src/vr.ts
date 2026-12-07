@@ -138,6 +138,7 @@ export type VrAction =
   | { type: 'look'; id: string }
   | { type: 'photo' }
   | { type: 'diag' }
+  | { type: 'sound' }
   | { type: 'turn'; dir: 1 | -1 }
   | { type: 'page'; page: 0 | 1 };
 
@@ -156,6 +157,8 @@ export function vrActionId(action: VrAction): string {
       return 'photo';
     case 'diag':
       return 'diag';
+    case 'sound':
+      return 'sound';
     case 'turn':
       return `turn:${action.dir}`;
     case 'page':
@@ -175,6 +178,7 @@ const COLOR_FIELD_NAMES: ReadonlySet<string> = new Set(['topColor', 'outerColor'
 export function parseVrActionId(id: string): VrAction | null {
   if (id === 'photo') return { type: 'photo' };
   if (id === 'diag') return { type: 'diag' };
+  if (id === 'sound') return { type: 'sound' };
   if (id.startsWith('look:')) {
     const lookId = id.slice('look:'.length);
     return lookId ? { type: 'look', id: lookId } : null;
@@ -385,6 +389,8 @@ export interface VrPanelState {
   page: 0 | 1;
   /** Whether the diagnostics board is showing (its chip reads selected). */
   diagOn?: boolean;
+  /** Whether procedural UI sound is enabled. */
+  soundOn?: boolean;
 }
 
 const PANEL_INNER_WIDTH = VR_PANEL_WIDTH - 0.12;
@@ -685,7 +691,7 @@ export class VrPanel {
         parts.push(look.id, look.name);
       }
     } else {
-      parts.push(state.diagOn === true ? '1' : '0');
+      parts.push(state.diagOn === true ? '1' : '0', state.soundOn === false ? '0' : '1');
     }
     return parts.join('\u001f');
   }
@@ -803,6 +809,7 @@ export class VrPanel {
           // Performance diagnostics board (diagnostics.ts): off by
           // default, shown on demand for real-device measurement.
           { label: t('vr.diag'), selected: state.diagOn === true, actionId: vrActionId({ type: 'diag' }) },
+          { label: t(state.soundOn === false ? 'ui.soundOff' : 'ui.soundOn'), selected: state.soundOn !== false, actionId: vrActionId({ type: 'sound' }) },
         ],
         cursorY,
       );
@@ -857,6 +864,10 @@ export interface VrHost {
   /** Show/hide the diagnostics overlay (optional host feature). */
   toggleDiagnostics?(): void;
   diagnosticsOn?(): boolean;
+  /** Procedural UI sound feedback (optional host feature). */
+  toggleSound?(): boolean;
+  soundOn?(): boolean;
+  playTap?(): void;
 }
 
 export interface VrRig {
@@ -901,11 +912,12 @@ export function createVrRig(stage: StageLike, host: VrHost): VrRig {
   const rotMatrix = new THREE.Matrix4();
 
   function refreshPanel(): void {
-    panel.refresh({ outfit: host.getOutfit(), looks: host.getLooks(), page, diagOn: host.diagnosticsOn?.() === true });
+    panel.refresh({ outfit: host.getOutfit(), looks: host.getLooks(), page, diagOn: host.diagnosticsOn?.() === true, soundOn: host.soundOn?.() !== false });
   }
 
   function dispatch(action: VrAction): void {
     lastAction = action;
+    if (action.type !== 'sound') host.playTap?.();
     switch (action.type) {
       case 'field':
       case 'color': {
@@ -921,6 +933,9 @@ export function createVrRig(stage: StageLike, host: VrHost): VrRig {
         break;
       case 'diag':
         host.toggleDiagnostics?.();
+        break;
+      case 'sound':
+        host.toggleSound?.();
         break;
       case 'turn': {
         const player = stage.player;
