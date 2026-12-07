@@ -165,7 +165,7 @@ bool UDeformHarnessExportLibrary::ExportSkinnedComponent(USkeletalMeshComponent*
 		Component->SetPosition(F / Fps, false);
 		Component->TickAnimation(0.f, false);
 		Component->RefreshBoneTransforms();
-		Component->TickComponent(0.f, LEVELTICK_All, nullptr);
+		Component->TickComponent(0.f, LEVELTICK_All, &Component->PrimaryComponentTick);
 		TArray<FFinalSkinVertex> Skinned;
 		Component->GetCPUSkinnedVertices(Skinned, 0);
 		if (Skinned.Num() != VertexCount)
