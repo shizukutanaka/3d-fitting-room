@@ -136,6 +136,7 @@ export type VrAction =
   | { type: 'field'; field: VrCategory['field']; value: string }
   | { type: 'color'; field: 'topColor' | 'outerColor' | 'bottomColor' | 'shoeColor'; value: string }
   | { type: 'look'; id: string }
+  | { type: 'saveLook' }
   | { type: 'photo' }
   | { type: 'diag' }
   | { type: 'sound' }
@@ -155,6 +156,8 @@ export function vrActionId(action: VrAction): string {
       return `c:${action.field}:${action.value}`;
     case 'look':
       return `look:${action.id}`;
+    case 'saveLook':
+      return 'save-look';
     case 'photo':
       return 'photo';
     case 'diag':
@@ -182,6 +185,7 @@ const COLOR_FIELD_NAMES: ReadonlySet<string> = new Set(['topColor', 'outerColor'
  *  outfitPatchForAction / the host, so a stale or hand-made id
  *  degrades to a no-op rather than a bad state. */
 export function parseVrActionId(id: string): VrAction | null {
+  if (id === 'save-look') return { type: 'saveLook' };
   if (id === 'photo') return { type: 'photo' };
   if (id === 'diag') return { type: 'diag' };
   if (id === 'sound') return { type: 'sound' };
@@ -816,6 +820,7 @@ export class VrPanel {
       cursorY -= 0.01 + CHIP_HEIGHT / 2;
       chipRow(
         [
+          { label: t('vr.saveLook'), selected: false, actionId: vrActionId({ type: 'saveLook' }) },
           { label: t('ui.savePhoto'), selected: false, actionId: vrActionId({ type: 'photo' }) },
           // Performance diagnostics board (diagnostics.ts): off by
           // default, shown on demand for real-device measurement.
@@ -873,6 +878,8 @@ export interface VrHost {
   applyPatch(patch: Partial<Outfit>): void;
   getLooks(): VrLookEntry[];
   applyLook(id: string): void;
+  /** Save the currently worn clothing as a look (optional host feature). */
+  saveLook?(): void;
   takePhoto(): void;
   /** Show/hide the diagnostics overlay (optional host feature). */
   toggleDiagnostics?(): void;
@@ -945,6 +952,9 @@ export function createVrRig(stage: StageLike, host: VrHost): VrRig {
       }
       case 'look':
         host.applyLook(action.id);
+        break;
+      case 'saveLook':
+        host.saveLook?.();
         break;
       case 'photo':
         host.takePhoto();

@@ -2239,6 +2239,22 @@ function applyStoredLook(id: string): void {
   update({ ...outfit, ...(entry.look as Partial<Outfit>) });
 }
 
+/** VR cannot type a look name, so its one-press save uses the
+ *  save moment as the label. The flat looks tab remains where a
+ *  user can rename or delete it. */
+function saveCurrentLookFromVr(): void {
+  const name = new Date().toLocaleString(LANG_LOCALES[getLang()], {
+    month: 'numeric',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+  savedLooks = addLook(savedLooks, name, lookOf(outfit));
+  saveLooks(savedLooks);
+  showToast(t('ui.lookSaved'));
+  renderOptions();
+}
+
 // The VR photo: the share card, composed from a dedicated
 // camera at the flat home framing (the same angle the flat
 // photo shows), rendered offscreen. While presenting, three.js
@@ -2330,6 +2346,7 @@ vrRig = createVrRig(stage, {
   applyPatch: (patch) => update({ ...outfit, ...patch }),
   getLooks: (): VrLookEntry[] => readStoredLooks().map((l) => ({ id: l.id, name: l.name })),
   applyLook: applyStoredLook,
+  saveLook: saveCurrentLookFromVr,
   takePhoto: takeVrPhoto,
   toggleDiagnostics: () => setDiagShown(!diagShown),
   diagnosticsOn: () => diagShown,

@@ -92,6 +92,7 @@ describe('VR action ids', () => {
     { type: 'color', field: 'topColor', value: '#ff8fab' },
     { type: 'color', field: 'outerColor', value: '#2c3a55' },
     { type: 'look', id: 'labc-1-xyz' },
+    { type: 'saveLook' },
     { type: 'photo' },
     { type: 'sound' },
     { type: 'undo' },
@@ -144,6 +145,7 @@ describe('outfit patches from VR actions', () => {
   });
 
   it('host-level actions have no outfit patch', () => {
+    expect(outfitPatchForAction({ type: 'saveLook' }, categories)).toBeNull();
     expect(outfitPatchForAction({ type: 'photo' }, categories)).toBeNull();
     expect(outfitPatchForAction({ type: 'sound' }, categories)).toBeNull();
     expect(outfitPatchForAction({ type: 'undo' }, categories)).toBeNull();
