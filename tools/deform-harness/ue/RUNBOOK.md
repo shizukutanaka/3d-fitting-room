@@ -40,7 +40,7 @@ W3 は作業用 VM で確認済み。GLB をハーネスの姿勢と照合した
 | U5 モデルの選択 | **スクリプト済み（未検証）** | プラグインを再ビルドしてから `set_model.py` を実行する。プラグインの `SetNeuralMorphModel` が、U0 で確認した `UMLDeformerAsset::SetModel` を呼ぶ |
 | U6 学習設定 | **スクリプト済み（未検証）** | `configure_mld.py` を実行する。U5 の後に一度実行し、U4（GC_Training）の後にもう一度実行する。2 回目で学習入力（Training と GC_Training）も設定される |
 | U7 学習 | **スクリプト済み（未検証）** **[GPU]** | 画面操作は無いが、フルエディタが必要（エディタのウィンドウが開いて、終わると自動で閉じる）。計測の実行は `set DEFORM_TRAIN_ITERATIONS=1000` を設定してから `UnrealEditor.exe C:\DH\DeformHarness.uproject -ExecutePythonScript="<repo>\tools\deform-harness\ue\scripts\train_mld.py"`。プラグインの `TrainMLDeformer` が ML Deformer エディタを開き、U0 で確認した `FMLDeformerEditorToolkit::Train(bool bSuppressDialogs)` を呼ぶ。経過時間は `evidence/deform-stage2/train-1000.json` に書かれる。U4 と U6 の 2 回目が済むまでは学習データが無いので、実行しても失敗する |
-| U8 実行用ブループリント | **スクリプト済み（未検証）** | `create_bp.py` を実行。SkeletalMeshActor（Body）に MLDeformerComponent（MLD_Body）を足した `BP_BodyMLD` を作る。U5 の前に実行しても、MLD_Body を参照するだけなので問題ない |
+| U8 実行用ブループリント | 完了（`create_bp.py`、実機で終了コード 0） | `create_bp.py` を実行。SkeletalMeshActor（Body）に MLDeformerComponent（MLD_Body）を足した `BP_BodyMLD` を作る。U5 の前に実行しても、MLD_Body を参照するだけなので問題ない |
 | U9 頂点の書き出し | スクリプト済み | `export_dumps.py` を実行 |
 | U10 取り込みと検査 | スクリプト済み | 下の 3 コマンド |
 | U11 フレーム時間 | **[GPU]**（他に GPU を使わない状態で） | `UnrealEditor.exe C:\DH\DeformHarness.uproject -game -csvprofile` で、ML Deformer あり（BP_BodyMLD）となし（SkeletalMeshActor）を各 5 周記録する。CSV のどの列が変形の GPU 時間かは未確認なので、列名を報告してから決める |
