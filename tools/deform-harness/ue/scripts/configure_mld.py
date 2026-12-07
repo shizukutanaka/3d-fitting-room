@@ -18,10 +18,23 @@ with open(os.path.join(REPO, 'tools', 'deform-harness', 'ue', 'stage2-settings.j
     settings = json.load(f)['neuralMorph']
 
 mld = load(f'{GAME}/MLD_Body')
-model = mld.get_editor_property('model')
+try:
+    model = mld.get_editor_property('model')
+except Exception as e:  # noqa: BLE001
+    fail(f'cannot read MLD_Body.model from Python ({e}); report this, U5 may need a getter in the plugin')
 if model is None or not isinstance(model, unreal.NeuralMorphModel):
-    fail('MLD_Body has no Neural Morph model yet: open it and pick "Neural Morph Model" (step U5)')
+    fail(f'MLD_Body model is {type(model).__name__}: run set_model.py (U5) first')
 model.set_editor_property('skeletal_mesh', load(f'{GAME}/Body'))
+gc = unreal.EditorAssetLibrary.load_asset(f'{GAME}/GC_Training')
+if gc is None:
+    log('GC_Training not found yet (U4): training inputs left unset, run this script again after U4')
+else:
+    inp = unreal.MLDeformerGeomCacheTrainingInputAnim()
+    inp.set_editor_property('anim_sequence', load(f'{GAME}/Training'))
+    inp.set_editor_property('geometry_cache', gc)
+    inp.set_editor_property('enabled', True)
+    model.set_editor_property('training_input_anims', [inp])
+    log('training input: Training + GC_Training')
 for k, v in settings.items():
     if k.startswith('$'):
         continue
@@ -33,4 +46,4 @@ for k, v in settings.items():
         fail(f'property {k}={v!r} rejected: {e}')
     log(f'set {k} = {v!r}')
 unreal.EditorAssetLibrary.save_asset(f'{GAME}/MLD_Body')
-log('training inputs (Training anim + its Chaos Flesh Geometry Cache) are assigned in the ML Deformer editor (step U7, GUI)')
+

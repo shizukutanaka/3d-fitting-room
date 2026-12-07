@@ -4,6 +4,7 @@
 #include "DeformHarnessExportLibrary.generated.h"
 
 class UGeometryCache;
+class UMLDeformerAsset;
 class USkeletalMesh;
 class USkeletalMeshComponent;
 
@@ -34,4 +35,15 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "DeformHarness")
 	static bool ExportSkinnedComponent(USkeletalMeshComponent* Component, const FString& OutDir, int32 NumFrames, float Fps);
+
+	/** U5: gives the asset a new Neural Morph Model (UMLDeformerAsset::SetModel), replacing any model it has. */
+	UFUNCTION(BlueprintCallable, Category = "DeformHarness")
+	static bool SetNeuralMorphModel(UMLDeformerAsset* Asset);
+
+	/**
+	 * U7: opens the ML Deformer editor for Asset and runs its Train (dialogs suppressed), as the
+	 * toolbar's Train Model button does. Needs the full editor (UnrealEditor.exe), not a commandlet.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "DeformHarness")
+	static bool TrainMLDeformer(UMLDeformerAsset* Asset);
 };

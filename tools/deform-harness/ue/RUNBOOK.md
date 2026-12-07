@@ -33,12 +33,13 @@ W3 は作業用 VM で確認済み。GLB をハーネスの姿勢と照合した
 |---|---|---|
 | U1 UE の導入 | 完了（実機: 5.8.4） | **[GUI]** Epic Games Launcher へのログインと導入 |
 | U2 プロジェクトと取り込み | 完了 | プラグインのビルドと `import_assets.py` |
-| **U0 API の確認（読み取りのみ）** | **次に実行** | `discover_api.py` を実行すると `evidence/deform-stage2/api-discovery.json` ができるので、そのまま返す。内容は、導入されたエンジンにある Chaos Flesh・Dataflow・Flesh Generator・ML Deformer の Python クラスのメンバー、C++ ヘッダーの宣言、学習用 Python ファイルの関数名 |
-| U3 Chaos Flesh の組み立て | U0 の結果で作る | 手段はある。`unreal.DataflowEditorBlueprintLibrary` にノードの追加・接続・プロパティ設定があり、`unreal.DataflowBlueprintLibrary.regenerate_asset_from_dataflow` で評価できる〔Python API 5.7 の公式ドキュメント〕。ただし、ノードの型名（四面体化、スケルトンへの拘束、GenerateSurfaceBindings、終端ノード）が公式ドキュメントに載っていない。推測で書くと失敗するので、U0 の結果から名前を取る |
-| U4 正解の生成 | U0 の結果で作る | 手段はある。`unreal.FleshGeneratorProperties`（ChaosFleshGenerator プラグイン）に、アニメーション、Flesh アセット、シミュレーションするフレーム、出力の Geometry Cache（`simulated_cache`）の項目がある〔同上〕。生成の起動方法が公式ドキュメントに無いので、U0 の結果で確かめる |
-| U5 モデルの選択 | U0 の結果で作る | `MLDeformerAsset` の Python 版には、モデルを設定するプロパティが無い〔同上〕。U0 で C++ の `SetModel` があるか確かめ、あればプラグインに関数を足して `configure_mld.py` から呼ぶ |
-| U6 学習設定 | U5 の後 | `configure_mld.py` を実行 |
-| U7 学習 | U0 の結果で作る **[GPU]** | `unreal.NeuralMorphTrainingModel.train()` が Python から呼べる〔同上〕。ただし、エディタのモデル（学習データの抜き出し）と結びつける方法が分からない。U0 で学習用 Python ファイルと C++ の Train 系の宣言を見て決める。まず num_iterations=1000 の計測実行をコマンドで回す形にする |
+| U0 API の確認（読み取りのみ） | 完了（`api-discovery.json`） | `discover_api.py` |
+| **U0b ピン名の確認（読み取りのみ）** | **次に実行** | `discover_pins.py` を実行し、`evidence/deform-stage2/api-pins.json` を commit して返す。中身は、U3 で使う Dataflow ノード（GenerateTetrahedralCollection、KinematicSkeletalMeshInitialization、GenerateSurfaceBindings、SetFleshDefaultProperties、FleshAssetTerminal など）の入出力ピン名と設定項目名、U4 で使える生成器（ChaosFleshGenerator、DataflowSimulationGenerator）の宣言。U0 で分かったのはノードの型名だけで、ノードをつなぐのに要るピン名がまだ無い |
+| U3 Chaos Flesh の組み立て | U0b の結果で作る | `DataflowEditorBlueprintLibrary` でノードを追加・接続・設定し、`regenerate_asset_from_dataflow` で評価する。使うノード: GetFleshAsset／SkeletalMeshToCollection → GenerateTetrahedralCollection → KinematicSkeletalMeshInitialization → SetFleshDefaultProperties → GenerateSurfaceBindings → FleshAssetTerminal（型名は U0 で確認済み） |
+| U4 正解の生成 | U0b の結果で作る | 生成器は ChaosFleshGenerator（`StartGenerate` が Private ヘッダーにしかない）と DataflowSimulationGenerator（Public ヘッダーに `StartGenerateSimulation`）の 2 つがある。U0b で、どちらをプラグインから呼べるかを判断する |
+| U5 モデルの選択 | **スクリプト済み（未検証）** | プラグインを再ビルドしてから `set_model.py` を実行する。プラグインの `SetNeuralMorphModel` が、U0 で確認した `UMLDeformerAsset::SetModel` を呼ぶ |
+| U6 学習設定 | **スクリプト済み（未検証）** | `configure_mld.py` を実行する。U5 の後に一度実行し、U4（GC_Training）の後にもう一度実行する。2 回目で学習入力（Training と GC_Training）も設定される |
+| U7 学習 | **スクリプト済み（未検証）** **[GPU]** | 画面操作は無いが、フルエディタが必要（エディタのウィンドウが開いて、終わると自動で閉じる）。計測の実行は `set DEFORM_TRAIN_ITERATIONS=1000` を設定してから `UnrealEditor.exe C:\DH\DeformHarness.uproject -ExecutePythonScript="<repo>\tools\deform-harness\ue\scripts\train_mld.py"`。プラグインの `TrainMLDeformer` が ML Deformer エディタを開き、U0 で確認した `FMLDeformerEditorToolkit::Train(bool bSuppressDialogs)` を呼ぶ。経過時間は `evidence/deform-stage2/train-1000.json` に書かれる。U4 と U6 の 2 回目が済むまでは学習データが無いので、実行しても失敗する |
 | U8 実行用ブループリント | **スクリプト済み（未検証）** | `create_bp.py` を実行。SkeletalMeshActor（Body）に MLDeformerComponent（MLD_Body）を足した `BP_BodyMLD` を作る。U5 の前に実行しても、MLD_Body を参照するだけなので問題ない |
 | U9 頂点の書き出し | スクリプト済み | `export_dumps.py` を実行 |
 | U10 取り込みと検査 | スクリプト済み | 下の 3 コマンド |

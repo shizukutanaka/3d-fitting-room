@@ -1,6 +1,11 @@
 #include "DeformHarnessExportLibrary.h"
 
 #include "Components/SkeletalMeshComponent.h"
+#include "Editor.h"
+#include "MLDeformerAsset.h"
+#include "MLDeformerEditorToolkit.h"
+#include "NeuralMorphModel.h"
+#include "Subsystems/AssetEditorSubsystem.h"
 #include "Dom/JsonObject.h"
 #include "GeometryCache.h"
 #include "GeometryCacheMeshData.h"
@@ -170,4 +175,45 @@ bool UDeformHarnessExportLibrary::ExportSkinnedComponent(USkeletalMeshComponent*
 	return WriteFloats(FPaths::Combine(OutDir, TEXT("rest.f32")), Rest)
 		&& WriteFloats(FPaths::Combine(OutDir, TEXT("frames.f32")), Frames)
 		&& WriteMeta(OutDir, VertexCount, NumFrames, 1, Fps, FString::Printf(TEXT("SkeletalMeshComponent %s"), *Component->GetPathName()));
+}
+
+bool UDeformHarnessExportLibrary::SetNeuralMorphModel(UMLDeformerAsset* Asset)
+{
+	if (!Asset)
+	{
+		UE_LOG(LogTemp, Error, TEXT("DeformHarness: no ML Deformer asset"));
+		return false;
+	}
+	Asset->Modify();
+	UNeuralMorphModel* Model = NewObject<UNeuralMorphModel>(Asset, NAME_None, RF_Transactional);
+	Asset->SetModel(Model);
+	Model->Init(Asset);
+	Asset->MarkPackageDirty();
+	UE_LOG(LogTemp, Display, TEXT("DeformHarness: %s now uses %s"), *Asset->GetName(), *Model->GetClass()->GetName());
+	return true;
+}
+
+bool UDeformHarnessExportLibrary::TrainMLDeformer(UMLDeformerAsset* Asset)
+{
+	if (!Asset || !GEditor)
+	{
+		UE_LOG(LogTemp, Error, TEXT("DeformHarness: no asset or no editor (run UnrealEditor.exe, not -run=pythonscript)"));
+		return false;
+	}
+	UAssetEditorSubsystem* Editors = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+	if (!Editors->OpenEditorForAsset(Asset))
+	{
+		UE_LOG(LogTemp, Error, TEXT("DeformHarness: could not open the ML Deformer editor"));
+		return false;
+	}
+	IAssetEditorInstance* Instance = Editors->FindEditorForAsset(Asset, false);
+	if (!Instance || Instance->GetEditorName() != FName(TEXT("MLDeformerEditor")))
+	{
+		UE_LOG(LogTemp, Error, TEXT("DeformHarness: editor for %s is %s, expected MLDeformerEditor"), *Asset->GetName(), Instance ? *Instance->GetEditorName().ToString() : TEXT("none"));
+		return false;
+	}
+	UE::MLDeformer::FMLDeformerEditorToolkit* Toolkit = static_cast<UE::MLDeformer::FMLDeformerEditorToolkit*>(Instance);
+	Toolkit->Train(true);
+	UE_LOG(LogTemp, Display, TEXT("DeformHarness: Train returned for %s"), *Asset->GetName());
+	return true;
 }
