@@ -230,9 +230,10 @@ bool UDeformHarnessExportLibrary::TrainMLDeformer(UMLDeformerAsset* Asset)
 		return false;
 	}
 	IAssetEditorInstance* Instance = Editors->FindEditorForAsset(Asset, false);
-	if (!Instance || Instance->GetEditorName() != FName(TEXT("MLDeformerEditor")))
+	// UE 5.8 names the toolkit editor "MLDeformerFrameworkEditor" (older: "MLDeformerEditor"). Accept both.
+	if (!Instance || (Instance->GetEditorName() != FName(TEXT("MLDeformerEditor")) && Instance->GetEditorName() != FName(TEXT("MLDeformerFrameworkEditor"))))
 	{
-		UE_LOG(LogTemp, Error, TEXT("DeformHarness: editor for %s is %s, expected MLDeformerEditor"), *Asset->GetName(), Instance ? *Instance->GetEditorName().ToString() : TEXT("none"));
+		UE_LOG(LogTemp, Error, TEXT("DeformHarness: editor for %s is %s, expected MLDeformerEditor/MLDeformerFrameworkEditor"), *Asset->GetName(), Instance ? *Instance->GetEditorName().ToString() : TEXT("none"));
 		return false;
 	}
 	UE::MLDeformer::FMLDeformerEditorToolkit* Toolkit = static_cast<UE::MLDeformer::FMLDeformerEditorToolkit*>(Instance);
