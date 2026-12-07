@@ -68,4 +68,8 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "DeformHarness")
 	static bool SimulateFlesh(USkeletalMesh* Mesh, UFleshAsset* Flesh, UAnimSequence* Anim, int32 NumFrames, float Fps, int32 Loops,
 		int32 NumSubSteps, int32 NumIterations, const FString& DumpDir, const FString& CachePath);
+
+	/** Read-only: every group/attribute of the flesh asset's collection with element counts and, for numeric attributes, how many are non-zero; short string groups are listed. Written as JSON to OutPath. */
+	UFUNCTION(BlueprintCallable, Category = "DeformHarness")
+	static bool DescribeFlesh(UFleshAsset* Flesh, const FString& OutPath);
 };

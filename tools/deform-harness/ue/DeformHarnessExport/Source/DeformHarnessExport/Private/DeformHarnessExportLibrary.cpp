@@ -5,6 +5,7 @@
 #include "ChaosFlesh/ChaosDeformableSolverComponent.h"
 #include "ChaosFlesh/ChaosDeformableSolverGroups.h"
 #include "ChaosFlesh/FleshAsset.h"
+#include "ChaosFlesh/FleshCollection.h"
 #include "ChaosFlesh/FleshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Dataflow/DataflowSimulationGeometryCache.h"
@@ -369,4 +370,75 @@ bool UDeformHarnessExportLibrary::SimulateFlesh(USkeletalMesh* Mesh, UFleshAsset
 		UE_LOG(LogTemp, Display, TEXT("DeformHarness: wrote %s (%d frames)"), *Cache->GetPathName(), Total);
 	}
 	return true;
+}
+
+namespace
+{
+	template <typename T>
+	bool CountNonZero(const FManagedArrayCollection& C, FName Attr, FName Group, TSharedRef<FJsonObject> Out, const TCHAR* Type)
+	{
+		const TManagedArray<T>* A = C.FindAttributeTyped<T>(Attr, Group);
+		if (!A)
+		{
+			return false;
+		}
+		int32 NonZero = 0;
+		for (const T& V : A->GetConstArray())
+		{
+			NonZero += V != T(0) ? 1 : 0;
+		}
+		Out->SetStringField(TEXT("type"), Type);
+		Out->SetNumberField(TEXT("nonZero"), NonZero);
+		return true;
+	}
+}
+
+bool UDeformHarnessExportLibrary::DescribeFlesh(UFleshAsset* Flesh, const FString& OutPath)
+{
+	const FFleshCollection* C = Flesh ? Flesh->GetCollection() : nullptr;
+	if (!C)
+	{
+		UE_LOG(LogTemp, Error, TEXT("DeformHarness: flesh asset has no collection"));
+		return false;
+	}
+	TSharedRef<FJsonObject> Root = MakeShared<FJsonObject>();
+	for (const FName& Group : C->GroupNames())
+	{
+		TSharedRef<FJsonObject> G = MakeShared<FJsonObject>();
+		const int32 Num = C->NumElements(Group);
+		G->SetNumberField(TEXT("elements"), Num);
+		TSharedRef<FJsonObject> Attrs = MakeShared<FJsonObject>();
+		for (const FName& Attr : C->AttributeNames(Group))
+		{
+			TSharedRef<FJsonObject> A = MakeShared<FJsonObject>();
+			if (!CountNonZero<float>(*C, Attr, Group, A, TEXT("float")) && !CountNonZero<int32>(*C, Attr, Group, A, TEXT("int32"))
+				&& !CountNonZero<bool>(*C, Attr, Group, A, TEXT("bool")))
+			{
+				if (const TManagedArray<FString>* S = C->FindAttributeTyped<FString>(Attr, Group))
+				{
+					A->SetStringField(TEXT("type"), TEXT("FString"));
+					if (Num <= 16)
+					{
+						TArray<TSharedPtr<FJsonValue>> Values;
+						for (const FString& V : S->GetConstArray())
+						{
+							Values.Add(MakeShared<FJsonValueString>(V));
+						}
+						A->SetArrayField(TEXT("values"), Values);
+					}
+				}
+				else
+				{
+					A->SetStringField(TEXT("type"), TEXT("other"));
+				}
+			}
+			Attrs->SetObjectField(Attr.ToString(), A);
+		}
+		G->SetObjectField(TEXT("attributes"), Attrs);
+		Root->SetObjectField(Group.ToString(), G);
+	}
+	FString Text;
+	TSharedRef<TJsonWriter<>> W = TJsonWriterFactory<>::Create(&Text);
+	FJsonSerializer::Serialize(Root, W);
+	return FFileHelper::SaveStringToFile(Text, *OutPath);
 }
