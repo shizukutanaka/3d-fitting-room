@@ -9,16 +9,20 @@
    "Skeleton"
   ],
   [
+   "FSkeletalMeshToCollectionDataflowNode",
+   "Bones"
+  ],
+  [
    "FGenerateTetrahedralCollectionDataflowNodes",
    "Tetrahedralize"
   ],
   [
-   "FKinematicSkeletonConstraintDataflowNode",
-   "Kinematics"
-  ],
-  [
    "FSetFleshDefaultPropertiesNode",
    "Material"
+  ],
+  [
+   "FKinematicSkeletonConstraintDataflowNode",
+   "Kinematics"
   ],
   [
    "FGenerateSurfaceBindings",
@@ -41,6 +45,11 @@
    "/Game/DeformHarness/Body_Skeleton.Body_Skeleton"
   ],
   [
+   "Bones",
+   "bImportTransformOnly",
+   "True"
+  ],
+  [
    "Tetrahedralize",
    "Method",
    "IsoStuffing"
@@ -54,11 +63,6 @@
    "Tetrahedralize",
    "OffsetPercent",
    "0.05"
-  ],
-  [
-   "Kinematics",
-   "ExclusionList",
-   ""
   ],
   [
    "Material",
@@ -86,6 +90,11 @@
    "0.5"
   ],
   [
+   "Kinematics",
+   "ExclusionList",
+   ""
+  ],
+  [
    "FleshTerminal",
    "FleshAsset",
    "/Game/DeformHarness/FA_Body.FA_Body"
@@ -95,11 +104,29 @@
   [
    "SkeletalMesh",
    "SkeletalMesh",
+   "Bones",
+   "SkeletalMesh"
+  ],
+  [
+   "Bones",
+   "Collection",
+   "Tetrahedralize",
+   "Collection"
+  ],
+  [
+   "SkeletalMesh",
+   "SkeletalMesh",
    "Tetrahedralize",
    "SkeletalMesh"
   ],
   [
    "Tetrahedralize",
+   "Collection",
+   "Material",
+   "Collection"
+  ],
+  [
+   "Material",
    "Collection",
    "Kinematics",
    "Collection"
@@ -112,12 +139,6 @@
   ],
   [
    "Kinematics",
-   "Collection",
-   "Material",
-   "Collection"
-  ],
-  [
-   "Material",
    "Collection",
    "SurfaceBindings",
    "Collection"
@@ -150,9 +171,11 @@
    "VertexInflation": 0.5
   },
   "solver": {
-   "$comment": "set in U4 when the simulation step is scripted",
-   "substeps": "",
-   "iterations": ""
+   "$comment": "Chosen 2026-12-07 by Devin under the user's delegation, before any simulation: the UE 5.8.4 defaults of FSolverTimingGroup (NumSubSteps 2, NumSolverIterations 5; same as the Flesh Generator's defaults), read in U0d (api-sim.json). Time step fixed to one animation frame (1/30 s). Simulated continuously, no reset between frames or loops. Frozen.",
+   "substeps": 2,
+   "iterations": 5,
+   "fixedTimeStep": true,
+   "timeStepSeconds": "1/fps"
   }
  },
  "engine": "5.8.4-58902052+++UE5+Release-5.8",

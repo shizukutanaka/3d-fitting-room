@@ -1,7 +1,7 @@
 {
 	"Transform":
 	{
-		"elements": 1,
+		"elements": 23,
 		"attributes":
 		{
 			"Transform":
@@ -10,10 +10,7 @@
 			},
 			"BoneName":
 			{
-				"type": "FString",
-				"values": [
-					""
-				]
+				"type": "FString"
 			},
 			"BoneColor":
 			{
@@ -22,7 +19,7 @@
 			"Parent":
 			{
 				"type": "int32",
-				"nonZero": 1
+				"nonZero": 20
 			},
 			"Children":
 			{
@@ -31,7 +28,7 @@
 			"TransformToGeometryIndex":
 			{
 				"type": "int32",
-				"nonZero": 0
+				"nonZero": 22
 			},
 			"SimulationType":
 			{
@@ -51,12 +48,12 @@
 			"ExemplarIndex":
 			{
 				"type": "int32",
-				"nonZero": 1
+				"nonZero": 23
 			},
 			"Level":
 			{
 				"type": "int32",
-				"nonZero": 0
+				"nonZero": 21
 			}
 		}
 	},
@@ -88,7 +85,7 @@
 			"BoneMap":
 			{
 				"type": "int32",
-				"nonZero": 0
+				"nonZero": 1520
 			},
 			"UVLayer0":
 			{
@@ -106,19 +103,6 @@
 			{
 				"type": "float",
 				"nonZero": 1505
-			},
-			"BoneIndices":
-			{
-				"type": "other"
-			},
-			"BoneWeights":
-			{
-				"type": "other"
-			},
-			"KinematicWeight":
-			{
-				"type": "float",
-				"nonZero": 0
 			},
 			"Stiffness":
 			{
@@ -139,6 +123,19 @@
 			{
 				"type": "float",
 				"nonZero": 1520
+			},
+			"BoneIndices":
+			{
+				"type": "other"
+			},
+			"BoneWeights":
+			{
+				"type": "other"
+			},
+			"KinematicWeight":
+			{
+				"type": "float",
+				"nonZero": 304
 			}
 		}
 	},
@@ -181,7 +178,7 @@
 			"TransformIndex":
 			{
 				"type": "int32",
-				"nonZero": 0
+				"nonZero": 1
 			},
 			"BoundingBox":
 			{
@@ -335,18 +332,73 @@
 	},
 	"Kinematics":
 	{
-		"elements": 0,
+		"elements": 21,
 		"attributes":
 		{
 			"Binding":
 			{
 				"type": "int32",
-				"nonZero": 0
+				"nonZero": 20
 			},
 			"BindingToGroup":
 			{
+				"type": "FString"
+			}
+		}
+	},
+	"TransformSource":
+	{
+		"elements": 1,
+		"attributes":
+		{
+			"Name":
+			{
 				"type": "FString",
-				"values": []
+				"values": [
+					"Body_Skeleton"
+				]
+			},
+			"GuidID":
+			{
+				"type": "FString",
+				"values": [
+					"020AE41F408A6B5AAEBAF88F8B505832"
+				]
+			},
+			"Roots":
+			{
+				"type": "other"
+			},
+			"SkeletalMeshName":
+			{
+				"type": "FString",
+				"values": [
+					"Body"
+				]
+			}
+		}
+	},
+	"WeightedBound_Vertices":
+	{
+		"elements": 21,
+		"attributes":
+		{
+			"Index":
+			{
+				"type": "other"
+			},
+			"Weights":
+			{
+				"type": "other"
+			},
+			"BoneIndex":
+			{
+				"type": "int32",
+				"nonZero": 18
+			},
+			"LocalPosition":
+			{
+				"type": "other"
 			}
 		}
 	},
