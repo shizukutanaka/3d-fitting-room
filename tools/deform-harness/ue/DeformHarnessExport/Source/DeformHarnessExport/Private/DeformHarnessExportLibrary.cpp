@@ -238,15 +238,20 @@ bool UDeformHarnessExportLibrary::TrainMLDeformer(UMLDeformerAsset* Asset)
 		return false;
 	}
 	UE::MLDeformer::FMLDeformerEditorToolkit* Toolkit = static_cast<UE::MLDeformer::FMLDeformerEditorToolkit*>(Instance);
-	// The editor model's input info stays empty until the editor UI refreshes it; Train asserts on the
-	// empty info when driven programmatically, so update it from the current settings first.
-	// (FMLDeformerEditorToolkit::GetActiveModel / FMLDeformerEditorModel::UpdateEditorInputInfo, UE 5.8 headers.)
+	// Toolkit::Train checks !GetEditorInputInfo()->IsEmpty() (MLDeformerEditorToolkit.cpp in the UE 5.8
+	// engine source). The editor input info is filled from the runtime model's bone/curve include lists
+	// only, and those lists are populated through the editor UI; a programmatically configured asset
+	// keeps them empty, so the check fails. Initialize the bone include list from the enabled training
+	// input anims first (the same initialization the editor UI offers), then refresh the input info.
+	// (FMLDeformerEditorToolkit::GetActiveModel / FMLDeformerEditorModel::InitBoneIncludeListToAnimatedBonesOnly
+	// / FMLDeformerEditorModel::UpdateEditorInputInfo, MLDeformerEditorModel.h in UE 5.8.)
 	UE::MLDeformer::FMLDeformerEditorModel* EditorModel = Toolkit->GetActiveModel();
 	if (!EditorModel)
 	{
 		UE_LOG(LogTemp, Error, TEXT("DeformHarness: ML Deformer editor has no active editor model"));
 		return false;
 	}
+	EditorModel->InitBoneIncludeListToAnimatedBonesOnly();
 	EditorModel->UpdateEditorInputInfo();
 	Toolkit->Train(true);
 	UE_LOG(LogTemp, Display, TEXT("DeformHarness: Train returned for %s"), *Asset->GetName());
