@@ -2175,6 +2175,9 @@ window.addEventListener('resize', () => stage.resize());
 // from.
 if (sharedSeed && decodeSeed(sharedSeed)) {
   recordEvent('restore', encodeSeed(outfit));
+  // Opening the link makes that person this device's current person too,
+  // even when the receiver closes or reloads before making another edit.
+  persist();
 } else if (lineageEvents.length === 0) {
   recordEvent('create', encodeSeed(outfit));
 }
