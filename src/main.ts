@@ -116,6 +116,7 @@ import {
 } from './vr';
 import { FrameDiagnostics, diagLogJson, formatDiagLines, type DiagEntry } from './diagnostics';
 import { FittingRoomSound } from './sound';
+import { EditHistory } from './editundo';
 import { createGpuTimer, type GpuTimer } from './gputimer';
 
 const LANG_KEY = 'fitting-room.lang.v1';
@@ -359,6 +360,8 @@ function recordCommandMutations(exec: ExecutionResult): void {
 // memory only (it is a mirror of a moment ago, not a record).
 let savedLooks: SavedLook[] = loadLooks();
 let prevLook: Look | null = null;
+const editHistory = new EditHistory();
+let characterGestureBase: string | null = null;
 /** The name being typed into the save-look field, kept in module
  *  state so panel re-renders never eat it (the sdExtra pattern). */
 let lookNameDraft = '';
@@ -423,7 +426,49 @@ function onSwapLook(): void {
   showToast(t('ui.swapped'));
 }
 
-function update(next: Outfit): void {
+
+function endCharacterGesture(): void {
+  if (characterGestureBase === null) return;
+  editHistory.record(characterGestureBase, encodeSeed(outfit));
+  characterGestureBase = null;
+  renderUndoButtons();
+}
+
+function renderUndoButtons(): void {
+  const undoBtn = document.getElementById('btn-undo') as HTMLButtonElement | null;
+  const redoBtn = document.getElementById('btn-redo') as HTMLButtonElement | null;
+  if (undoBtn) {
+    undoBtn.textContent = t('ui.undo');
+    undoBtn.disabled = !editHistory.canUndo();
+  }
+  if (redoBtn) {
+    redoBtn.textContent = t('ui.redo');
+    redoBtn.disabled = !editHistory.canRedo();
+  }
+}
+
+function applyHistorySeed(seed: string): void {
+  const decoded = decodeSeed(seed);
+  if (!decoded) return;
+  update(decoded, false);
+  renderUndoButtons();
+}
+
+function undoEdit(): void {
+  endCharacterGesture();
+  const target = editHistory.undo(encodeSeed(outfit));
+  if (target) applyHistorySeed(target);
+  renderUndoButtons();
+}
+
+function redoEdit(): void {
+  endCharacterGesture();
+  const target = editHistory.redo(encodeSeed(outfit));
+  if (target) applyHistorySeed(target);
+  renderUndoButtons();
+}
+
+function update(next: Outfit, recordEdit = true): void {
   // Every state that lands in the app passes the sanitize gate —
   // including the ones arriving through the verification/agent
   // bridge — so the parameter ranges and the adult safety
@@ -442,8 +487,12 @@ function update(next: Outfit): void {
   // Before/after: when the clothing actually changes, what was
   // worn until now becomes the previous look (character-only
   // changes and re-selecting the same item do not touch it).
+  const beforeSeed = characterGestureBase ?? encodeSeed(outfit);
+  characterGestureBase = null;
+  const afterSeed = encodeSeed(sanitized);
   const lookChanged = !sameLook(lookOf(outfit), lookOf(sanitized));
   if (lookChanged) prevLook = lookOf(outfit);
+  if (recordEdit) editHistory.record(beforeSeed, afterSeed);
   outfit = sanitized;
   if (lookChanged) uiSound.play('change');
   showCharacter(outfit.character);
@@ -478,6 +527,7 @@ function patchCharacter(patch: Partial<CharacterParams>): void {
   mutationCands = null;
   mutationSelected = null;
   restoredNotice = false;
+  if (characterGestureBase === null) characterGestureBase = encodeSeed(outfit);
   outfit = {
     ...outfit,
     character: sanitizeCharacter({ ...outfit.character, ...patch }),
@@ -1846,6 +1896,7 @@ function renderOptions(): void {
     nodes.push(block);
   }
   box.replaceChildren(...nodes);
+  renderUndoButtons();
 }
 
 let toastTimer = 0;
@@ -1990,6 +2041,25 @@ spinBtn.addEventListener('click', () => {
 document.getElementById('btn-reset-view')!.addEventListener('click', () => {
   stage.resetView();
 });
+document.getElementById('btn-undo')!.addEventListener('click', undoEdit);
+document.getElementById('btn-redo')!.addEventListener('click', redoEdit);
+document.addEventListener('change', (event) => {
+  if (event.target instanceof HTMLInputElement && event.target.classList.contains('slider')) endCharacterGesture();
+}, true);
+document.addEventListener('keydown', (event) => {
+  if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+  const target = event.target instanceof Element ? event.target : null;
+  if (target?.closest('input, textarea, [contenteditable]')) return;
+  const key = event.key.toLowerCase();
+  if (key === 'z' && !event.shiftKey) {
+    event.preventDefault();
+    undoEdit();
+  } else if (key === 'y' || (key === 'z' && event.shiftKey)) {
+    event.preventDefault();
+    redoEdit();
+  }
+});
+renderUndoButtons();
 document.getElementById('btn-sound')!.addEventListener('click', () => {
   uiSound.toggle();
   renderSoundButton();
@@ -2544,6 +2614,10 @@ interface FittingRoomBridge {
   /** Procedural sound state for verification: mute preference and
    *  whether a user gesture has unlocked WebAudio. */
   getSoundState(): { enabled: boolean; unlocked: boolean };
+  /** Session-local undo/redo state and controls (editundo.ts). */
+  getUndoState(): { canUndo: boolean; canRedo: boolean };
+  undoEdit(): void;
+  redoEdit(): void;
   /** Press a VR panel button by its action id, through the
    *  same dispatch a controller select event uses. */
   vrPress(actionId: string): boolean;
@@ -2715,6 +2789,9 @@ const bridge: FittingRoomBridge = {
     panelNote: vrRig ? vrRig.panel.noteText : null,
   }),
   getSoundState: () => ({ enabled: uiSound.isEnabled(), unlocked: uiSound.isUnlocked() }),
+  getUndoState: () => ({ canUndo: editHistory.canUndo(), canRedo: editHistory.canRedo() }),
+  undoEdit,
+  redoEdit,
   vrPress: (actionId) => (vrRig ? vrRig.press(actionId) : false),
   vrPhotoDataURL: async () => {
     const blob = await composeVrPhotoCard();
