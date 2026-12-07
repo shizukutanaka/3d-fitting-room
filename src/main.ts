@@ -117,6 +117,7 @@ import {
 import { FrameDiagnostics, diagLogJson, formatDiagLines, type DiagEntry } from './diagnostics';
 import { FittingRoomSound } from './sound';
 import { EditHistory } from './editundo';
+import { buildShareUrl, seedFromShareUrl } from './sharelink';
 import { createGpuTimer, type GpuTimer } from './gputimer';
 
 const LANG_KEY = 'fitting-room.lang.v1';
@@ -152,6 +153,11 @@ const hadSavedPerson = ((): boolean => {
 })();
 let roster: Roster = loadRoster();
 let outfit: Outfit = decodeSeed(currentEntry(roster).seed) ?? loadOutfit();
+const sharedSeed = seedFromShareUrl(location.href);
+if (sharedSeed) {
+  const decodedShared = decodeSeed(sharedSeed);
+  if (decodedShared) outfit = decodedShared;
+}
 // Body Scale Calibration (bodyscale.ts): height, leg ratio and the
 // VR world-scale trim, stored on this device only. Optional: a first
 // visit enters at the default height and can calibrate later from the
@@ -2006,6 +2012,7 @@ function applyStaticTexts(): void {
   document.getElementById('footer-note')!.textContent = t('footer.note');
   document.getElementById('footer-principle')!.textContent = t('principle.note');
   document.getElementById('btn-photo')!.textContent = t('ui.savePhoto');
+  document.getElementById('btn-copy-link')!.textContent = t('ui.copyLink');
   document.getElementById('btn-random')!.textContent = t('ui.random');
   document.getElementById('btn-spin')!.textContent = t('ui.spin');
   document.getElementById('btn-reset-view')!.textContent = t('ui.resetView');
@@ -2063,6 +2070,16 @@ async function downloadExport(format: 'glb' | 'vrm'): Promise<void> {
   );
   showToast(t('ui.exported'));
 }
+document.getElementById('btn-copy-link')!.addEventListener('click', () => {
+  const url = buildShareUrl(location.href, encodeSeed(outfit));
+  try {
+    void navigator.clipboard?.writeText(url)
+      .then(() => showToast(t('ui.linkCopied')))
+      .catch(() => showToast(t('ui.seedInvalid')));
+  } catch {
+    showToast(t('ui.seedInvalid'));
+  }
+});
 document.getElementById('btn-random')!.addEventListener('click', () => {
   // Randomize the outfit, not the person — name included.
   update({ ...randomOutfit(), character: outfit.character, name: outfit.name });
@@ -2129,7 +2146,9 @@ window.addEventListener('resize', () => stage.resize());
 // version) opens its edit history with the person on stage:
 // their creation is the first event every later event hangs
 // from.
-if (lineageEvents.length === 0) {
+if (sharedSeed && decodeSeed(sharedSeed)) {
+  recordEvent('restore', encodeSeed(outfit));
+} else if (lineageEvents.length === 0) {
   recordEvent('create', encodeSeed(outfit));
 }
 
