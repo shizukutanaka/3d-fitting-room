@@ -5,9 +5,11 @@
 //
 // The card is also the character's container file: the seed is
 // embedded in a PNG tEXt chunk (cardseed.ts) so the image itself
-// restores the person, and printed on the card face as the fallback
-// for platforms that re-encode uploads and strip chunks. The card
-// states plainly that the person is fictional (LEGAL-ETHICS J-07).
+// restores the person, printed on the card face as the fallback
+// for platforms that re-encode uploads and strip chunks, and carried
+// as a scannable share-link QR inside the photo — the pixel recipe
+// that survives even a screenshot of the card. The card states
+// plainly that the person is fictional (LEGAL-ETHICS J-07).
 
 import { getLang, t } from './i18n';
 import { embedSeedInPng } from './cardseed';
@@ -29,6 +31,9 @@ export interface ShareCardOptions {
   /** The seed string for this person + outfit: embedded into the
    *  PNG and printed on the card face. */
   seed: string;
+  /** The ordinary app URL carrying that seed: the QR's payload, so
+   *  scanning any frame or screenshot opens the person directly. */
+  restoreUrl: string;
   /** The outfit being worn, item by item — the card's main text
    *  since the re-centering (DESIGN.md §21): the card is about
    *  today's dress-up, so the combination is what the face
@@ -51,6 +56,45 @@ type PhotoDrawer = (
   py: number,
   photo: number,
 ) => void;
+
+
+/** Draw a QR code with crisp dark modules on an opaque light backing.
+ *  The qrcode package is imported only when a card is composed, the
+ *  same cold-start boundary as the share module itself. */
+async function drawShareQr(
+  ctx: CanvasRenderingContext2D,
+  payload: string,
+  x: number,
+  y: number,
+  size: number,
+): Promise<void> {
+  const qr = await import('qrcode');
+  const modules = qr.create(payload, { errorCorrectionLevel: 'M' }).modules;
+  ctx.save();
+  ctx.fillStyle = 'rgba(250,246,240,0.96)';
+  ctx.strokeStyle = 'rgba(51,48,42,0.28)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.roundRect(x, y, size, size, 14);
+  ctx.fill();
+  ctx.stroke();
+  const quiet = 4;
+  const pad = 10;
+  const inner = size - pad * 2;
+  const scale = inner / (modules.size + quiet * 2);
+  const ox = x + pad + (inner - modules.size * scale - quiet * 2 * scale) / 2;
+  const oy = y + pad + (inner - modules.size * scale - quiet * 2 * scale) / 2;
+  ctx.fillStyle = '#25211d';
+  for (let row = 0; row < modules.size; row++) {
+    for (let col = 0; col < modules.size; col++) {
+      if (!modules.get(row, col)) continue;
+      const mx = ox + (col + quiet) * scale;
+      const my = oy + (row + quiet) * scale;
+      ctx.fillRect(mx, my, Math.ceil(scale * 100) / 100, Math.ceil(scale * 100) / 100);
+    }
+  }
+  ctx.restore();
+}
 
 /** The card layout, shared by the 3D-rendering card and the
  *  generated-image card: only how the photo area is filled
@@ -89,6 +133,14 @@ async function composeCard(drawPhoto: PhotoDrawer, opts: ShareCardOptions): Prom
   ctx.beginPath();
   ctx.roundRect(px, py, photo, photo, 36);
   ctx.stroke();
+
+  // The pixel recipe (PERSPECTIVES.md viewpoint 1): a share-link QR
+  // in the photo's corner. Unlike the PNG chunk, this survives
+  // re-encoding, screenshots and video frames. It is deliberately
+  // inside the photo rather than the caption: cropping the card down
+  // to the person still keeps the way back.
+  const qrSize = 164;
+  await drawShareQr(ctx, opts.restoreUrl, px + photo - qrSize - 18, py + photo - qrSize - 18, qrSize);
 
   // title block: the outfit is the headline act (DESIGN.md
   // §21). The app name leads, the tagline follows, and then the

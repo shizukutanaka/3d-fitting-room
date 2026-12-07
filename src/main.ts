@@ -1087,6 +1087,7 @@ async function composeSdCard(): Promise<Blob | null> {
     workingTitleNote: t('app.workingTitle'),
     tagline: t('app.tagline'),
     seed: result.seed,
+    restoreUrl: buildShareUrl(location.href, result.seed),
     look: depicted ? lookSegments(depicted) : [],
     name: depicted?.name ?? '',
   });
@@ -2042,6 +2043,10 @@ function applyStaticTexts(): void {
   document.title = `${t('app.title')}（${t('app.workingTitle')}）`;
 }
 
+function shareUrlForCurrentPerson(): string {
+  return buildShareUrl(location.href, encodeSeed(outfit));
+}
+
 async function exportPhoto(): Promise<void> {
   stage.renderer.render(stage.scene, stage.camera);
   const { composeShareCard, downloadBlob } = await import('./share');
@@ -2050,6 +2055,7 @@ async function exportPhoto(): Promise<void> {
     workingTitleNote: t('app.workingTitle'),
     tagline: t('app.tagline'),
     seed: encodeSeed(outfit),
+    restoreUrl: shareUrlForCurrentPerson(),
     look: lookSegments(outfit),
     name: outfit.name,
   });
@@ -2315,6 +2321,7 @@ async function composeVrPhotoCard(): Promise<Blob> {
     workingTitleNote: t('app.workingTitle'),
     tagline: t('app.tagline'),
     seed: encodeSeed(outfit),
+    restoreUrl: shareUrlForCurrentPerson(),
     look: lookSegments(outfit),
     name: outfit.name,
   });
@@ -2843,6 +2850,7 @@ const bridge: FittingRoomBridge = {
       workingTitleNote: t('app.workingTitle'),
       tagline: t('app.tagline'),
       seed: encodeSeed(outfit),
+      restoreUrl: shareUrlForCurrentPerson(),
       look: lookSegments(outfit),
       name: outfit.name,
     });
