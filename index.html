@@ -47,6 +47,7 @@
     <button id="btn-undo" type="button" disabled></button>
     <button id="btn-redo" type="button" disabled></button>
     <button id="btn-copy-link" type="button"></button>
+    <button id="btn-qr-link" type="button"></button>
     <button id="btn-random" type="button"></button>
     <button id="btn-sound" type="button" aria-pressed="true"></button>
     <button id="btn-spin" type="button" aria-pressed="false"></button>
@@ -56,6 +57,15 @@
   <p id="footer-principle"></p>
   <p id="footer-note"></p>
 </main>
+
+<div id="qr-overlay" role="dialog" aria-modal="true" aria-labelledby="qr-title" hidden>
+  <div class="qr-card">
+    <h2 id="qr-title"></h2>
+    <img id="qr-image" alt="">
+    <p id="qr-url"></p>
+    <button id="btn-qr-close" type="button"></button>
+  </div>
+</div>
 
 <script type="module" src="/src/main.ts"></script>
 </body>
