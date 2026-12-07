@@ -3,6 +3,12 @@
 Needs: GC_Truth (Geometry Cache of the Chaos Flesh run over the representative sequence, 5 loops),
 MLD_Body trained, BP_BodyMLD, Representative anim. Writes evidence/deform-stage2/dump-{truth,mld,lbs}/."""
 import os
+import sys
+
+# -run=pythonscript does not put the script's folder on sys.path
+_HERE = os.path.dirname(os.path.abspath(globals().get('__file__') or os.path.join(os.environ.get('DEFORM_REPO', ''), 'tools', 'deform-harness', 'ue', 'scripts', '_')))
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)
 
 import unreal
 

@@ -3,6 +3,12 @@
 Inputs (from step W3): evidence/deform-stage2/{body.fbx, representative.fbx, training.fbx}.
 UNVERIFIED: written against the UE 5.5 Python API docs without a UE machine."""
 import os
+import sys
+
+# -run=pythonscript does not put the script's folder on sys.path
+_HERE = os.path.dirname(os.path.abspath(globals().get('__file__') or os.path.join(os.environ.get('DEFORM_REPO', ''), 'tools', 'deform-harness', 'ue', 'scripts', '_')))
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)
 
 import unreal
 
