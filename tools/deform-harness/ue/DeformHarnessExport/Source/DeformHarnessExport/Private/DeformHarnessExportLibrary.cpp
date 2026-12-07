@@ -31,9 +31,11 @@
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
 
-// SaveGeometryCache's namespace is not recorded by U0c; this lets the unqualified call resolve either way.
-namespace UE::Dataflow {}
-using namespace UE::Dataflow;
+// DeformHarnessExport.Build.cs reads SaveGeometryCache's namespace from the installed engine header.
+#ifdef DH_SAVEGC_NAMESPACE
+namespace DH_SAVEGC_NAMESPACE {}
+using namespace DH_SAVEGC_NAMESPACE;
+#endif
 
 namespace
 {
@@ -190,6 +192,11 @@ bool UDeformHarnessExportLibrary::ExportSkinnedComponent(USkeletalMeshComponent*
 	return WriteFloats(FPaths::Combine(OutDir, TEXT("rest.f32")), Rest)
 		&& WriteFloats(FPaths::Combine(OutDir, TEXT("frames.f32")), Frames)
 		&& WriteMeta(OutDir, VertexCount, NumFrames, 1, Fps, FString::Printf(TEXT("SkeletalMeshComponent %s"), *Component->GetPathName()));
+}
+
+UMLDeformerModel* UDeformHarnessExportLibrary::GetMLDeformerModel(UMLDeformerAsset* Asset)
+{
+	return Asset ? Asset->GetModel() : nullptr;
 }
 
 bool UDeformHarnessExportLibrary::SetNeuralMorphModel(UMLDeformerAsset* Asset)

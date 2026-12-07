@@ -16,7 +16,8 @@ def log(msg):
 
 def fail(msg):
     unreal.log_error(f'[deform-harness] {msg}')
-    raise SystemExit(msg)
+    # SystemExit left UnrealEditor-Cmd running after configure_mld.py failed; an exception ends the commandlet with an error
+    raise RuntimeError(msg)
 
 
 def load(path):

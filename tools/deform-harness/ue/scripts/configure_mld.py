@@ -19,7 +19,7 @@ with open(os.path.join(REPO, 'tools', 'deform-harness', 'ue', 'stage2-settings.j
 
 mld = load(f'{GAME}/MLD_Body')
 try:
-    model = mld.get_editor_property('model')
+    model = unreal.DeformHarnessExportLibrary.get_ml_deformer_model(mld)
 except Exception as e:  # noqa: BLE001
     fail(f'cannot read MLD_Body.model from Python ({e}); report this, U5 may need a getter in the plugin')
 if model is None or not isinstance(model, unreal.NeuralMorphModel):

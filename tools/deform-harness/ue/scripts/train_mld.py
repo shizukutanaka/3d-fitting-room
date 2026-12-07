@@ -27,7 +27,7 @@ mld = load(path)
 record = {'asset': path, 'iterations': iterations, 'frozenIterations': frozen, 'timingRun': iterations != frozen,
           'engine': unreal.SystemLibrary.get_engine_version(), 'startedAt': time.strftime('%Y-%m-%dT%H:%M:%S%z')}
 try:
-    m = mld.get_editor_property('model')
+    m = unreal.DeformHarnessExportLibrary.get_ml_deformer_model(mld)
     m.set_editor_property('num_iterations', iterations)
     record['trainingDevice'] = m.get_training_device()
 except Exception as e:  # noqa: BLE001

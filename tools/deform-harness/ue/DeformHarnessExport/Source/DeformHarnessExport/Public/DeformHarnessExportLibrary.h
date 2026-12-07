@@ -7,6 +7,7 @@ class UAnimSequence;
 class UFleshAsset;
 class UGeometryCache;
 class UMLDeformerAsset;
+class UMLDeformerModel;
 class USkeletalMesh;
 class USkeletalMeshComponent;
 
@@ -37,6 +38,10 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "DeformHarness")
 	static bool ExportSkinnedComponent(USkeletalMeshComponent* Component, const FString& OutDir, int32 NumFrames, float Fps);
+
+	/** U6/U7: UMLDeformerAsset::Model is protected to Python; this returns UMLDeformerAsset::GetModel(). */
+	UFUNCTION(BlueprintCallable, Category = "DeformHarness")
+	static UMLDeformerModel* GetMLDeformerModel(UMLDeformerAsset* Asset);
 
 	/** U5: gives the asset a new Neural Morph Model (UMLDeformerAsset::SetModel), replacing any model it has. */
 	UFUNCTION(BlueprintCallable, Category = "DeformHarness")
