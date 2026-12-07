@@ -3,6 +3,8 @@
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "DeformHarnessExportLibrary.generated.h"
 
+class UAnimSequence;
+class UFleshAsset;
 class UGeometryCache;
 class UMLDeformerAsset;
 class USkeletalMesh;
@@ -46,4 +48,19 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "DeformHarness")
 	static bool TrainMLDeformer(UMLDeformerAsset* Asset);
+
+	/**
+	 * U4: Chaos Flesh ground truth without Epic's (private) Flesh Generator. Spawns, in a transient world,
+	 * one actor holding a SkeletalMeshComponent (Mesh, playing Anim) and a FleshComponent (Flesh), plus a
+	 * DeformableSolverComponent with fixed time step 1/Fps, NumSubSteps and NumIterations. For frame
+	 * F = 0..Loops*NumFrames-1 it poses the skeleton at (F % NumFrames)/Fps and advances the solver one
+	 * frame (WriteToSimulation, Simulate, ReadFromSimulation), continuously (no reset between frames or
+	 * loops), then reads the surface positions bound to Mesh (GetGeometryCachePositions).
+	 * DumpDir non-empty: writes the harness dump (meta.json, rest.f32, frames.f32).
+	 * CachePath non-empty (e.g. /Game/DeformHarness/GC_Training): writes a Geometry Cache with
+	 * DataflowEditor's SaveGeometryCache, using the flesh component's import-vertex map.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "DeformHarness")
+	static bool SimulateFlesh(USkeletalMesh* Mesh, UFleshAsset* Flesh, UAnimSequence* Anim, int32 NumFrames, float Fps, int32 Loops,
+		int32 NumSubSteps, int32 NumIterations, const FString& DumpDir, const FString& CachePath);
 };

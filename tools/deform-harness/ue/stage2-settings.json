@@ -44,9 +44,11 @@
       "VertexInflation": 0.5
     },
     "solver": {
-      "$comment": "set in U4 when the simulation step is scripted",
-      "substeps": "",
-      "iterations": ""
+      "$comment": "Chosen 2026-12-07 by Devin under the user's delegation, before any simulation: the UE 5.8.4 defaults of FSolverTimingGroup (NumSubSteps 2, NumSolverIterations 5; same as the Flesh Generator's defaults), read in U0d (api-sim.json). Time step fixed to one animation frame (1/30 s). Simulated continuously, no reset between frames or loops. Frozen.",
+      "substeps": 2,
+      "iterations": 5,
+      "fixedTimeStep": true,
+      "timeStepSeconds": "1/fps"
     }
   },
   "frameTime": {

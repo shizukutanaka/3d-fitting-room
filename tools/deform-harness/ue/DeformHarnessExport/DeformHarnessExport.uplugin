@@ -1,30 +1,38 @@
 {
-  "FileVersion": 3,
-  "Version": 1,
-  "VersionName": "0.1",
-  "FriendlyName": "Deform Harness Export",
-  "Description": "Dumps per-frame body vertex positions (Geometry Cache, skinned mesh) for tools/deform-harness. UNVERIFIED: written without a UE build machine; compile and check on first use.",
-  "Category": "Editor",
-  "CanContainContent": false,
-  "Modules": [
-    {
-      "Name": "DeformHarnessExport",
-      "Type": "Editor",
-      "LoadingPhase": "Default"
-    }
-  ],
-  "Plugins": [
-    {
-      "Name": "GeometryCache",
-      "Enabled": true
-    },
-    {
-      "Name": "MLDeformerFramework",
-      "Enabled": true
-    },
-    {
-      "Name": "NeuralMorphModel",
-      "Enabled": true
-    }
-  ]
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "0.1",
+	"FriendlyName": "Deform Harness Export",
+	"Description": "Dumps per-frame body vertex positions (Geometry Cache, skinned mesh) for tools/deform-harness. UNVERIFIED: written without a UE build machine; compile and check on first use.",
+	"Category": "Editor",
+	"CanContainContent": false,
+	"Modules": [
+		{
+			"Name": "DeformHarnessExport",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
+		}
+	],
+	"Plugins": [
+		{
+			"Name": "GeometryCache",
+			"Enabled": true
+		},
+		{
+			"Name": "ChaosFlesh",
+			"Enabled": true
+		},
+		{
+			"Name": "Dataflow",
+			"Enabled": true
+		},
+		{
+			"Name": "MLDeformerFramework",
+			"Enabled": true
+		},
+		{
+			"Name": "NeuralMorphModel",
+			"Enabled": true
+		}
+	]
 }

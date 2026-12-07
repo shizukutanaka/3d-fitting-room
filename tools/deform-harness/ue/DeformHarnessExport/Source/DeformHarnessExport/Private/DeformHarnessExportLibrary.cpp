@@ -1,6 +1,17 @@
 #include "DeformHarnessExportLibrary.h"
 
+#include "Animation/AnimSequence.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "ChaosFlesh/ChaosDeformableSolverComponent.h"
+#include "ChaosFlesh/ChaosDeformableSolverGroups.h"
+#include "ChaosFlesh/FleshAsset.h"
+#include "ChaosFlesh/FleshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Dataflow/DataflowSimulationGeometryCache.h"
+#include "Engine/Engine.h"
+#include "Engine/World.h"
+#include "GameFramework/Actor.h"
+#include "UObject/Package.h"
 #include "Editor.h"
 #include "MLDeformerAsset.h"
 #include "MLDeformerEditorToolkit.h"
@@ -19,6 +30,10 @@
 #include "SkeletalRenderPublic.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
+
+// SaveGeometryCache's namespace is not recorded by U0c; this lets the unqualified call resolve either way.
+namespace UE::Dataflow {}
+using namespace UE::Dataflow;
 
 namespace
 {
@@ -215,5 +230,136 @@ bool UDeformHarnessExportLibrary::TrainMLDeformer(UMLDeformerAsset* Asset)
 	UE::MLDeformer::FMLDeformerEditorToolkit* Toolkit = static_cast<UE::MLDeformer::FMLDeformerEditorToolkit*>(Instance);
 	Toolkit->Train(true);
 	UE_LOG(LogTemp, Display, TEXT("DeformHarness: Train returned for %s"), *Asset->GetName());
+	return true;
+}
+
+bool UDeformHarnessExportLibrary::SimulateFlesh(USkeletalMesh* Mesh, UFleshAsset* Flesh, UAnimSequence* Anim, int32 NumFrames, float Fps, int32 Loops,
+	int32 NumSubSteps, int32 NumIterations, const FString& DumpDir, const FString& CachePath)
+{
+	if (!Mesh || !Flesh || !Anim || NumFrames <= 0 || Fps <= 0.f || Loops <= 0 || NumSubSteps <= 0 || NumIterations <= 0 || (DumpDir.IsEmpty() && CachePath.IsEmpty()))
+	{
+		UE_LOG(LogTemp, Error, TEXT("DeformHarness: bad arguments"));
+		return false;
+	}
+	const float Dt = 1.f / Fps;
+	UWorld* World = UWorld::CreateWorld(EWorldType::Editor, false, TEXT("DeformHarnessFlesh"));
+	FWorldContext& Context = GEngine->CreateNewWorldContext(EWorldType::Editor);
+	Context.SetCurrentWorld(World);
+	ON_SCOPE_EXIT
+	{
+		GEngine->DestroyWorldContext(World);
+		World->DestroyWorld(false);
+	};
+
+	AActor* Actor = World->SpawnActor<AActor>();
+	USkeletalMeshComponent* Skel = NewObject<USkeletalMeshComponent>(Actor, TEXT("Body"));
+	Actor->SetRootComponent(Skel);
+	Skel->SetSkeletalMeshAsset(Mesh);
+	Skel->SetUpdateAnimationInEditor(true);
+	Skel->RegisterComponent();
+	Skel->SetAnimationMode(EAnimationMode::AnimationSingleNode);
+	Skel->SetAnimation(Anim);
+
+	UDeformableSolverComponent* Solver = NewObject<UDeformableSolverComponent>(Actor, TEXT("Solver"));
+	// SolverTiming is a UPROPERTY whose C++ access level U0c did not record; set it through reflection.
+	FStructProperty* TimingProp = FindFProperty<FStructProperty>(UDeformableSolverComponent::StaticClass(), TEXT("SolverTiming"));
+	if (!TimingProp || TimingProp->Struct != FSolverTimingGroup::StaticStruct())
+	{
+		UE_LOG(LogTemp, Error, TEXT("DeformHarness: UDeformableSolverComponent has no FSolverTimingGroup SolverTiming"));
+		return false;
+	}
+	FSolverTimingGroup* Timing = TimingProp->ContainerPtrToValuePtr<FSolverTimingGroup>(Solver);
+	Timing->NumSubSteps = NumSubSteps;
+	Timing->NumSolverIterations = NumIterations;
+	Timing->FixTimeStep = true;
+	Timing->TimeStepSize = Dt;
+	Solver->SetupAttachment(Skel);
+	Solver->RegisterComponent();
+
+	UFleshComponent* Body = NewObject<UFleshComponent>(Actor, TEXT("Flesh"));
+	Body->SetRestCollection(Flesh);
+	Body->SetupAttachment(Skel);
+	Body->RegisterComponent();
+	Body->EnableSimulation(Solver);
+	Solver->BuildSimulationProxy();
+	if (!Solver->IsSimulating(Body))
+	{
+		UE_LOG(LogTemp, Error, TEXT("DeformHarness: the solver did not take the flesh component"));
+		return false;
+	}
+
+	const int32 Total = Loops * NumFrames;
+	TArray<TArray<FVector3f>> Positions;
+	Positions.Reserve(Total);
+	const double Start = FPlatformTime::Seconds();
+	for (int32 F = 0; F < Total; ++F)
+	{
+		Skel->SetPosition((F % NumFrames) * Dt, false);
+		Skel->TickAnimation(0.f, false);
+		Skel->RefreshBoneTransforms();
+		Skel->FinalizeBoneTransform();
+		Solver->WriteToSimulation(Dt, false);
+		Solver->Simulate(Dt);
+		Solver->ReadFromSimulation(Dt, false);
+		Positions.Add(Body->GetGeometryCachePositions(Mesh));
+		if (Positions.Last().Num() != Positions[0].Num() || Positions[0].Num() == 0)
+		{
+			UE_LOG(LogTemp, Error, TEXT("DeformHarness: frame %d gave %d surface positions (frame 0: %d)"), F, Positions.Last().Num(), Positions[0].Num());
+			return false;
+		}
+		if (F % 500 == 0)
+		{
+			UE_LOG(LogTemp, Display, TEXT("DeformHarness: flesh frame %d/%d, %.1f s"), F, Total, FPlatformTime::Seconds() - Start);
+		}
+	}
+	UE_LOG(LogTemp, Display, TEXT("DeformHarness: simulated %d frames in %.1f s"), Total, FPlatformTime::Seconds() - Start);
+
+	if (!DumpDir.IsEmpty())
+	{
+		TArray<float> Rest;
+		LodPositions(Mesh, Rest);
+		if (Rest.Num() != Positions[0].Num() * 3)
+		{
+			UE_LOG(LogTemp, Error, TEXT("DeformHarness: flesh gives %d surface positions, mesh LOD0 has %d vertices"), Positions[0].Num(), Rest.Num() / 3);
+			return false;
+		}
+		TArray<float> Frames;
+		Frames.Reserve(int64(Total) * Rest.Num());
+		for (const TArray<FVector3f>& Frame : Positions)
+		{
+			for (const FVector3f& P : Frame)
+			{
+				Frames.Add(P.X);
+				Frames.Add(P.Y);
+				Frames.Add(P.Z);
+			}
+		}
+		FPlatformFileManager::Get().GetPlatformFile().CreateDirectoryTree(*DumpDir);
+		if (!WriteFloats(FPaths::Combine(DumpDir, TEXT("rest.f32")), Rest) || !WriteFloats(FPaths::Combine(DumpDir, TEXT("frames.f32")), Frames)
+			|| !WriteMeta(DumpDir, Rest.Num() / 3, NumFrames, Loops, Fps, FString::Printf(TEXT("Chaos Flesh %s, %s, substeps %d, iterations %d"), *Flesh->GetPathName(), *Anim->GetPathName(), NumSubSteps, NumIterations)))
+		{
+			return false;
+		}
+	}
+	if (!CachePath.IsEmpty())
+	{
+		TOptional<TArray<int32>> Map = Body->GetMeshImportVertexMap(*Mesh);
+		if (!Map.IsSet())
+		{
+			UE_LOG(LogTemp, Error, TEXT("DeformHarness: the flesh component has no import-vertex map for %s"), *Mesh->GetName());
+			return false;
+		}
+		TArray<uint32> Imported;
+		for (int32 V : Map.GetValue())
+		{
+			Imported.Add(uint32(V));
+		}
+		UPackage* Package = CreatePackage(*CachePath);
+		UGeometryCache* Cache = NewObject<UGeometryCache>(Package, *FPackageName::GetShortName(CachePath), RF_Public | RF_Standalone);
+		SaveGeometryCache(*Cache, Fps, *Mesh, Imported, Positions);
+		FAssetRegistryModule::AssetCreated(Cache);
+		Package->MarkPackageDirty();
+		UE_LOG(LogTemp, Display, TEXT("DeformHarness: wrote %s (%d frames)"), *Cache->GetPathName(), Total);
+	}
 	return true;
 }

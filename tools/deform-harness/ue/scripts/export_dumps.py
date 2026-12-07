@@ -1,7 +1,6 @@
 """Step U9 (no GUI): dumps ground truth and candidate vertex positions for the harness.
    UnrealEditor-Cmd.exe DeformHarness.uproject -run=pythonscript -script="<repo>/tools/deform-harness/ue/scripts/export_dumps.py"
-Needs: GC_Truth (Geometry Cache of the Chaos Flesh run over the representative sequence, 5 loops),
-MLD_Body trained, BP_BodyMLD, Representative anim. Writes evidence/deform-stage2/dump-{truth,mld,lbs}/."""
+Needs: dump-truth from U4 (gen_truth.py; or a GC_Truth Geometry Cache, exported here), MLD_Body trained, BP_BodyMLD, Representative anim. Writes evidence/deform-stage2/dump-{truth,mld,lbs}/."""
 import os
 import sys
 
@@ -18,9 +17,12 @@ frames = poses_meta('poses.json')['frames']
 lib = unreal.DeformHarnessExportLibrary
 mesh = load(f'{GAME}/Body')
 
-if not lib.export_geometry_cache(load(f'{GAME}/GC_Truth'), mesh, os.path.join(WORK, 'dump-truth'), frames, FPS, 5):
+if os.path.exists(os.path.join(WORK, 'dump-truth', 'meta.json')):
+    log('dump-truth already written by U4 (gen_truth.py)')
+elif not lib.export_geometry_cache(load(f'{GAME}/GC_Truth'), mesh, os.path.join(WORK, 'dump-truth'), frames, FPS, 5):
     fail('ground-truth export failed (see log)')
-log('wrote dump-truth')
+else:
+    log('wrote dump-truth from GC_Truth')
 
 world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
 anim = load(f'{GAME}/Representative')

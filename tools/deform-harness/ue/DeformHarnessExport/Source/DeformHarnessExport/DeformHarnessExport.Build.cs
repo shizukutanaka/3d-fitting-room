@@ -6,6 +6,6 @@ public class DeformHarnessExport : ModuleRules
 	{
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 		PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "GeometryCache", "Json" });
-		PrivateDependencyModuleNames.AddRange(new[] { "UnrealEd", "Slate", "SlateCore", "MLDeformerFramework", "MLDeformerFrameworkEditor", "NeuralMorphModel" });
+		PrivateDependencyModuleNames.AddRange(new[] { "UnrealEd", "Slate", "SlateCore", "MLDeformerFramework", "MLDeformerFrameworkEditor", "NeuralMorphModel", "AssetRegistry", "Chaos", "ChaosFlesh", "ChaosFleshEngine", "DataflowEditor" });
 	}
 }
