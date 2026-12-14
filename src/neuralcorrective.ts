@@ -1,10 +1,10 @@
-// Pose-space neural corrective deformation ("neural soft-body" bootstrap).
+// Neural surrogate soft-body physics (神経サロゲート軟体物理).
 //
 // The production mannequin is skinned by linear blend skinning (LBS). LBS is
 // fast but loses volume around strongly bent joints and cannot represent the
 // small soft-tissue motion of breathing. This module adds a compact learned
 // corrective field *before* GPU skinning: a neural network maps the semantic
-// pose to a few dimensionless coefficients, and each coefficient scales a
+// pose to equilibrium coefficients. Each damped mode scales a sparse
 // precomputed volume-restoring displacement field in bind space. The skinned
 // result is therefore still rendered entirely by the normal three.js pipeline;
 // no CPU re-skinning or extra render pass is introduced.
@@ -43,15 +43,15 @@ export const NEURAL_OUTPUT_NAMES: readonly string[] = NEURAL_CORRECTIVE_MODEL.ou
 
 const INPUT_COUNT = NEURAL_CORRECTIVE_MODEL.inputNames.length;
 const HIDDEN_COUNT = NEURAL_CORRECTIVE_MODEL.hiddenBias.length;
+const COEFFICIENT_LIMIT = 1.15;
 
 function clamp(v: number, lo: number, hi: number): number {
   return v < lo ? lo : v > hi ? hi : v;
 }
 
 /** Normalize semantic joint angles into the network's training range. */
-export function normalizeNeuralPose(pose: NeuralPoseInput): Float32Array {
+export function normalizeNeuralPose(pose: NeuralPoseInput, out = new Float32Array(INPUT_COUNT)): Float32Array {
   const s = NEURAL_INPUT_RANGE;
-  const out = new Float32Array(INPUT_COUNT);
   out[0] = clamp(pose.leftShoulderFlex / s.shoulderFlex, -1, 1);
   out[1] = clamp(pose.leftShoulderAbduction / s.shoulderAbduction, -1, 1);
   out[2] = clamp(pose.leftElbowFlexion / s.elbowFlexion, -1, 1);
@@ -62,9 +62,8 @@ export function normalizeNeuralPose(pose: NeuralPoseInput): Float32Array {
   return out;
 }
 
-function rawInfer(normalized: ArrayLike<number>, out: Float32Array): void {
+function rawInfer(normalized: ArrayLike<number>, out: Float32Array, hidden: Float32Array): void {
   const model = NEURAL_CORRECTIVE_MODEL;
-  const hidden = new Float32Array(HIDDEN_COUNT);
   for (let h = 0; h < HIDDEN_COUNT; h++) {
     let z = model.hiddenBias[h];
     for (let i = 0; i < INPUT_COUNT; i++) z += model.hiddenWeights[h * INPUT_COUNT + i] * normalized[i];
@@ -77,19 +76,47 @@ function rawInfer(normalized: ArrayLike<number>, out: Float32Array): void {
   }
 }
 
-let zeroBaseline: Float32Array | null = null;
+const zeroBaseline = new Float32Array(NEURAL_OUTPUT_COUNT);
+rawInfer(new Float32Array(INPUT_COUNT), zeroBaseline, new Float32Array(HIDDEN_COUNT));
 
 /** Run the corrective network. Output coefficients are dimensionless,
  *  normally within [-1, 1], and are exactly zero at the neutral input. */
-export function inferNeuralCorrectives(pose: NeuralPoseInput, out = new Float32Array(NEURAL_OUTPUT_COUNT)): Float32Array {
-  const normalized = normalizeNeuralPose(pose);
-  rawInfer(normalized, out);
-  if (!zeroBaseline) {
-    zeroBaseline = new Float32Array(NEURAL_OUTPUT_COUNT);
-    rawInfer(new Float32Array(INPUT_COUNT), zeroBaseline);
+export function inferNeuralCorrectives(
+  pose: NeuralPoseInput,
+  out = new Float32Array(NEURAL_OUTPUT_COUNT),
+  normalized = new Float32Array(INPUT_COUNT),
+  hidden = new Float32Array(HIDDEN_COUNT),
+): Float32Array {
+  rawInfer(normalizeNeuralPose(pose, normalized), out, hidden);
+  for (let o = 0; o < NEURAL_OUTPUT_COUNT; o++) {
+    out[o] = clamp(out[o] - zeroBaseline[o], -COEFFICIENT_LIMIT, COEFFICIENT_LIMIT);
   }
-  for (let o = 0; o < NEURAL_OUTPUT_COUNT; o++) out[o] = clamp(out[o] - zeroBaseline[o], -1.15, 1.15);
   return out;
+}
+
+/** Exact damped response about the network's current equilibrium. Solve
+ *  once per mode, not per vertex; clothing and skin share the same motion. */
+function advanceModes(position: Float32Array, velocity: Float32Array, target: Float32Array, dt?: number): void {
+  // On a seek or after a suspended tab, don't replay stale motion.
+  if (dt === undefined || !(dt >= 0 && dt <= 0.1)) {
+    position.set(target);
+    velocity.fill(0);
+    return;
+  }
+  const decay = 24; // 1/s
+  const frequency = 32; // damped angular frequency, rad/s
+  const attenuation = Math.exp(-decay * dt);
+  const cos = attenuation * Math.cos(frequency * dt);
+  const sin = attenuation * Math.sin(frequency * dt) / frequency;
+  const stiffness = decay * decay + frequency * frequency;
+  for (let i = 0; i < position.length; i++) {
+    const x = position[i] - target[i];
+    const v = velocity[i];
+    const next = target[i] + cos * x + sin * (v + decay * x);
+    const bounded = clamp(next, -COEFFICIENT_LIMIT, COEFFICIENT_LIMIT);
+    position[i] = bounded;
+    velocity[i] = bounded === next ? cos * v - sin * (decay * v + stiffness * x) : 0;
+  }
 }
 
 interface ChannelDef {
@@ -201,10 +228,16 @@ export const NEURAL_CORRECTIVE_GARMENTS: ReadonlySet<string> = new Set([
   'coat',
 ]);
 
+interface SparseChannel {
+  offsets: Uint32Array;
+  deltas: Float32Array;
+  peak: number;
+}
+
 interface MeshCorrectiveState {
   mesh: THREE.SkinnedMesh;
   basePositions: Float32Array;
-  channels: Float32Array[];
+  channels: (SparseChannel | undefined)[];
   position: THREE.BufferAttribute;
   dirty: boolean;
 }
@@ -212,8 +245,8 @@ interface MeshCorrectiveState {
 export interface NeuralCorrectiveRuntime {
   readonly meshCount: number;
   readonly channelCount: number;
-  /** Apply a pose and rewrite affected bind-pose position attributes. */
-  apply(pose: NeuralPoseInput): { maxCoefficient: number; maxDisplacement: number; updatedVertices: number };
+  /** Omit elapsed seconds for a static sample without motion history. */
+  apply(pose: NeuralPoseInput, dt?: number): { maxCoefficient: number; maxDisplacement: number; updatedVertices: number };
   /** Capture the current position attributes as the undeformed base. Fit
    *  offsets and calibration-time garment adjustments call this after they
    *  finish so the corrective pass never erases them. */
@@ -232,22 +265,24 @@ function boneWeightSets(mesh: THREE.SkinnedMesh, def: ChannelDef): { distal: Set
   return { distal: pick(def.distalBones), proximal: pick(def.proximalBones) };
 }
 
-function buildChannel(mesh: THREE.SkinnedMesh, def: ChannelDef, bonePositions: ReadonlyMap<string, THREE.Vector3>): Float32Array {
+function buildChannel(mesh: THREE.SkinnedMesh, def: ChannelDef, bonePositions: ReadonlyMap<string, THREE.Vector3>): SparseChannel | undefined {
   const center = bonePositions.get(def.centerBone);
   const axisStart = bonePositions.get(def.axisStartBone);
   const axisEnd = bonePositions.get(def.axisEndBone);
   const pos = mesh.geometry.getAttribute('position') as THREE.BufferAttribute | undefined;
-  if (!center || !axisStart || !axisEnd || !pos) return new Float32Array(0);
+  if (!center || !axisStart || !axisEnd || !pos) return;
   const axis = axisEnd.clone().sub(axisStart);
-  if (axis.lengthSq() < 1e-10) return new Float32Array(0);
+  if (axis.lengthSq() < 1e-10) return;
   axis.normalize();
 
   const normal = mesh.geometry.getAttribute('normal') as THREE.BufferAttribute | undefined;
   const skinIndex = mesh.geometry.getAttribute('skinIndex') as THREE.BufferAttribute | undefined;
   const skinWeight = mesh.geometry.getAttribute('skinWeight') as THREE.BufferAttribute | undefined;
   const weightSets = boneWeightSets(mesh, def);
-  const out = new Float32Array(pos.count * 3);
-  if (!skinIndex || !skinWeight) return out;
+  if (!skinIndex || !skinWeight) return;
+  const offsets: number[] = [];
+  const deltas: number[] = [];
+  let peak = 0;
 
   const p = new THREE.Vector3();
   const toVertex = new THREE.Vector3();
@@ -288,12 +323,13 @@ function buildChannel(mesh: THREE.SkinnedMesh, def: ChannelDef, bonePositions: R
       dir.copy(n);
     }
     if (dir.lengthSq() < 1e-10) continue;
-    dir.normalize().multiplyScalar(def.maxDisplacement * weight);
-    out[i * 3] = dir.x;
-    out[i * 3 + 1] = dir.y;
-    out[i * 3 + 2] = dir.z;
+    const length = def.maxDisplacement * weight;
+    dir.normalize().multiplyScalar(length);
+    peak = Math.max(peak, length);
+    offsets.push(i * 3);
+    deltas.push(dir.x, dir.y, dir.z);
   }
-  return out;
+  if (offsets.length) return { offsets: new Uint32Array(offsets), deltas: new Float32Array(deltas), peak };
 }
 
 /** Build the runtime for the body mesh and close-fitting garments. The
@@ -316,8 +352,7 @@ export function createNeuralCorrectiveRuntime(
   for (const mesh of meshes) {
     const position = mesh.geometry.getAttribute('position') as THREE.BufferAttribute | undefined;
     if (!position) continue;
-    const channels = new Array<Float32Array>(NEURAL_OUTPUT_COUNT);
-    for (let i = 0; i < NEURAL_OUTPUT_COUNT; i++) channels[i] = new Float32Array(position.count * 3);
+    const channels: MeshCorrectiveState['channels'] = [];
     for (const def of CHANNEL_DEFS) {
       const index = outputIndex.get(def.output);
       if (index === undefined) continue;
@@ -332,61 +367,66 @@ export function createNeuralCorrectiveRuntime(
     });
   }
 
+  const normalized = new Float32Array(INPUT_COUNT);
+  const hidden = new Float32Array(HIDDEN_COUNT);
+  const target = new Float32Array(NEURAL_OUTPUT_COUNT);
   const coefficients = new Float32Array(NEURAL_OUTPUT_COUNT);
+  const velocity = new Float32Array(NEURAL_OUTPUT_COUNT);
+  let initialized = false;
 
-  function writePositions(state: MeshCorrectiveState): { maxDisplacement: number; active: boolean } {
+  function writePositions(state: MeshCorrectiveState): number {
     const arr = state.position.array as Float32Array;
-    arr.set(state.basePositions);
+    if (state.dirty) arr.set(state.basePositions);
     let maxDisplacement = 0;
-    let active = false;
     for (let c = 0; c < NEURAL_OUTPUT_COUNT; c++) {
       const coefficient = coefficients[c];
       if (Math.abs(coefficient) < 1e-5) continue;
       const channel = state.channels[c];
-      if (channel.length !== arr.length) continue;
-      active = true;
-      for (let i = 0; i < arr.length; i += 3) {
-        const dx = coefficient * channel[i];
-        const dy = coefficient * channel[i + 1];
-        const dz = coefficient * channel[i + 2];
-        arr[i] += dx;
-        arr[i + 1] += dy;
-        arr[i + 2] += dz;
-        const len = Math.hypot(dx, dy, dz);
-        if (len > maxDisplacement) maxDisplacement = len;
+      if (!channel) continue;
+      const { offsets, deltas, peak } = channel;
+      maxDisplacement = Math.max(maxDisplacement, Math.abs(coefficient) * peak);
+      for (let j = 0; j < offsets.length; j++) {
+        const i = offsets[j];
+        arr[i] += coefficient * deltas[3 * j];
+        arr[i + 1] += coefficient * deltas[3 * j + 1];
+        arr[i + 2] += coefficient * deltas[3 * j + 2];
       }
     }
-    if (active || state.dirty) {
-      state.position.needsUpdate = true;
-      state.dirty = active;
-    }
-    return { maxDisplacement, active };
+    state.dirty = maxDisplacement > 0;
+    return maxDisplacement;
   }
 
   return {
     meshCount: states.length,
     channelCount: NEURAL_OUTPUT_COUNT,
-    apply(pose) {
-      inferNeuralCorrectives(pose, coefficients);
+    apply(pose, dt) {
+      inferNeuralCorrectives(pose, target, normalized, hidden);
+      advanceModes(coefficients, velocity, target, initialized ? dt : undefined);
+      initialized = true;
       let maxCoefficient = 0;
       for (let c = 0; c < NEURAL_OUTPUT_COUNT; c++) maxCoefficient = Math.max(maxCoefficient, Math.abs(coefficients[c]));
       let maxDisplacement = 0;
       let updatedVertices = 0;
       for (const state of states) {
         if (!state.mesh.visible) continue;
-        const result = writePositions(state);
-        maxDisplacement = Math.max(maxDisplacement, result.maxDisplacement);
-        if (result.active || state.dirty) updatedVertices += state.position.count;
+        const wasDirty = state.dirty;
+        maxDisplacement = Math.max(maxDisplacement, writePositions(state));
+        if (wasDirty || state.dirty) {
+          state.position.needsUpdate = true;
+          updatedVertices += state.position.count;
+        }
       }
       return { maxCoefficient, maxDisplacement, updatedVertices };
     },
     captureBasePositions() {
+      initialized = false;
       for (const state of states) {
         state.basePositions.set(state.position.array as Float32Array);
         state.dirty = true;
       }
     },
     reset() {
+      initialized = false;
       for (const state of states) {
         (state.position.array as Float32Array).set(state.basePositions);
         state.position.needsUpdate = true;
@@ -398,8 +438,10 @@ export function createNeuralCorrectiveRuntime(
       const index = outputIndex.get(outputName);
       if (!state || index === undefined) return [0, 0, 0];
       const channel = state.channels[index];
-      const base = vertexIndex * 3;
-      return [channel[base] ?? 0, channel[base + 1] ?? 0, channel[base + 2] ?? 0];
+      if (!channel) return [0, 0, 0];
+      const base = channel.offsets.indexOf(vertexIndex * 3) * 3;
+      if (base < 0) return [0, 0, 0];
+      return [channel.deltas[base], channel.deltas[base + 1], channel.deltas[base + 2]];
     },
   };
 }

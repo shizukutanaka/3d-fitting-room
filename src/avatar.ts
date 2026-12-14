@@ -1135,7 +1135,7 @@ interface LoadedFigure {
   fitFields: Map<string, GarmentFitField>;
   /** Live Verlet spring-bone solver sharing the VRMC_springBone spec. */
   springs?: SpringBoneRuntime;
-  /** Pose-space neural soft-tissue corrective runtime. */
+  /** Neural surrogate soft-body physics for the body and close-fitting garments. */
   neural?: NeuralCorrectiveRuntime;
 }
 
@@ -1853,7 +1853,8 @@ export function buildAvatar(
     easeVec3(now.head, target.head, k);
     const j = current.joints;
     // Breathing and a slow weight shift keep the figure alive.
-    const breath = Math.sin(timeSec * 1.6) * 0.012;
+    const breathPhase = Math.sin(timeSec * 1.6);
+    const breath = breathPhase * 0.012;
     setJoint(j.lua, now.ls[0], 0, now.ls[2] - current.restAbd.l + breath);
     setJoint(j.rua, now.rs[0], 0, -(now.rs[2] - current.restAbd.r + breath));
     setJoint(j.lla, now.le[0], 0, 0);
@@ -1874,6 +1875,8 @@ export function buildAvatar(
       gazePitch *= 0.95;
     }
     setJoint(j.head, now.head[0] + gazePitch, now.head[1] + gazeYaw, now.head[2]);
+    const dt = lastTickSec === null ? 0 : timeSec - lastTickSec;
+    lastTickSec = timeSec;
     current.neural?.apply({
       leftShoulderFlex: now.ls[0],
       leftShoulderAbduction: now.ls[2] - current.restAbd.l,
@@ -1881,14 +1884,12 @@ export function buildAvatar(
       rightShoulderFlex: now.rs[0],
       rightShoulderAbduction: now.rs[2] - current.restAbd.r,
       rightElbowFlexion: -now.re[0],
-      breath: Math.sin(timeSec * 1.6),
-    });
+      breath: breathPhase,
+    }, dt);
     current.group.rotation.y = Math.sin(timeSec * 0.31) * 0.015;
     if (current.springs) {
-      const dt = lastTickSec === null ? 0 : Math.min(0.05, Math.max(0, timeSec - lastTickSec));
-      lastTickSec = timeSec;
       root.updateMatrixWorld(true);
-      current.springs.step(dt);
+      current.springs.step(Math.min(0.05, Math.max(0, dt)));
     }
   }
 
