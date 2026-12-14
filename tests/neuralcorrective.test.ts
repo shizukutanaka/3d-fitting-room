@@ -63,7 +63,9 @@ describe('neural corrective network', () => {
 });
 
 describe('neural corrective displacement fields', () => {
-  it('builds localized elbow displacement on a skinned test mesh', () => {
+  const flexed = { ...NEUTRAL, leftElbowFlexion: 2 };
+
+  function elbowRig() {
     const upper = new THREE.Bone();
     upper.name = 'leftUpperArm';
     upper.position.set(0, 1.2, 0);
@@ -89,19 +91,73 @@ describe('neural corrective displacement fields', () => {
       ['leftUpperArm', upper],
       ['leftLowerArm', lower],
     ]));
+    return { rt, mesh, positions };
+  }
+
+  it('builds localized elbow displacement on a skinned test mesh', () => {
+    const { rt, positions } = elbowRig();
     const near = rt.channelDisplacement(0, 'leftElbow', 0);
     const far = rt.channelDisplacement(0, 'leftElbow', 1);
     expect(Math.hypot(...near)).toBeGreaterThan(0.004);
     expect(Math.hypot(...far)).toBeLessThan(0.0005);
 
     const originalX = positions[0];
-    const result = rt.apply({ ...NEUTRAL, leftElbowFlexion: 2.0 });
+    const result = rt.apply(flexed);
     expect(result.maxCoefficient).toBeGreaterThan(0.3);
     expect(result.maxDisplacement).toBeGreaterThan(0.001);
-    const pos = geo.getAttribute('position');
-    expect(pos.getX(0)).not.toBeCloseTo(originalX, 5);
+    const coefficients = inferNeuralCorrectives(flexed);
+    for (let vertex = 0; vertex < 2; vertex++) {
+      const dx = NEURAL_OUTPUT_NAMES.reduce((sum, name, c) =>
+        sum + rt.channelDisplacement(0, name, vertex)[0] * coefficients[c], 0);
+      expect(positions[vertex * 3]).toBeCloseTo(originalX + dx, 7);
+    }
     rt.reset();
-    expect(pos.getX(0)).toBeCloseTo(originalX, 7);
+    expect(positions[0]).toBe(originalX);
+  });
+
+  it('lags, rebounds and settles at the learned equilibrium independently of the step rate', () => {
+    const { rt, positions } = elbowRig();
+    const rest = positions[0];
+    rt.apply(flexed);
+    const equilibrium = positions[0];
+    const sample = (hz: number, frames: number) => {
+      rt.apply(NEUTRAL);
+      for (let i = 0; i < frames; i++) rt.apply(flexed, 1 / hz);
+      return positions[0];
+    };
+    const early = sample(30, 1);
+    expect(early).toBeGreaterThan(rest);
+    expect(early).toBeLessThan(equilibrium);
+    for (const hz of [60, 90, 120]) expect(sample(hz, hz / 30)).toBeCloseTo(early, 7);
+    expect(sample(90, 9)).toBeGreaterThan(equilibrium);
+    expect(sample(90, 90)).toBeCloseTo(equilibrium, 7);
+  });
+
+  it('discards stale velocity on a seek, pause or recalibration and restores hidden meshes', () => {
+    const { rt, mesh, positions } = elbowRig();
+    const rest = positions.slice();
+    for (const dt of [-1, 0.5, NaN]) {
+      rt.apply(NEUTRAL);
+      rt.apply(flexed, 1 / 60);
+      rt.apply(NEUTRAL, dt);
+      rt.apply(NEUTRAL, 1 / 60);
+      expect(positions).toEqual(rest);
+    }
+    rt.apply(flexed);
+    mesh.visible = false;
+    expect(rt.apply(NEUTRAL).updatedVertices).toBe(0);
+    expect(positions[0]).toBeGreaterThan(rest[0]);
+    mesh.visible = true;
+    expect(rt.apply(NEUTRAL, 1 / 60).updatedVertices).toBe(2);
+    expect(positions).toEqual(rest);
+    expect(rt.apply(NEUTRAL, 1 / 60).updatedVertices).toBe(0);
+    rt.apply(flexed, 1 / 60);
+    rt.reset();
+    positions[0] += 0.01;
+    const fitted = positions.slice();
+    rt.captureBasePositions();
+    rt.apply(NEUTRAL, 1 / 60);
+    expect(positions).toEqual(fitted);
   });
 });
 
@@ -134,6 +190,40 @@ const { buildAvatar } = await import('../src/avatar');
 const { applyOutfit } = await import('../src/items');
 
 describe('live avatar neural corrective integration', { timeout: 30000 }, () => {
+  it.runIf(process.env.BENCH_NEURAL)('measures tick cost without rendering', async () => {
+    for (const figure of ['a', 'b'] as const) {
+      const rig = buildAvatar(DEFAULT_OUTFIT.character, figure);
+      applyOutfit(rig, { ...DEFAULT_OUTFIT, outerStyle: 'jacket' });
+      await rig.ready;
+      const times: number[] = [];
+      for (let i = 0; i < 8; i++) {
+        const start = performance.now();
+        for (let j = 0; j < 240; j++) {
+          if (j % 60 === 0) rig.applyPose(j % 120 === 0 ? 'peace' : 'stand');
+          rig.tick((i * 240 + j) / 90);
+        }
+        if (i > 0) times.push((performance.now() - start) / 240);
+      }
+      console.log(figure, 'median ms/tick', times.sort((a, b) => a - b)[3]);
+    }
+  });
+
+  it.each(['a', 'b'] as const)('advances garment motion with elapsed time on mannequin %s', async (figure) => {
+    const rig = buildAvatar(DEFAULT_OUTFIT.character, figure);
+    applyOutfit(rig, DEFAULT_OUTFIT);
+    await rig.ready;
+    rig.tick(0);
+    const tee = rig.root.getObjectByName('G_tee') as THREE.SkinnedMesh;
+    const positions = tee.geometry.getAttribute('position').array;
+    const rest = positions.slice();
+    rig.applyPose('cheer');
+    rig.tick(0);
+    expect(positions).toEqual(rest);
+    rig.tick(1 / 90);
+    expect(positions.some((value, i) => Math.abs(value - rest[i]) > 1e-6)).toBe(true);
+    expect(positions.every(Number.isFinite)).toBe(true);
+  });
+
   it('rewrites bind-pose positions near the posed elbow without moving distant head vertices', async () => {
     const outfit: Outfit = {
       ...DEFAULT_OUTFIT,
