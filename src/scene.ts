@@ -223,6 +223,15 @@ function mergeParts(parts: THREE.Mesh[], root: THREE.Object3D, material: THREE.M
   return new THREE.Mesh(merged!, material);
 }
 
+// Photo cards, video and look previews all use the central square.
+// Keep its field of view stable even when the stage is taller than wide.
+export function frameFlatCamera(camera: THREE.PerspectiveCamera, width: number, height: number): void {
+  camera.aspect = width / height;
+  const halfAngle = THREE.MathUtils.degToRad(20);
+  camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(halfAngle) / Math.min(1, camera.aspect)));
+  camera.updateProjectionMatrix();
+}
+
 export function createStage(canvas: HTMLCanvasElement): Stage {
   const renderer = new THREE.WebGLRenderer({
     canvas,
@@ -620,11 +629,12 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
   scene.add(plant);
 
   function resize(): void {
-    const w = canvas.clientWidth || window.innerWidth;
-    const h = canvas.clientHeight || window.innerHeight;
+    if (presenting) return;
+    const w = canvas.clientWidth;
+    const h = canvas.clientHeight;
+    if (!w || !h) return;
     renderer.setSize(w, h, false);
-    camera.aspect = w / h;
-    camera.updateProjectionMatrix();
+    frameFlatCamera(camera, w, h);
   }
 
   function resetView(): void {
@@ -807,6 +817,8 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
     player.position.set(0, 0, 0);
     player.rotation.set(0, 0, 0);
     controls.enabled = true;
+    resetView();
+    resize();
     xrQuality = 0;
     xrScale = 1;
     xrScaleSupported = false;

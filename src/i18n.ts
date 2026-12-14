@@ -35,6 +35,7 @@ export const LANG_LOCALES: Record<Lang, string> = {
 
 const ja = {
   'app.title': '3D試着室',
+  'principle.short': '架空の成人キャラクター',
   'app.workingTitle': '仮称',
   'app.tagline': '着せ替えて、撮って、見せびらかそう。',
   'cat.character': '人物',
@@ -262,6 +263,7 @@ export type I18nKey = keyof typeof ja;
 
 const en: Record<I18nKey, string> = {
   'app.title': '3D Fitting Room',
+  'principle.short': 'Fictional adults',
   'app.workingTitle': 'working title',
   'app.tagline': 'Dress up, snap it, show it off.',
   'cat.character': 'Character',
@@ -487,6 +489,7 @@ const en: Record<I18nKey, string> = {
 
 const es: Record<I18nKey, string> = {
   'app.title': '3D Fitting Room',
+  'principle.short': 'Adultos ficticios',
   'app.workingTitle': 'título provisional',
   'app.tagline': 'Cambia el look, haz una foto y compártelo.',
   'cat.character': 'Personaje',
@@ -712,6 +715,7 @@ const es: Record<I18nKey, string> = {
 
 const zh: Record<I18nKey, string> = {
   'app.title': '3D Fitting Room',
+  'principle.short': '虚构成年角色',
   'app.workingTitle': '暂定名称',
   'app.tagline': '换装、拍照、秀出来。',
   'cat.character': '角色',
@@ -937,6 +941,7 @@ const zh: Record<I18nKey, string> = {
 
 const fr: Record<I18nKey, string> = {
   'app.title': '3D Fitting Room',
+  'principle.short': 'Adultes fictifs',
   'app.workingTitle': 'titre provisoire',
   'app.tagline': 'Change de tenue, prends la photo, montre-la.',
   'cat.character': 'Personnage',
@@ -1162,6 +1167,7 @@ const fr: Record<I18nKey, string> = {
 
 const de: Record<I18nKey, string> = {
   'app.title': '3D Fitting Room',
+  'principle.short': 'Fiktive Erwachsene',
   'app.workingTitle': 'Arbeitstitel',
   'app.tagline': 'Umziehen, Foto knipsen, herzeigen.',
   'cat.character': 'Figur',
@@ -1387,6 +1393,7 @@ const de: Record<I18nKey, string> = {
 
 const pt: Record<I18nKey, string> = {
   'app.title': '3D Fitting Room',
+  'principle.short': 'Adultos fictícios',
   'app.workingTitle': 'título provisório',
   'app.tagline': 'Troque o look, tire a foto e mostre.',
   'cat.character': 'Personagem',
@@ -1612,6 +1619,7 @@ const pt: Record<I18nKey, string> = {
 
 const ko: Record<I18nKey, string> = {
   'app.title': '3D Fitting Room',
+  'principle.short': '가상의 성인 캐릭터',
   'app.workingTitle': '가제',
   'app.tagline': '갈아입히고, 찍고, 자랑하세요.',
   'cat.character': '인물',
