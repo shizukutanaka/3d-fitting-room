@@ -173,6 +173,10 @@ async function main() {
   // name the new person ハナ through the name field
   await win.webContents.executeJavaScript(
     `(() => {
+       const app = window.__fittingRoom;
+       if (app.getUndoState().canUndo || app.getUndoState().canRedo || app.getPrevLook()) {
+         throw new Error('new person inherited edits from another person');
+       }
        const n = document.getElementById('person-name');
        n.value = 'ハナ';
        n.dispatchEvent(new Event('change', { bubbles: true }));
@@ -218,6 +222,33 @@ async function main() {
     `window.__fittingRoom.getOutfit().name === 'ハナ' ? true : null`,
     10000,
     'called back Hana',
+  );
+  await win.webContents.executeJavaScript(
+    `(() => {
+       const app = window.__fittingRoom;
+       const hana = app.getRoster().currentId;
+       app.undoEdit();
+       if (app.getOutfit().name !== '' || app.getRoster().currentId !== hana) {
+         throw new Error('undo after navigation must undo only the name ハナ');
+       }
+       app.redoEdit();
+       if (app.getOutfit().name !== 'ハナ' || app.getRoster().currentId !== hana) {
+         throw new Error('redo must restore ハナ in the same slot');
+       }
+       // Switch before the debounced slider save has time to run.
+       const before = app.getSeed();
+       const slider = document.querySelector('#options input.slider');
+       slider.value = Number(slider.value) < 500 ? '800' : '200';
+       slider.dispatchEvent(new Event('input', { bubbles: true }));
+       const changed = app.getSeed();
+       const select = name => [...document.querySelectorAll('.roster-load')]
+         .find(button => button.textContent.includes(name)).click();
+       select('ミライ');
+       select('ハナ');
+       if (before === changed || app.getSeed() !== changed) throw new Error('lost pending slider edit');
+       app.undoEdit();
+       if (app.getSeed() !== before) throw new Error('slider undo crossed a person boundary');
+     })()`,
   );
   // panel evidence: scroll the roster/history into view
   await win.webContents.executeJavaScript(

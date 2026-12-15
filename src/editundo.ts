@@ -1,6 +1,9 @@
 // Session-local undo/redo for person + outfit edits. Stores only compact
 // seed strings: no extra device persistence, no asset or network cost.
 
+import type { Look } from './looks';
+import type { Roster } from './roster';
+
 export class EditHistory {
   private undoStack: string[] = [];
   private redoStack: string[] = [];
@@ -34,5 +37,34 @@ export class EditHistory {
     if (target === null || target === current) return null;
     this.undoStack.push(current);
     return target;
+  }
+}
+
+interface PersonEdits {
+  history: EditHistory;
+  prevLook: Look | null;
+}
+
+/** Navigation selects an editing session by stable roster ID. Names and
+ *  seeds can change or be identical for two different people. */
+export class RosterEdits {
+  private readonly sessions = new Map<string, PersonEdits>();
+
+  forPerson(id: string): PersonEdits {
+    let session = this.sessions.get(id);
+    if (!session) {
+      session = { history: new EditHistory(), prevLook: null };
+      this.sessions.set(id, session);
+    }
+    return session;
+  }
+
+  select(roster: Roster): PersonEdits {
+    // A full roster can retire an entry when a new person is created.
+    const remaining = new Set(roster.entries.map((entry) => entry.id));
+    for (const id of this.sessions.keys()) {
+      if (!remaining.has(id)) this.sessions.delete(id);
+    }
+    return this.forPerson(roster.currentId);
   }
 }

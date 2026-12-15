@@ -116,7 +116,7 @@ import {
 } from './vr';
 import { FrameDiagnostics, diagLogJson, formatDiagLines, type DiagEntry } from './diagnostics';
 import { FittingRoomSound } from './sound';
-import { EditHistory } from './editundo';
+import { RosterEdits } from './editundo';
 import { buildShareUrl, seedFromShareUrl } from './sharelink';
 import { pickVideoMimeType, videoExtension } from './videoexport';
 import { createGpuTimer, type GpuTimer } from './gputimer';
@@ -373,8 +373,8 @@ function recordCommandMutations(exec: ExecutionResult): void {
 // the fitting room's "how did the other one look?" — kept in
 // memory only (it is a mirror of a moment ago, not a record).
 let savedLooks: SavedLook[] = loadLooks();
-let prevLook: Look | null = null;
-const editHistory = new EditHistory();
+const rosterEdits = new RosterEdits();
+let edits = rosterEdits.select(roster);
 let characterGestureBase: string | null = null;
 /** The name being typed into the save-look field, kept in module
  *  state so panel re-renders never eat it (the sdExtra pattern). */
@@ -435,6 +435,7 @@ function onDeleteLook(id: string): void {
  *  swapping twice returns exactly where you started — the
  *  compare is a flip back and forth, not a one-way undo. */
 function onSwapLook(): void {
+  const { prevLook } = edits;
   if (!prevLook) return;
   update({ ...outfit, ...prevLook });
   showToast(t('ui.swapped'));
@@ -443,7 +444,7 @@ function onSwapLook(): void {
 
 function endCharacterGesture(): void {
   if (characterGestureBase === null) return;
-  editHistory.record(characterGestureBase, encodeSeed(outfit));
+  edits.history.record(characterGestureBase, encodeSeed(outfit));
   characterGestureBase = null;
   renderUndoButtons();
 }
@@ -453,36 +454,36 @@ function renderUndoButtons(): void {
   const redoBtn = document.getElementById('btn-redo') as HTMLButtonElement | null;
   if (undoBtn) {
     undoBtn.textContent = t('ui.undo');
-    undoBtn.disabled = !editHistory.canUndo();
+    undoBtn.disabled = !edits.history.canUndo();
   }
   if (redoBtn) {
     redoBtn.textContent = t('ui.redo');
-    redoBtn.disabled = !editHistory.canRedo();
+    redoBtn.disabled = !edits.history.canRedo();
   }
 }
 
 function applyHistorySeed(seed: string): void {
   const decoded = decodeSeed(seed);
   if (!decoded) return;
-  update(decoded, false);
+  update(decoded, 'history');
   renderUndoButtons();
 }
 
 function undoEdit(): void {
   endCharacterGesture();
-  const target = editHistory.undo(encodeSeed(outfit));
+  const target = edits.history.undo(encodeSeed(outfit));
   if (target) applyHistorySeed(target);
   renderUndoButtons();
 }
 
 function redoEdit(): void {
   endCharacterGesture();
-  const target = editHistory.redo(encodeSeed(outfit));
+  const target = edits.history.redo(encodeSeed(outfit));
   if (target) applyHistorySeed(target);
   renderUndoButtons();
 }
 
-function update(next: Outfit, recordEdit = true): void {
+function update(next: Outfit, source: 'edit' | 'history' | 'navigation' = 'edit'): void {
   // Every state that lands in the app passes the sanitize gate —
   // including the ones arriving through the verification/agent
   // bridge — so the parameter ranges and the adult safety
@@ -505,8 +506,8 @@ function update(next: Outfit, recordEdit = true): void {
   characterGestureBase = null;
   const afterSeed = encodeSeed(sanitized);
   const lookChanged = !sameLook(lookOf(outfit), lookOf(sanitized));
-  if (lookChanged) prevLook = lookOf(outfit);
-  if (recordEdit) editHistory.record(beforeSeed, afterSeed);
+  if (lookChanged && source !== 'navigation') edits.prevLook = lookOf(outfit);
+  if (source === 'edit') edits.history.record(beforeSeed, afterSeed);
   outfit = sanitized;
   if (lookChanged) uiSound.play('change');
   showCharacter(outfit.character);
@@ -657,41 +658,45 @@ function commitName(raw: string): void {
   update(next);
 }
 
-/** Start a new, blank person as a new roster entry. The person
- *  who was on stage stays in the roster, one tap away. */
+function finishPersonEdits(): void {
+  endCharacterGesture();
+  if (persistTimer !== null) persist();
+}
+
+/** Finish pending edits under the old ID before changing the roster.
+ *  Selecting another person never counts as an edit to either person. */
+function navigateRoster(change: (saved: Roster) => Roster): void {
+  finishPersonEdits();
+  const next = change(roster);
+  const switched = next.currentId !== roster.currentId;
+  const person = switched ? decodeSeed(currentEntry(next).seed) : null;
+  if (switched && !person) return;
+  roster = next;
+  edits = rosterEdits.select(roster);
+  renamingId = null;
+  if (person) {
+    update(person, 'navigation');
+  } else {
+    saveRoster(roster);
+    renderOptions();
+  }
+}
+
 function onNewPerson(): void {
-  const seed = encodeSeed({ ...DEFAULT_OUTFIT });
-  roster = addEntry(roster, seed);
-  saveRoster(roster);
+  const seed = encodeSeed(DEFAULT_OUTFIT);
   recordEvent('create', seed);
-  update(decodeSeed(seed) ?? { ...DEFAULT_OUTFIT });
+  navigateRoster((saved) => addEntry(saved, seed));
 }
 
 /** Call a roster person back onto the stage. Switching people
  *  is navigation, not an edit — nothing is recorded. */
 function onLoadPerson(id: string): void {
-  const entry = roster.entries.find((e) => e.id === id);
-  if (!entry || id === roster.currentId) return;
-  const decoded = decodeSeed(entry.seed);
-  if (!decoded) return;
-  roster = { ...roster, currentId: id };
-  saveRoster(roster);
-  renamingId = null;
-  update(decoded);
+  if (id === roster.currentId || !roster.entries.some((entry) => entry.id === id)) return;
+  navigateRoster((saved) => ({ ...saved, currentId: id }));
 }
 
 function onDeletePerson(id: string): void {
-  const wasCurrent = id === roster.currentId;
-  roster = removeEntry(roster, id);
-  saveRoster(roster);
-  if (renamingId === id) renamingId = null;
-  if (wasCurrent) {
-    const decoded = decodeSeed(currentEntry(roster).seed);
-    if (decoded) update(decoded);
-    else renderOptions();
-  } else {
-    renderOptions();
-  }
+  navigateRoster((saved) => removeEntry(saved, id));
 }
 
 /** Rename any roster entry (not just the person on stage): the
@@ -699,6 +704,8 @@ function onDeletePerson(id: string): void {
  *  with the new name. Renaming the current person also flows
  *  through update(), keeping stage, save and roster in step. */
 function commitEntryRename(id: string, raw: string): void {
+  finishPersonEdits();
+  const previous = roster.entries.find((entry) => entry.id === id);
   const next = renameEntry(roster, id, sanitizeName(raw));
   renamingId = null;
   if (!next) {
@@ -714,6 +721,7 @@ function commitEntryRename(id: string, raw: string): void {
     if (decoded) update(decoded);
     else renderOptions();
   } else {
+    if (previous && entry) rosterEdits.forPerson(id).history.record(previous.seed, entry.seed);
     renderOptions();
   }
 }
@@ -1195,6 +1203,7 @@ function renderOptions(): void {
         el('p', 'llm-note', lookSegments({ ...outfit, ...entry.look }).map((s) => s.label).join(' ・ ')),
       );
     }
+    const { prevLook } = edits;
     if (prevLook) {
       nodes.push(el('span', 'group-label', t('ui.prevLook')));
       nodes.push(
@@ -2479,8 +2488,8 @@ vrRig = createVrRig(stage, {
   playTap: () => uiSound.play('tap'),
   undoEdit,
   redoEdit,
-  canUndo: () => editHistory.canUndo(),
-  canRedo: () => editHistory.canRedo(),
+  canUndo: () => edits.history.canUndo(),
+  canRedo: () => edits.history.canRedo(),
 });
 
 // The "VRで入る" entry: shown only when an immersive-vr session
@@ -2894,7 +2903,7 @@ const bridge: FittingRoomBridge = {
   }),
   getLineage: () => lineageEvents.map((e) => ({ ...e })),
   getLooks: () => savedLooks.map((l) => ({ ...l, look: { ...l.look } })),
-  getPrevLook: () => (prevLook ? { ...prevLook } : null),
+  getPrevLook: () => (edits.prevLook ? { ...edits.prevLook } : null),
   runCommands: (raw) => {
     const list = Array.isArray(raw)
       ? raw
@@ -3014,7 +3023,7 @@ const bridge: FittingRoomBridge = {
     panelNote: vrRig ? vrRig.panel.noteText : null,
   }),
   getSoundState: () => ({ enabled: uiSound.isEnabled(), unlocked: uiSound.isUnlocked() }),
-  getUndoState: () => ({ canUndo: editHistory.canUndo(), canRedo: editHistory.canRedo() }),
+  getUndoState: () => ({ canUndo: edits.history.canUndo(), canRedo: edits.history.canRedo() }),
   undoEdit,
   redoEdit,
   vrPress: (actionId) => (vrRig ? vrRig.press(actionId) : false),
