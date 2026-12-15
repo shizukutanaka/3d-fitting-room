@@ -293,12 +293,18 @@ async function runB() {
   };
 
   // 6. a saved look in the store appears on the panel and applies
+  const person = `(() => {
+    const { name, character, pose } = window.__fittingRoom.getOutfit();
+    return JSON.stringify({ name, character, pose });
+  })()`;
+  const beforeLook = await win.webContents.executeJavaScript(person);
   await win.webContents.executeJavaScript(
     `localStorage.setItem('fitting-room.looks.v1', JSON.stringify([
        { id: 'look-verify-1', name: 'Verify Look', updatedAt: 1,
          look: { topStyle: 'hoodie', topColor: '#3a4152', bottomStyle: 'pants',
                  bottomColor: '#44557a', shoeStyle: 'boots', shoeColor: '#26262b',
-                 hat: 'beanie', glasses: 'none', accessory: 'scarf' } },
+                 hat: 'beanie', glasses: 'none', accessory: 'scarf',
+                 name: 'Other person', pose: 'wave', character: { height: 1.77 } } },
      ]))`,
   );
   await win.webContents.executeJavaScript(`window.__fittingRoom.vrPress('page:0')`);
@@ -309,6 +315,22 @@ async function runB() {
   results.checks.b_lookApplied = await win.webContents.executeJavaScript(
     `(() => { const o = window.__fittingRoom.getOutfit();
        return o.topStyle === 'hoodie' && o.shoeStyle === 'boots' && o.accessory === 'scarf'; })()`,
+  );
+
+  if ((await win.webContents.executeJavaScript(person)) !== beforeLook) {
+    throw new Error('Applying a VR look changed the person or pose');
+  }
+  await win.webContents.executeJavaScript(`window.__fittingRoom.vrPress('save-look')`);
+  results.checks.b_lookSaved = await poll(
+    win,
+    `(() => {
+       const looks = window.__fittingRoom.getLooks();
+       return looks.length === 2 && looks[0].look.topStyle === 'hoodie'
+         && looks[1].id === 'look-verify-1'
+         && window.__fittingRoom.getVrState().panelActionIds.includes('look:' + looks[0].id);
+     })()`,
+    10000,
+    'VR save preserves external looks and refreshes the panel',
   );
 
   // 7. the VR photo composes a real share card that restores

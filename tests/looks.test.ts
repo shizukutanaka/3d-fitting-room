@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   LOOKS_MAX,
+  LOOKS_STORAGE_KEY,
   addLook,
   loadLooks,
   lookOf,
@@ -9,6 +10,7 @@ import {
   sanitizeLook,
   sanitizeLooks,
   saveLooks,
+  updateLooks,
   type Look,
 } from '../src/looks';
 import { DEFAULT_OUTFIT, type Outfit } from '../src/outfit';
@@ -115,6 +117,39 @@ describe('looks (saved clothing combinations)', () => {
     expect(back.map((l) => l.name)).toEqual(['おでかけ', '雨の日']);
     expect(back[1].look).toEqual(lookOf(dressed));
     expect(loadLooks(new FakeStorage())).toEqual([]);
+  });
+
+  it('adds and removes against the latest shelf even after another tab changes it', async () => {
+    const storage = new FakeStorage();
+    const original = addLook([], 'original', lookOf(dressed), 1);
+    saveLooks(original, storage);
+    const other = addLook(original, 'other', lookOf(DEFAULT_OUTFIT), 2);
+    saveLooks(other, storage);
+    expect(await updateLooks((latest) => removeLook(latest, original[0].id), storage)).toBe(true);
+    expect(loadLooks(storage)).toEqual([other[0]]);
+
+    saveLooks([], storage);
+    expect(await updateLooks((latest) => addLook(latest, 'new', lookOf(dressed)), storage)).toBe(true);
+    expect(loadLooks(storage).map((entry) => entry.name)).toEqual(['new']);
+  });
+
+  it('refuses to overwrite unreadable storage with an empty shelf', async () => {
+    const storage = new FakeStorage();
+    for (const raw of ['[{"id":', '{"looks":[]}', 'null']) {
+      storage.setItem(LOOKS_STORAGE_KEY, raw);
+      expect(loadLooks(storage)).toEqual([]);
+      expect(await updateLooks((latest) => addLook(latest, 'new', lookOf(dressed)), storage)).toBe(false);
+      expect(storage.getItem(LOOKS_STORAGE_KEY)).toBe(raw);
+    }
+  });
+
+  it('reports a failed deletion and keeps the stored look when writes are blocked', async () => {
+    const storage = new FakeStorage();
+    const looks = addLook([], 'keep', lookOf(dressed));
+    saveLooks(looks, storage);
+    storage.setItem = () => { throw new Error('Storage disabled'); };
+    expect(await updateLooks((latest) => removeLook(latest, looks[0].id), storage)).toBe(false);
+    expect(loadLooks(storage)).toEqual(looks);
   });
 
   it('addLook caps the rail and removeLook drops by id', () => {

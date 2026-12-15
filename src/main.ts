@@ -56,10 +56,11 @@ import {
 import {
   addLook,
   loadLooks,
+  LOOKS_STORAGE_KEY,
   lookOf,
   removeLook,
   sameLook,
-  saveLooks,
+  updateLooks,
   type Look,
   type SavedLook,
 } from './looks';
@@ -404,30 +405,61 @@ function lookSummaryText(o: Outfit): string {
   return lookSegments(o).map((s) => s.label).join(' ・ ');
 }
 
+// A snapshot for display only. Writes and look selection always
+// read the current shelf, even before a storage event arrives.
+const savedLookList = el('div', 'saved-looks');
+function refreshSavedLooks(): void {
+  savedLooks = loadLooks();
+  if (activeTab === 'looks') renderSavedLooks();
+  else savedLookList.replaceChildren();
+  vrRig?.refreshPanel();
+}
+
+window.addEventListener('storage', (event) => {
+  if (event.storageArea === localStorage && (event.key === LOOKS_STORAGE_KEY || event.key === null)) {
+    refreshSavedLooks();
+  }
+});
+
+async function saveCurrentLook(name: string, draft?: string): Promise<void> {
+  const look = lookOf(outfit);
+  const saved = await updateLooks((latest) => addLook(latest, name, look));
+  if (!saved) {
+    showToast(t('ui.lookUpdateFailed'));
+    return;
+  }
+  if (draft === lookNameDraft) {
+    lookNameDraft = '';
+    const input = document.getElementById('look-name') as HTMLInputElement | null;
+    if (input) input.value = '';
+  }
+  showToast(t('ui.lookSaved'));
+  refreshSavedLooks();
+}
+
 function onSaveLook(): void {
   const name = sanitizeName(lookNameDraft);
   if (!name) {
     showToast(t('ui.lookNameRequired'));
     return;
   }
-  savedLooks = addLook(savedLooks, name, lookOf(outfit));
-  saveLooks(savedLooks);
-  lookNameDraft = '';
-  showToast(t('ui.lookSaved'));
-  renderOptions();
+  void saveCurrentLook(name, lookNameDraft);
 }
 
 function onApplyLook(id: string): void {
-  const entry = savedLooks.find((l) => l.id === id);
+  const entry = loadLooks().find((l) => l.id === id);
   if (!entry) return;
   update({ ...outfit, ...entry.look });
   showToast(t('ui.lookApplied'));
 }
 
-function onDeleteLook(id: string): void {
-  savedLooks = removeLook(savedLooks, id);
-  saveLooks(savedLooks);
-  renderOptions();
+async function onDeleteLook(id: string): Promise<void> {
+  const deleted = await updateLooks((latest) => removeLook(latest, id));
+  if (!deleted) {
+    showToast(t('ui.lookUpdateFailed'));
+    return;
+  }
+  refreshSavedLooks();
 }
 
 /** Swap the current clothing with the previous look. update()
@@ -1127,6 +1159,23 @@ function renderTabs(): void {
   );
 }
 
+/** Update only the saved rows so an edit in another tab cannot
+ *  interrupt typing or IME composition in the name field. */
+function renderSavedLooks(): void {
+  savedLookList.replaceChildren();
+  savedLookList.lang = getLang();
+  if (savedLooks.length === 0) savedLookList.append(el('p', 'llm-note', t('ui.looksEmpty')));
+  for (const entry of savedLooks) {
+    const row = el('div', 'seed-row');
+    const applyBtn = chip(entry.name, false, () => onApplyLook(entry.id));
+    applyBtn.classList.add('look-apply');
+    const deleteBtn = chip(t('ui.delete'), false, () => void onDeleteLook(entry.id));
+    deleteBtn.classList.add('look-delete');
+    row.append(applyBtn, deleteBtn);
+    savedLookList.append(row, el('p', 'llm-note', lookSummaryText({ ...outfit, ...entry.look })));
+  }
+}
+
 function renderOptions(): void {
   const box = document.getElementById('options')!;
   const nodes: HTMLElement[] = [];
@@ -1180,20 +1229,9 @@ function renderOptions(): void {
     saveBtn.id = 'look-save';
     saveRow.append(nameInput, saveBtn);
     nodes.push(saveRow);
-    if (savedLooks.length === 0) {
-      nodes.push(el('p', 'llm-note', t('ui.looksEmpty')));
-    }
-    for (const entry of savedLooks) {
-      const row = el('div', 'seed-row');
-      const applyBtn = chip(entry.name, false, () => onApplyLook(entry.id));
-      applyBtn.classList.add('look-apply');
-      const deleteBtn = chip(t('ui.delete'), false, () => onDeleteLook(entry.id));
-      deleteBtn.classList.add('look-delete');
-      row.append(applyBtn, deleteBtn);
-      nodes.push(row);
-      nodes.push(
-        el('p', 'llm-note', lookSegments({ ...outfit, ...entry.look }).map((s) => s.label).join(' ・ ')),
-      );
+    nodes.push(savedLookList);
+    if (!savedLookList.hasChildNodes() || savedLookList.lang !== getLang()) {
+      renderSavedLooks();
     }
     if (prevLook) {
       nodes.push(el('span', 'group-label', t('ui.prevLook')));
@@ -2315,49 +2353,6 @@ renderOptions();
 // card. Nothing about the person in VR bypasses the gates the
 // flat screen lives under.
 
-// Saved looks live in the looks store (localStorage, written
-// by the flat UI's looks shelf). The VR panel reads the store
-// directly on every refresh, so the two surfaces can never
-// disagree about what is saved. Entries are re-validated on
-// the way in, and applying one merges its clothing fields over
-// the current outfit — through update(), so the sanitize gate
-// decides what a stored look may name (fields this build does
-// not know are dropped there, never smuggled).
-const LOOKS_STORAGE_KEY = 'fitting-room.looks.v1';
-
-interface StoredLook {
-  id: string;
-  name: string;
-  look: Record<string, unknown>;
-}
-
-function readStoredLooks(): StoredLook[] {
-  try {
-    const raw = localStorage.getItem(LOOKS_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    const out: StoredLook[] = [];
-    for (const entry of parsed) {
-      if (typeof entry !== 'object' || entry === null) continue;
-      const e = entry as Record<string, unknown>;
-      if (typeof e.id !== 'string' || !e.id) continue;
-      if (typeof e.name !== 'string' || !e.name.trim()) continue;
-      if (typeof e.look !== 'object' || e.look === null) continue;
-      out.push({ id: e.id, name: e.name, look: e.look as Record<string, unknown> });
-    }
-    return out;
-  } catch {
-    return [];
-  }
-}
-
-function applyStoredLook(id: string): void {
-  const entry = readStoredLooks().find((l) => l.id === id);
-  if (!entry) return;
-  update({ ...outfit, ...(entry.look as Partial<Outfit>) });
-}
-
 /** VR cannot type a look name, so its one-press save uses the
  *  save moment as the label. The flat looks tab remains where a
  *  user can rename or delete it. */
@@ -2368,10 +2363,7 @@ function saveCurrentLookFromVr(): void {
     hour: '2-digit',
     minute: '2-digit',
   });
-  savedLooks = addLook(savedLooks, name, lookOf(outfit));
-  saveLooks(savedLooks);
-  showToast(t('ui.lookSaved'));
-  renderOptions();
+  void saveCurrentLook(name);
 }
 
 // The VR photo: the share card, composed from a dedicated
@@ -2464,8 +2456,8 @@ function takeVrPhoto(): void {
 vrRig = createVrRig(stage, {
   getOutfit: () => outfit,
   applyPatch: (patch) => update({ ...outfit, ...patch }),
-  getLooks: (): VrLookEntry[] => readStoredLooks().map((l) => ({ id: l.id, name: l.name })),
-  applyLook: applyStoredLook,
+  getLooks: (): VrLookEntry[] => loadLooks().map((l) => ({ id: l.id, name: l.name })),
+  applyLook: onApplyLook,
   saveLook: saveCurrentLookFromVr,
   takePhoto: takeVrPhoto,
   toggleDiagnostics: () => setDiagShown(!diagShown),

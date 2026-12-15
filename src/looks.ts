@@ -133,21 +133,47 @@ export function sanitizeLooks(raw: unknown): SavedLook[] {
   return out.slice(0, LOOKS_MAX);
 }
 
-export function loadLooks(storage: Storage = localStorage): SavedLook[] {
+/** An unavailable or malformed shelf must not be treated as empty
+ *  when saving: that would overwrite the last readable data. */
+function readShelf(storage?: Storage): SavedLook[] | null {
   try {
-    const raw = storage.getItem(LOOKS_STORAGE_KEY);
-    return raw ? sanitizeLooks(JSON.parse(raw)) : [];
+    const raw = (storage ?? localStorage).getItem(LOOKS_STORAGE_KEY);
+    if (raw === null) return [];
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? sanitizeLooks(parsed) : null;
   } catch {
-    return [];
+    return null;
   }
 }
 
-export function saveLooks(looks: SavedLook[], storage: Storage = localStorage): void {
+export function loadLooks(storage?: Storage): SavedLook[] {
+  return readShelf(storage) ?? [];
+}
+
+export function saveLooks(looks: SavedLook[], storage?: Storage): boolean {
   try {
-    storage.setItem(LOOKS_STORAGE_KEY, JSON.stringify(looks));
+    (storage ?? localStorage).setItem(LOOKS_STORAGE_KEY, JSON.stringify(looks));
+    return true;
   } catch {
-    // Storage full/blocked: the app still works, the looks just
-    // won't persist. Never surface as a crash.
+    return false;
+  }
+}
+
+/** Read inside the lock so edits from other tabs are included even
+ *  when their storage events haven't arrived yet. */
+export async function updateLooks(
+  change: (latest: SavedLook[]) => SavedLook[],
+  storage?: Storage,
+): Promise<boolean> {
+  async function commit(): Promise<boolean> {
+    const latest = readShelf(storage);
+    return latest !== null && saveLooks(change(latest), storage);
+  }
+  try {
+    const locks = globalThis.navigator?.locks;
+    return locks ? await locks.request(LOOKS_STORAGE_KEY, commit) : await commit();
+  } catch {
+    return false;
   }
 }
 
