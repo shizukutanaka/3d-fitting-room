@@ -71,6 +71,7 @@ import {
   removeEntry,
   renameEntry,
   saveRoster,
+  selectSharedPerson,
   upsertCurrent,
   type Roster,
 } from './roster';
@@ -154,16 +155,16 @@ const hadSavedPerson = ((): boolean => {
 })();
 let roster: Roster = loadRoster();
 let outfit: Outfit = decodeSeed(currentEntry(roster).seed) ?? loadOutfit();
-const sharedSeed = seedFromShareUrl(location.href);
-let restoredFromShare = false;
-if (sharedSeed) {
-  const decodedShared = decodeSeed(sharedSeed);
-  if (decodedShared) {
-    outfit = decodedShared;
-    restoredFromShare = true;
-    // Consume the inbound link: later reloads follow the person as edited
-    // on this device, not the moment the link originally captured.
-    history.replaceState(null, '', location.pathname + location.search);
+const sharedPerson = decodeSeed(seedFromShareUrl(location.href));
+let shareBlockedByCapacity = false;
+if (sharedPerson) {
+  // On first visit loadRoster created a placeholder that persist() can reuse.
+  const target = hadSavedPerson ? selectSharedPerson(roster, encodeSeed(sharedPerson)) : roster;
+  if (target) {
+    roster = target;
+    outfit = sharedPerson;
+  } else {
+    shareBlockedByCapacity = true;
   }
 }
 // Body Scale Calibration (bodyscale.ts): height, leg ratio and the
@@ -173,7 +174,7 @@ if (sharedSeed) {
 const savedCalibration = loadCalibration();
 let calibration: BodyCalibration =
   savedCalibration ?? (hadSavedPerson ? clampCalibration({ heightM: outfit.character.height }) : { ...DEFAULT_CALIBRATION });
-if (!hadSavedPerson && !restoredFromShare) outfit = { ...outfit, character: { ...outfit.character, height: calibration.heightM } };
+if (!hadSavedPerson && !sharedPerson) outfit = { ...outfit, character: { ...outfit.character, height: calibration.heightM } };
 const FIGURE_KEY = 'fittingRoom.figure.v1';
 function loadFigureChoice(): FigureId {
   try {
@@ -1915,14 +1916,14 @@ function renderOptions(): void {
 }
 
 let toastTimer = 0;
-function showToast(message: string): void {
+function showToast(message: string, durationMs = 2000): void {
   const toast = document.getElementById('toast')!;
   toast.textContent = message;
   toast.hidden = false;
   window.clearTimeout(toastTimer);
   toastTimer = window.setTimeout(() => {
     toast.hidden = true;
-  }, 2000);
+  }, durationMs);
 }
 
 // ---- restoring a person from a share-card image ----
@@ -2292,11 +2293,14 @@ window.addEventListener('resize', () => stage.resize());
 // version) opens its edit history with the person on stage:
 // their creation is the first event every later event hangs
 // from.
-if (sharedSeed && decodeSeed(sharedSeed)) {
+if (sharedPerson && !shareBlockedByCapacity) {
   recordEvent('restore', encodeSeed(outfit));
   // Opening the link makes that person this device's current person too,
   // even when the receiver closes or reloads before making another edit.
   persist();
+  // Later reloads follow local edits. Keep the link available to retry
+  // after freeing a slot if the roster was full.
+  history.replaceState(null, '', location.pathname + location.search);
 } else if (lineageEvents.length === 0) {
   recordEvent('create', encodeSeed(outfit));
 }
@@ -3078,6 +3082,7 @@ const loadingEl = document.getElementById('loading');
 const loadingText = document.getElementById('loading-text');
 if (loadingText) loadingText.textContent = t('ui.loading');
 function hideLoading(): void {
+  if (shareBlockedByCapacity) showToast(t('ui.rosterFull'), 6000);
   if (!loadingEl) return;
   loadingEl.classList.add('done');
   window.setTimeout(() => loadingEl.remove(), 400);

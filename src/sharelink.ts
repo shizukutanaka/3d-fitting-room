@@ -9,13 +9,12 @@ export function buildShareUrl(href: string, seed: string): string {
 }
 
 export function seedFromShareUrl(href: string): string | null {
-  let url: URL;
   try {
-    url = new URL(href);
+    const { hash } = new URL(href);
+    if (!hash.startsWith('#seed=')) return null;
+    return decodeURIComponent(hash.slice('#seed='.length)) || null;
   } catch {
+    // A truncated escape in a shared link must not prevent startup.
     return null;
   }
-  if (!url.hash.startsWith('#seed=')) return null;
-  const seed = decodeURIComponent(url.hash.slice('#seed='.length));
-  return seed || null;
 }

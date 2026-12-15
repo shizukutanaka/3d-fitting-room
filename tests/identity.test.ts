@@ -23,6 +23,8 @@ import {
   removeEntry,
   renameEntry,
   sanitizeRoster,
+  saveRoster,
+  selectSharedPerson,
   upsertCurrent,
   type Roster,
 } from '../src/roster';
@@ -226,6 +228,37 @@ describe('roster (multiple people, one device)', () => {
     expect(next.entries).toHaveLength(2);
     expect(decodeSeed(currentEntry(next).seed)!.name).toBe('二人目');
     expect(next.entries.some((e) => e.id === roster.currentId)).toBe(true);
+  });
+
+  it('keeps the previous person through link restore, autosave and reload', () => {
+    const storage = new FakeStorage();
+    saveOutfit({ ...DEFAULT_OUTFIT, name: 'ミライ' }, storage);
+    const roster = loadRoster(storage);
+    const original = currentEntry(roster);
+    const shared = encodeSeed({ ...DEFAULT_OUTFIT, name: 'ソラ' });
+    const opened = selectSharedPerson(roster, shared)!;
+    expect(currentEntry(opened).seed).toBe(shared);
+    expect(opened.currentId).not.toBe(original.id);
+    expect(selectSharedPerson(opened, shared)).toEqual(opened);
+    const edited = encodeSeed({ ...DEFAULT_OUTFIT, name: 'ソラ', topStyle: 'dress' });
+    saveRoster(upsertCurrent(opened, edited), storage);
+    const reloaded = loadRoster(storage);
+    expect(reloaded.entries).toHaveLength(2);
+    expect(reloaded.entries).toContainEqual(original);
+    expect(currentEntry(reloaded).seed).toBe(edited);
+  });
+
+  it('reuses a matching legacy person even at capacity and never evicts for a new link', () => {
+    const legacy = seedFromBytes('FR4-', v4BytesOf(DEFAULT_OUTFIT));
+    const entries = Array.from({ length: MAX_ROSTER_ENTRIES }, (_, i) =>
+      makeEntry(i === 0 ? legacy : encodeSeed({ ...DEFAULT_OUTFIT, name: String(i) }), i, `p${i}`),
+    );
+    const roster = { entries, currentId: 'p1' };
+    const restored = selectSharedPerson(roster, encodeSeed(decodeSeed(legacy)!));
+    expect(restored).toEqual({ entries, currentId: 'p0' });
+    expect(selectSharedPerson(roster, encodeSeed({ ...DEFAULT_OUTFIT, name: '新入り' }))).toBeNull();
+    expect(roster.currentId).toBe('p1');
+    expect(roster.entries[0].seed).toBe(legacy);
   });
 
   it('removeEntry: removing another person keeps current; removing current falls back', () => {

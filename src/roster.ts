@@ -149,6 +149,22 @@ export function addEntry(roster: Roster, seed: string, now: number = Date.now())
   return { entries, currentId: entry.id };
 }
 
+/** Opening a link is automatic. Reuse a matching person or a free
+ *  slot, but never let addEntry retire someone to make room. */
+export function selectSharedPerson(roster: Roster, seed: string): Roster | null {
+  // Older entries can use an earlier version of the same recipe.
+  function matches(entry: RosterEntry): boolean {
+    if (entry.seed === seed) return true;
+    const person = decodeSeed(entry.seed);
+    return person !== null && encodeSeed(person) === seed;
+  }
+  if (matches(currentEntry(roster))) return roster;
+  const existing = roster.entries.find(matches);
+  if (existing) return { ...roster, currentId: existing.id };
+  if (roster.entries.length >= MAX_ROSTER_ENTRIES) return null;
+  return addEntry(roster, seed);
+}
+
 /** Remove a person. Removing the current person moves current
  *  to the most recently updated remaining person; removing the
  *  last person leaves a fresh default person, because the app
