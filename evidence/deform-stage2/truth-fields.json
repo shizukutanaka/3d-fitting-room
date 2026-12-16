@@ -1,0 +1,37 @@
+{
+ "kind": "reference",
+ "solver": {
+  "name": "Chaos Flesh (UDeformableSolverComponent + UFleshComponent, driven by DeformHarnessExport SimulateFlesh)",
+  "version": "5.8.4-58902052+++UE5+Release-5.8",
+  "substeps": 2,
+  "iterations": 5,
+  "timeStep": "1/30 s, fixed",
+  "continuous": true
+ },
+ "ueVersion": "5.8.4-58902052+++UE5+Release-5.8",
+ "tetResolution": 32,
+ "tetrahedralizer": "IsoStuffing",
+ "material": {
+  "Density": 1,
+  "VertexStiffness": 1000000,
+  "VertexDamping": 0,
+  "VertexIncompressibility": 0.6,
+  "VertexInflation": 0.5
+ },
+ "poseSource": "hand-authored keyframes (tools/deform-harness/poses.mjs), not motion capture",
+ "split": {
+  "validationSegments": [
+   7
+  ],
+  "trainingSegments": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6
+  ]
+ },
+ "generatedAt": "2026-12-07T04:06:48.431715Z",
+ "reproSteps": "tools/deform-harness/ue/RUNBOOK.md U3 (build_flesh.py) + U4 (gen_truth.py, DEFORM_U4_ONLY=truth); settings tools/deform-harness/ue/stage2-settings.json; run record evidence/deform-stage2/truth-run.json, flesh-build.json"
+}

@@ -1,0 +1,184 @@
+{
+ "graph": [
+  [
+   "FGetSkeletalMeshDataflowNode",
+   "SkeletalMesh"
+  ],
+  [
+   "FGetSkeletonDataflowNode",
+   "Skeleton"
+  ],
+  [
+   "FSkeletalMeshToCollectionDataflowNode",
+   "Bones"
+  ],
+  [
+   "FGenerateTetrahedralCollectionDataflowNodes",
+   "Tetrahedralize"
+  ],
+  [
+   "FSetFleshDefaultPropertiesNode",
+   "Material"
+  ],
+  [
+   "FKinematicSkeletonConstraintDataflowNode",
+   "Kinematics"
+  ],
+  [
+   "FGenerateSurfaceBindings",
+   "SurfaceBindings"
+  ],
+  [
+   "FFleshAssetTerminalDataflowNode",
+   "FleshTerminal"
+  ]
+ ],
+ "properties": [
+  [
+   "SkeletalMesh",
+   "SkeletalMesh",
+   "/Game/DeformHarness/Body.Body"
+  ],
+  [
+   "Skeleton",
+   "Skeleton",
+   "/Game/DeformHarness/Body_Skeleton.Body_Skeleton"
+  ],
+  [
+   "Bones",
+   "bImportTransformOnly",
+   "True"
+  ],
+  [
+   "Tetrahedralize",
+   "Method",
+   "IsoStuffing"
+  ],
+  [
+   "Tetrahedralize",
+   "NumCells",
+   "32"
+  ],
+  [
+   "Tetrahedralize",
+   "OffsetPercent",
+   "0.05"
+  ],
+  [
+   "Material",
+   "Density",
+   "1.0"
+  ],
+  [
+   "Material",
+   "VertexStiffness",
+   "1000000.0"
+  ],
+  [
+   "Material",
+   "VertexDamping",
+   "0.0"
+  ],
+  [
+   "Material",
+   "VertexIncompressibility",
+   "0.6"
+  ],
+  [
+   "Material",
+   "VertexInflation",
+   "0.5"
+  ],
+  [
+   "Kinematics",
+   "ExclusionList",
+   ""
+  ],
+  [
+   "FleshTerminal",
+   "FleshAsset",
+   "/Game/DeformHarness/FA_Body.FA_Body"
+  ]
+ ],
+ "connections": [
+  [
+   "SkeletalMesh",
+   "SkeletalMesh",
+   "Bones",
+   "SkeletalMesh"
+  ],
+  [
+   "Bones",
+   "Collection",
+   "Tetrahedralize",
+   "Collection"
+  ],
+  [
+   "SkeletalMesh",
+   "SkeletalMesh",
+   "Tetrahedralize",
+   "SkeletalMesh"
+  ],
+  [
+   "Tetrahedralize",
+   "Collection",
+   "Material",
+   "Collection"
+  ],
+  [
+   "Material",
+   "Collection",
+   "Kinematics",
+   "Collection"
+  ],
+  [
+   "Skeleton",
+   "Skeleton",
+   "Kinematics",
+   "SkeletonIn"
+  ],
+  [
+   "Kinematics",
+   "Collection",
+   "SurfaceBindings",
+   "Collection"
+  ],
+  [
+   "SkeletalMesh",
+   "SkeletalMesh",
+   "SurfaceBindings",
+   "SkeletalMeshIn"
+  ],
+  [
+   "SurfaceBindings",
+   "Collection",
+   "FleshTerminal",
+   "Collection"
+  ]
+ ],
+ "settings": {
+  "$comment": "Chosen 2026-12-07 by Devin under the user's delegation ('\u304a\u4efb\u305b'), before any simulation: the node defaults shipped in UE 5.8.4 (read from the engine headers, evidence/deform-stage2/api-pins.json), because no Epic human-body sample is available on the PC. Frozen; changing them after seeing results invalidates the measurement.",
+  "sampleSource": "UE 5.8.4 Dataflow node defaults (FGenerateTetrahedralCollectionDataflowNodes, FSetFleshDefaultPropertiesNode, FKinematicSkeletonConstraintDataflowNode) via api-pins.json",
+  "tetrahedralizer": "IsoStuffing",
+  "tetResolution": 32,
+  "isoStuffingOffsetPercent": 0.05,
+  "kinematicExclusionList": "",
+  "material": {
+   "Density": 1.0,
+   "VertexStiffness": 1000000.0,
+   "VertexDamping": 0.0,
+   "VertexIncompressibility": 0.6,
+   "VertexInflation": 0.5
+  },
+  "solver": {
+   "$comment": "Chosen 2026-12-07 by Devin under the user's delegation, before any simulation: the UE 5.8.4 defaults of FSolverTimingGroup (NumSubSteps 2, NumSolverIterations 5; same as the Flesh Generator's defaults), read in U0d (api-sim.json). Time step fixed to one animation frame (1/30 s). Simulated continuously, no reset between frames or loops. Frozen.",
+   "substeps": 2,
+   "iterations": 5,
+   "fixedTimeStep": true,
+   "timeStepSeconds": "1/fps"
+  }
+ },
+ "engine": "5.8.4-58902052+++UE5+Release-5.8",
+ "dataflow": "/Game/DeformHarness/DF_Body.DF_Body",
+ "flesh": "/Game/DeformHarness/FA_Body.FA_Body"
+}

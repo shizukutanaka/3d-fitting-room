@@ -1,0 +1,15 @@
+{
+  "FileVersion": 3,
+  "EngineAssociation": "5.8",
+  "Category": "",
+  "Description": "Stage-2 body deformation reproduction for tools/deform-harness (3d-fitting-room). Plugin names UNVERIFIED against the installed engine: the editor reports any unknown name on first open.",
+  "Plugins": [
+    { "Name": "PythonScriptPlugin", "Enabled": true },
+    { "Name": "EditorScriptingUtilities", "Enabled": true },
+    { "Name": "GeometryCache", "Enabled": true },
+    { "Name": "ChaosFlesh", "Enabled": true },
+    { "Name": "MLDeformerFramework", "Enabled": true },
+    { "Name": "NeuralMorphModel", "Enabled": true },
+    { "Name": "DeformHarnessExport", "Enabled": true }
+  ]
+}

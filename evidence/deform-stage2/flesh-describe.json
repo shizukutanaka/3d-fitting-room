@@ -1,0 +1,443 @@
+{
+	"Transform":
+	{
+		"elements": 23,
+		"attributes":
+		{
+			"Transform":
+			{
+				"type": "other"
+			},
+			"BoneName":
+			{
+				"type": "FString"
+			},
+			"BoneColor":
+			{
+				"type": "other"
+			},
+			"Parent":
+			{
+				"type": "int32",
+				"nonZero": 20
+			},
+			"Children":
+			{
+				"type": "other"
+			},
+			"TransformToGeometryIndex":
+			{
+				"type": "int32",
+				"nonZero": 22
+			},
+			"SimulationType":
+			{
+				"type": "int32",
+				"nonZero": 0
+			},
+			"StatusFlags":
+			{
+				"type": "int32",
+				"nonZero": 0
+			},
+			"InitialDynamicState":
+			{
+				"type": "int32",
+				"nonZero": 0
+			},
+			"ExemplarIndex":
+			{
+				"type": "int32",
+				"nonZero": 23
+			},
+			"Level":
+			{
+				"type": "int32",
+				"nonZero": 21
+			}
+		}
+	},
+	"Vertices":
+	{
+		"elements": 1520,
+		"attributes":
+		{
+			"Vertex":
+			{
+				"type": "other"
+			},
+			"Normal":
+			{
+				"type": "other"
+			},
+			"Color":
+			{
+				"type": "other"
+			},
+			"TangentU":
+			{
+				"type": "other"
+			},
+			"TangentV":
+			{
+				"type": "other"
+			},
+			"BoneMap":
+			{
+				"type": "int32",
+				"nonZero": 1520
+			},
+			"UVLayer0":
+			{
+				"type": "other"
+			},
+			"IncidentElements":
+			{
+				"type": "other"
+			},
+			"IncidentElementsLocalIndex":
+			{
+				"type": "other"
+			},
+			"Mass":
+			{
+				"type": "float",
+				"nonZero": 1505
+			},
+			"Stiffness":
+			{
+				"type": "float",
+				"nonZero": 1520
+			},
+			"Damping":
+			{
+				"type": "float",
+				"nonZero": 0
+			},
+			"Incompressibility":
+			{
+				"type": "float",
+				"nonZero": 1520
+			},
+			"Inflation":
+			{
+				"type": "float",
+				"nonZero": 1520
+			},
+			"BoneIndices":
+			{
+				"type": "other"
+			},
+			"BoneWeights":
+			{
+				"type": "other"
+			},
+			"KinematicWeight":
+			{
+				"type": "float",
+				"nonZero": 304
+			}
+		}
+	},
+	"Faces":
+	{
+		"elements": 2136,
+		"attributes":
+		{
+			"Indices":
+			{
+				"type": "other"
+			},
+			"Visible":
+			{
+				"type": "bool",
+				"nonZero": 2136
+			},
+			"MaterialIndex":
+			{
+				"type": "int32",
+				"nonZero": 2135
+			},
+			"MaterialID":
+			{
+				"type": "int32",
+				"nonZero": 0
+			},
+			"Internal":
+			{
+				"type": "bool",
+				"nonZero": 0
+			}
+		}
+	},
+	"Geometry":
+	{
+		"elements": 1,
+		"attributes":
+		{
+			"TransformIndex":
+			{
+				"type": "int32",
+				"nonZero": 1
+			},
+			"BoundingBox":
+			{
+				"type": "other"
+			},
+			"InnerRadius":
+			{
+				"type": "float",
+				"nonZero": 1
+			},
+			"OuterRadius":
+			{
+				"type": "float",
+				"nonZero": 1
+			},
+			"VertexStart":
+			{
+				"type": "int32",
+				"nonZero": 0
+			},
+			"VertexCount":
+			{
+				"type": "int32",
+				"nonZero": 1
+			},
+			"FaceStart":
+			{
+				"type": "int32",
+				"nonZero": 0
+			},
+			"FaceCount":
+			{
+				"type": "int32",
+				"nonZero": 1
+			},
+			"TetrahedronStart":
+			{
+				"type": "int32",
+				"nonZero": 0
+			},
+			"TetrahedronCount":
+			{
+				"type": "int32",
+				"nonZero": 1
+			},
+			"GeometryLOD":
+			{
+				"type": "int32",
+				"nonZero": 0
+			}
+		}
+	},
+	"Material":
+	{
+		"elements": 1,
+		"attributes":
+		{
+			"Sections":
+			{
+				"type": "other"
+			}
+		}
+	},
+	"ConvexProperties":
+	{
+		"elements": 1,
+		"attributes":
+		{
+			"TransformGroupIndex":
+			{
+				"type": "int32",
+				"nonZero": 1
+			},
+			"Enable":
+			{
+				"type": "bool",
+				"nonZero": 1
+			},
+			"FractionRemove":
+			{
+				"type": "float",
+				"nonZero": 1
+			},
+			"SimplificationThreshold":
+			{
+				"type": "float",
+				"nonZero": 1
+			},
+			"CanExceedFraction":
+			{
+				"type": "float",
+				"nonZero": 1
+			},
+			"RemoveOverlapsMethod":
+			{
+				"type": "int32",
+				"nonZero": 1
+			},
+			"RemoveOverlapsShrinkPercent":
+			{
+				"type": "float",
+				"nonZero": 0
+			}
+		}
+	},
+	"ProximityProperties":
+	{
+		"elements": 0,
+		"attributes":
+		{
+			"DetectionMethod":
+			{
+				"type": "int32",
+				"nonZero": 0
+			},
+			"DistanceThreshold":
+			{
+				"type": "float",
+				"nonZero": 0
+			},
+			"AsConnectionGraph":
+			{
+				"type": "bool",
+				"nonZero": 0
+			},
+			"ContactMethod":
+			{
+				"type": "other"
+			},
+			"RequireContactAmount":
+			{
+				"type": "float",
+				"nonZero": 0
+			},
+			"ConnectionGraphContactAmount":
+			{
+				"type": "other"
+			}
+		}
+	},
+	"Tetrahedral":
+	{
+		"elements": 4975,
+		"attributes":
+		{
+			"Tetrahedron":
+			{
+				"type": "other"
+			}
+		}
+	},
+	"Kinematics":
+	{
+		"elements": 21,
+		"attributes":
+		{
+			"Binding":
+			{
+				"type": "int32",
+				"nonZero": 20
+			},
+			"BindingToGroup":
+			{
+				"type": "FString"
+			}
+		}
+	},
+	"TransformSource":
+	{
+		"elements": 1,
+		"attributes":
+		{
+			"Name":
+			{
+				"type": "FString",
+				"values": [
+					"Body_Skeleton"
+				]
+			},
+			"GuidID":
+			{
+				"type": "FString",
+				"values": [
+					"020AE41F408A6B5AAEBAF88F8B505832"
+				]
+			},
+			"Roots":
+			{
+				"type": "other"
+			},
+			"SkeletalMeshName":
+			{
+				"type": "FString",
+				"values": [
+					"Body"
+				]
+			}
+		}
+	},
+	"WeightedBound_Vertices":
+	{
+		"elements": 21,
+		"attributes":
+		{
+			"Index":
+			{
+				"type": "other"
+			},
+			"Weights":
+			{
+				"type": "other"
+			},
+			"BoneIndex":
+			{
+				"type": "int32",
+				"nonZero": 18
+			},
+			"LocalPosition":
+			{
+				"type": "other"
+			}
+		}
+	},
+	"MeshBindings":
+	{
+		"elements": 1,
+		"attributes":
+		{
+			"MeshId":
+			{
+				"type": "FString",
+				"values": [
+					"TetrahedralBindings:TetMeshIdx:0:Body:0"
+				]
+			}
+		}
+	},
+	"TetrahedralBindings:TetMeshIdx:0:Body:0":
+	{
+		"elements": 7231,
+		"attributes":
+		{
+			"Parents":
+			{
+				"type": "other"
+			},
+			"Weights":
+			{
+				"type": "other"
+			},
+			"Offsets":
+			{
+				"type": "other"
+			},
+			"Mask":
+			{
+				"type": "float",
+				"nonZero": 4472
+			}
+		}
+	}
+}

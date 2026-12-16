@@ -1,0 +1,31 @@
+{
+ "kind": "candidate",
+ "method": {
+  "name": "UE ML Deformer, Neural Morph Model (LOCAL)",
+  "version": "5.8.4-58902052+++UE5+Release-5.8",
+  "settings": {
+   "$comment": "Epic doc ranges: iterations 1000-3000 for in-development, 10k+ for final; morph targets per bone 6 default range not stated. Values below are fixed here, not tuned.",
+   "mode": "LOCAL",
+   "num_iterations": 10000,
+   "batch_size": 128,
+   "local_num_morph_targets_per_bone": 6,
+   "local_num_hidden_layers": 1,
+   "local_num_neurons_per_layer": 6
+  }
+ },
+ "trainingSegments": [
+  1,
+  2,
+  3,
+  4,
+  5,
+  6
+ ],
+ "trainingRandom": {
+  "frames": 15000,
+  "seed": 1,
+  "minDistance": 0.2,
+  "generator": "tools/deform-harness/training-poses.mjs"
+ },
+ "reproSteps": "tools/deform-harness/ue/RUNBOOK.md U5-U9"
+}

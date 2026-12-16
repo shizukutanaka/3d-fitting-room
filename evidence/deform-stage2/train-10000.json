@@ -1,0 +1,11 @@
+{
+ "asset": "/Game/DeformHarness/MLD_Body",
+ "iterations": 10000,
+ "frozenIterations": 10000,
+ "timingRun": false,
+ "engine": "5.8.4-58902052+++UE5+Release-5.8",
+ "startedAt": "2026-12-07T17:10:44+0900",
+ "trainingDevice": "NVIDIA RTX A2000 12GB",
+ "seconds": 253.3,
+ "ok": true
+}
