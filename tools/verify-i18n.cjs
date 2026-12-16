@@ -1,8 +1,8 @@
 // Headless verification of the eight-language UI (WORLD-CLASS.md
 // M8) and the adult/fictional principle's visibility (M9) in
 // Electron against the production build:
-//   - the principle note stands in the footer with no action at
-//     all, in every one of the eight languages, switched through
+//   - the short principle stays visible above the stage, with the
+//     full version in the footer, in all eight languages switched through
 //     the real language picker;
 //   - the same note heads the character tab;
 //   - the same note is rendered on the VR panel's extras page
@@ -98,19 +98,33 @@ async function main() {
   );
   results.checks.pickerHasAll8 = LANGS.every((l) => results.checks.pickerOptions.includes(l));
 
-  // 2. M9 on the flat surface: the footer principle, per language,
-  //    readable with zero actions after picking the language.
+  // 2. A fresh mobile visit must show the stage, start and photo
+  // controls without scrolling, even with a translated header.
+  win.setContentSize(390, 844);
+  results.checks.mobile = {};
   results.checks.footerPrinciple = {};
   for (const lang of LANGS) {
     await setLanguage(win, lang);
     const state = await win.webContents.executeJavaScript(
       `({
          text: document.getElementById('footer-principle').textContent,
+         short: document.getElementById('stage-note').textContent.toLowerCase(),
+         layout: (() => {
+           const rect = id => document.getElementById(id).getBoundingClientRect();
+           const stage = rect('gl'), panel = rect('panel'), shelf = rect('shelf');
+           const start = rect('btn-onboarding-start'), photo = rect('btn-photo');
+           return stage.height > innerHeight * 0.35 && stage.bottom <= panel.top + 1 &&
+             Math.abs(panel.bottom - innerHeight) < 1 &&
+             start.height > 0 && start.top >= shelf.top && start.bottom <= shelf.bottom &&
+             photo.height > 0 && photo.top >= shelf.bottom && photo.bottom <= innerHeight;
+         })(),
          docLang: document.documentElement.lang,
          firstTab: document.querySelector('#tabs button')?.textContent ?? '',
        })`,
     );
     const [fictional, adult] = MARKERS[lang];
+    results.checks.mobile[lang] = state.layout &&
+      state.short.includes(fictional.toLowerCase()) && state.short.includes(adult.toLowerCase());
     results.checks.footerPrinciple[lang] =
       state.docLang === lang &&
       state.text.includes(fictional) &&
@@ -119,6 +133,7 @@ async function main() {
   }
 
   // 3. M9 at the head of the character tab (Japanese).
+  win.setContentSize(1100, 850);
   await setLanguage(win, 'ja');
   await win.webContents.executeJavaScript(
     `[...document.querySelectorAll('#tabs button')]
@@ -170,6 +185,7 @@ async function main() {
 
   const bools = [
     results.checks.pickerHasAll8,
+    ...LANGS.map((l) => results.checks.mobile[l]),
     ...LANGS.map((l) => results.checks.footerPrinciple[l]),
     results.checks.characterTabPrinciple,
     results.checks.vrNoteJaOk,

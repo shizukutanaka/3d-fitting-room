@@ -1110,21 +1110,62 @@ function chip(label: string, selected: boolean, onClick: () => void): HTMLButton
   return b;
 }
 
+const tabs = document.getElementById('tabs')!;
+const prevCategory = document.getElementById('prev-category')!;
+const nextCategory = document.getElementById('next-category')!;
+const tabButtons = TABS.map(({ id }) => {
+  const button = el('button');
+  button.type = 'button';
+  button.addEventListener('click', () => selectCategory(id));
+  tabs.append(button);
+  return button;
+});
+
+function adjacentTab(step: number) {
+  const index = TABS.findIndex(({ id }) => id === activeTab);
+  return TABS[(index + step + TABS.length) % TABS.length];
+}
+
+function selectCategory(id: TabId): void {
+  if (!document.getElementById('onboarding')!.hidden) dismissOnboarding();
+  activeTab = id;
+  renderTabs();
+  renderOptions();
+  document.getElementById('shelf')!.scrollTop = 0;
+}
+
+prevCategory.addEventListener('click', () => selectCategory(adjacentTab(-1).id));
+nextCategory.addEventListener('click', () => selectCategory(adjacentTab(1).id));
+tabs.addEventListener('keydown', (event) => {
+  const index = tabButtons.findIndex((button) => button === event.target);
+  if (index < 0) return;
+  let next: number;
+  switch (event.key) {
+    case 'ArrowLeft': next = (index + TABS.length - 1) % TABS.length; break;
+    case 'ArrowRight': next = (index + 1) % TABS.length; break;
+    case 'Home': next = 0; break;
+    case 'End': next = TABS.length - 1; break;
+    default: return;
+  }
+  event.preventDefault();
+  tabButtons[next].focus();
+  selectCategory(TABS[next].id);
+});
+
+function revealSelectedTab(): void {
+  tabs.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+new ResizeObserver(revealSelectedTab).observe(tabs);
+
 function renderTabs(): void {
-  const nav = document.getElementById('tabs')!;
-  nav.replaceChildren(
-    ...TABS.map(({ id, key }) => {
-      const b = el('button', undefined, t(key)) as HTMLButtonElement;
-      b.type = 'button';
-      b.setAttribute('aria-pressed', String(activeTab === id));
-      b.addEventListener('click', () => {
-        activeTab = id;
-        renderTabs();
-        renderOptions();
-      });
-      return b;
-    }),
-  );
+  TABS.forEach(({ id, key }, index) => {
+    const button = tabButtons[index];
+    button.textContent = t(key);
+    button.setAttribute('aria-pressed', String(id === activeTab));
+  });
+  prevCategory.setAttribute('aria-label', '‹ ' + t(adjacentTab(-1).key));
+  nextCategory.setAttribute('aria-label', '› ' + t(adjacentTab(1).key));
+  revealSelectedTab();
 }
 
 function renderOptions(): void {
@@ -2012,12 +2053,14 @@ try {
   document.getElementById('onboarding')!.hidden = false;
 }
 renderOnboarding();
-document.getElementById('btn-onboarding-start')!.addEventListener('click', dismissOnboarding);
+document.getElementById('btn-onboarding-start')!.addEventListener('click', () => {
+  selectCategory('tops');
+  tabs.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus();
+});
 
 function applyStaticTexts(): void {
   document.getElementById('app-title')!.textContent = t('app.title');
-  document.getElementById('working-title')!.textContent = t('app.workingTitle');
-  document.getElementById('tagline')!.textContent = t('app.tagline');
+  document.getElementById('stage-note')!.textContent = t('principle.short');
   document.getElementById('footer-note')!.textContent = t('footer.note');
   document.getElementById('footer-principle')!.textContent = t('principle.note');
   document.getElementById('btn-photo')!.textContent = t('ui.savePhoto');
@@ -2029,7 +2072,9 @@ function applyStaticTexts(): void {
   document.getElementById('btn-qr-close')!.textContent = t('ui.close');
   document.getElementById('btn-random')!.textContent = t('ui.random');
   document.getElementById('btn-spin')!.textContent = t('ui.spin');
-  document.getElementById('btn-reset-view')!.textContent = t('ui.resetView');
+  const resetView = document.getElementById('btn-reset-view')!;
+  resetView.title = t('ui.resetView');
+  resetView.setAttribute('aria-label', resetView.title);
   renderSoundButton();
   renderOnboarding();
   const langSelect = document.getElementById('lang-select') as HTMLSelectElement;
@@ -2286,7 +2331,8 @@ document.addEventListener('click', (event) => {
   renderVrButton();
 });
 
-window.addEventListener('resize', () => stage.resize());
+// The stage can change size without a window resize (e.g. translated header).
+new ResizeObserver(() => stage.resize()).observe(canvas);
 
 // A fresh device (or one whose history starts with this
 // version) opens its edit history with the person on stage:
@@ -3062,6 +3108,7 @@ const bridge: FittingRoomBridge = {
   getDiagnostics: () => ({ shown: diagShown, log: [...diag.log()] }),
   setDiagnostics: (on) => setDiagShown(on),
   viewVrPanel: () => {
+    if (vrRig) vrRig.panel.group.visible = true;
     stage.camera.position.set(0.55, 1.6, 1.85);
     stage.controls.target.set(-1.35, 1.25, -0.45);
     stage.controls.update();

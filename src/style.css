@@ -1,19 +1,24 @@
 :root {
   --ink: #37312b;
-  --ink-soft: #8d7c68;
-  --accent: #9c6b30;
+  --ink-soft: #6d5e50;
+  --accent: #875722;
   --accent-soft: #ecdfc9;
-  --panel: rgba(255, 255, 255, 0.88);
+  --panel: #fffcf7;
   --chip: #ffffff;
   --radius: 16px;
 }
 
-html,
-body {
+html {
   height: 100%;
 }
 
 body {
+  display: grid;
+  height: 100%;
+  height: 100dvh;
+  grid-template-areas: "header" "stage" "panel";
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) 46%;
   margin: 0;
   font-family: "Hiragino Sans", "Noto Sans JP",
     system-ui, sans-serif;
@@ -23,8 +28,9 @@ body {
 }
 
 #gl {
-  position: fixed;
-  inset: 0;
+  grid-area: stage;
+  min-width: 0;
+  min-height: 0;
   width: 100%;
   height: 100%;
   display: block;
@@ -32,46 +38,38 @@ body {
 }
 
 #hud-top {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
+  grid-area: header;
   display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  padding: 14px 16px;
-  pointer-events: none;
+  gap: 8px;
+  align-items: center;
+  padding: calc(8px + env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left));
+  background: var(--panel);
 }
 
-#hud-top > * {
-  pointer-events: auto;
+.brand {
+  flex: 1;
+  min-width: 0;
+}
+
+button:focus-visible, a:focus-visible, select:focus-visible {
+  outline: 3px solid #226587;
+  outline-offset: -3px;
 }
 
 .brand h1 {
   margin: 0;
-  font-size: 26px;
-  letter-spacing: 0.04em;
-  text-shadow: 0 2px 0 rgba(255, 255, 255, 0.8);
-}
-
-.brand .badge {
-  display: inline-block;
-  margin-left: 6px;
-  padding: 1px 8px;
-  font-size: 11px;
-  color: var(--ink-soft);
-  background: rgba(255, 255, 255, 0.75);
-  border-radius: 999px;
-  vertical-align: super;
+  font-size: clamp(16px, 3vw, 22px);
 }
 
 .brand p {
   margin: 2px 0 0;
-  font-size: 12.5px;
+  font-size: 12px;
   color: var(--ink-soft);
 }
 
-#lang-select {
+#btn-reset-view, #lang-select {
+  min-height: 42px;
+  max-width: 32%;
   border: 2px solid var(--accent-soft);
   background: var(--panel);
   color: var(--ink);
@@ -79,6 +77,11 @@ body {
   padding: 6px 10px;
   font-weight: 700;
   cursor: pointer;
+}
+
+#btn-reset-view {
+  display: grid;
+  place-items: center;
 }
 
 /* Loading screen: covers the stage until the mannequin is loaded
@@ -135,40 +138,49 @@ body {
 }
 
 #panel {
-  position: fixed;
-  left: 50%;
-  transform: translateX(-50%);
-  bottom: 10px;
-  width: min(680px, calc(100vw - 16px));
+  grid-area: panel;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 0;
   background: var(--panel);
-  backdrop-filter: blur(10px);
-  border-radius: 22px;
-  padding: 12px 14px 10px;
-  box-shadow: 0 10px 34px rgba(90, 70, 40, 0.22);
-  max-height: calc(100dvh - 20px);
+  padding: 0 max(12px, env(safe-area-inset-right)) env(safe-area-inset-bottom) max(12px, env(safe-area-inset-left));
+}
+
+#shelf {
   overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 12px 4px;
+  overflow-wrap: anywhere;
+}
+
+#categories {
+  display: flex;
+  border-bottom: 1px solid var(--accent-soft);
+}
+
+#categories > button {
+  flex: 0 0 36px;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font-size: 26px;
+  cursor: pointer;
 }
 
 #tabs {
-  position: sticky;
-  top: -12px;
-  z-index: 1;
-  margin-top: -12px;
-  padding-top: 12px;
-  background: var(--panel);
+  flex: 1;
   display: flex;
-  gap: 6px;
+  gap: 4px;
   overflow-x: auto;
-  padding-bottom: 8px;
-  scrollbar-width: none;
-}
-
-#tabs::-webkit-scrollbar {
-  display: none;
+  padding: 6px 0;
+  scrollbar-width: thin;
+  scrollbar-color: #ba9b75 transparent;
 }
 
 #tabs button {
   flex: 1 0 auto;
+  min-height: 40px;
   border: none;
   background: transparent;
   color: var(--ink-soft);
@@ -190,9 +202,13 @@ body {
   flex-wrap: wrap;
   gap: 8px;
   min-height: 42px;
-  max-height: min(52dvh, 480px);
-  overflow-y: auto;
   align-items: center;
+}
+
+#options > *, .seed-row > *, .chat-row > * {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
 .length-note {
@@ -311,17 +327,29 @@ body {
 #actions {
   display: flex;
   gap: 8px;
-  margin-top: 10px;
+  margin-top: 16px;
+  border-top: 1px solid var(--accent-soft);
+  padding-top: 16px;
   flex-wrap: wrap;
 }
 
+#quick-actions {
+  display: flex;
+  gap: 6px;
+  padding: 8px 0;
+  border-top: 1px solid var(--accent-soft);
+}
+
+#quick-actions button,
 #actions button,
 #actions a {
   border: 2px solid var(--accent-soft);
   background: var(--chip);
   color: var(--ink);
   border-radius: 999px;
-  padding: 9px 16px;
+  min-height: 42px;
+  padding: 8px 12px;
+  box-sizing: border-box;
   font-size: 14px;
   font-weight: 700;
   cursor: pointer;
@@ -331,6 +359,13 @@ body {
   justify-content: center;
 }
 
+#quick-actions button {
+  min-width: 0;
+  padding-inline: 8px;
+  overflow-wrap: anywhere;
+}
+
+#quick-actions button:disabled,
 #actions button:disabled {
   opacity: 0.45;
   cursor: default;
@@ -341,11 +376,11 @@ body {
   display: none;
 }
 
-#actions button.primary {
+#quick-actions button.primary {
   background: var(--accent);
   border-color: var(--accent);
   color: #fff;
-  flex: 1 0 auto;
+  flex: 1 1 auto;
 }
 
 #actions button[aria-pressed="true"] {
@@ -360,9 +395,7 @@ body {
   text-align: center;
 }
 
-/* The adult/fictional principle, always on the surface
-   (WORLD-CLASS.md M9): visible without any action, in the
-   current language, above the fine print. */
+/* Full version of the short principle in the header. */
 #footer-principle {
   margin: 10px 2px 0;
   font-size: 12px;
@@ -566,17 +599,26 @@ body {
   display: block;
 }
 
-@media (min-width: 900px) {
-  #panel {
-    left: auto;
-    right: 18px;
-    transform: none;
-    bottom: 18px;
-    width: 400px;
-    max-height: calc(100dvh - 36px);
+@media (min-width: 560px) and (orientation: landscape) {
+  body {
+    grid-template-areas: "header header" "stage panel";
+    grid-template-columns: minmax(0, 1fr) clamp(300px, 38vw, 448px);
+    grid-template-rows: auto minmax(0, 1fr);
   }
-  .brand h1 {
-    font-size: 32px;
+  #panel {
+    padding-left: 14px;
+    border-top: 1px solid var(--accent-soft);
+  }
+}
+
+@media (min-width: 900px) and (min-height: 660px) and (orientation: landscape) {
+  #categories > button {
+    display: none;
+  }
+
+  #tabs {
+    flex-wrap: wrap;
+    padding: 12px 0;
   }
 }
 
@@ -591,6 +633,9 @@ body {
   background: rgba(30, 24, 18, 0.45);
 }
 .calib-dialog {
+  box-sizing: border-box;
+  max-height: 95dvh;
+  overflow-y: auto;
   max-width: 420px;
   width: calc(100% - 32px);
   background: var(--panel, #fff);
@@ -632,36 +677,36 @@ body {
 
 /* First-visit orientation (WORLD-CLASS M4): one small card,
    dismissible in one action, never blocking the stage again. */
-#onboarding {
-  position: fixed;
-  left: 18px;
-  bottom: 18px;
-  z-index: 40;
-  max-width: min(390px, calc(100vw - 36px));
+.onboarding-card {
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  border-radius: var(--radius);
+  background: #f4ecdf;
 }
 
-.onboarding-card {
-  padding: 16px 18px;
-  border: 2px solid var(--accent-soft);
-  border-radius: var(--radius);
-  background: var(--panel);
-  box-shadow: 0 12px 34px rgba(55, 49, 43, 0.18);
-  backdrop-filter: blur(8px);
+.onboarding-card:not([hidden]) {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 6px;
 }
 
 .onboarding-card h2 {
-  margin: 0 0 7px;
+  margin: 0;
   font-size: 17px;
 }
 
 .onboarding-card p {
-  margin: 0 0 12px;
+  grid-column: 1 / -1;
+  margin: 0;
   font-size: 13.5px;
   line-height: 1.5;
   color: var(--ink-soft);
 }
 
 .onboarding-card button {
+  grid-area: 1 / 2;
+  min-height: 40px;
   border: 2px solid var(--accent);
   border-radius: 999px;
   padding: 8px 15px;
@@ -683,6 +728,9 @@ body {
 }
 #qr-overlay[hidden] { display: none; }
 .qr-card {
+  box-sizing: border-box;
+  max-height: 95dvh;
+  overflow-y: auto;
   width: min(360px, calc(100vw - 32px));
   padding: 18px;
   border: 2px solid var(--accent-soft);
@@ -692,6 +740,6 @@ body {
   box-shadow: 0 16px 44px rgba(55, 49, 43, 0.25);
 }
 .qr-card h2 { margin: 0 0 12px; font-size: 18px; }
-.qr-card img { width: 260px; height: 260px; max-width: 100%; image-rendering: pixelated; }
+.qr-card img { width: 260px; height: auto; max-width: 100%; image-rendering: pixelated; }
 .qr-card p { overflow-wrap: anywhere; font-size: 11px; color: var(--ink-soft); }
 .qr-card button { border: 2px solid var(--accent); border-radius: 999px; padding: 8px 16px; background: var(--accent); color: #fff; font-weight: 700; }

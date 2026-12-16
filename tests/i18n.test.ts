@@ -46,10 +46,12 @@ describe('i18n dictionaries', () => {
     };
     for (const lang of LANGS) {
       setLang(lang);
-      const note = t('principle.note');
       const [fictional, adult] = markers[lang];
-      expect(note, `${lang} fictional`).toContain(fictional);
-      expect(note, `${lang} adult`).toContain(adult);
+      for (const key of ['principle.short', 'principle.note'] as const) {
+        const note = t(key).toLocaleLowerCase();
+        expect(note, `${lang} fictional`).toContain(fictional.toLocaleLowerCase());
+        expect(note, `${lang} adult`).toContain(adult.toLocaleLowerCase());
+      }
     }
   });
 

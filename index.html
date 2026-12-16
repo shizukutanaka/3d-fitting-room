@@ -21,42 +21,50 @@
 <header id="hud-top">
   <div class="brand">
     <h1 id="app-title">3D試着室</h1>
-    <span id="working-title" class="badge"></span>
-    <p id="tagline"></p>
+    <p id="stage-note"></p>
   </div>
+  <button type="button" id="btn-reset-view">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+      <path d="M3 9V3m0 6h6M3 9a9 9 0 1 1 0 6"/>
+    </svg>
+  </button>
   <select id="lang-select" aria-label="Language"></select>
 </header>
 
 <div id="toast" role="status" hidden></div>
 
-<div id="onboarding" role="dialog" aria-modal="false" aria-labelledby="onboarding-title" hidden>
-  <div class="onboarding-card">
-    <h2 id="onboarding-title"></h2>
-    <p id="onboarding-body"></p>
-    <button id="btn-onboarding-start" type="button" class="primary"></button>
-  </div>
-</div>
-
 <main id="panel">
-  <nav id="tabs" aria-label="Categories"></nav>
-  <div id="options"></div>
-  <div id="actions">
-    <button id="btn-photo" type="button" class="primary"></button>
-    <button id="btn-video" type="button"></button>
-    <button id="btn-vr" type="button" hidden></button>
-    <a id="btn-web-launch" target="_blank" rel="noopener noreferrer" hidden></a>
+  <div id="categories">
+    <button type="button" id="prev-category">‹</button>
+    <nav id="tabs" aria-label="Categories"></nav>
+    <button type="button" id="next-category">›</button>
+  </div>
+  <div id="shelf">
+    <section id="onboarding" class="onboarding-card" aria-labelledby="onboarding-title" hidden>
+      <h2 id="onboarding-title"></h2>
+      <p id="onboarding-body"></p>
+      <button id="btn-onboarding-start" type="button" class="primary"></button>
+    </section>
+    <div id="options"></div>
+    <div id="actions">
+      <button id="btn-vr" type="button" hidden></button>
+      <a id="btn-web-launch" target="_blank" rel="noopener noreferrer" hidden></a>
+      <button id="btn-video" type="button"></button>
+      <button id="btn-copy-link" type="button"></button>
+      <button id="btn-qr-link" type="button"></button>
+      <button id="btn-random" type="button"></button>
+      <button id="btn-sound" type="button" aria-pressed="true"></button>
+      <button id="btn-spin" type="button" aria-pressed="false"></button>
+    </div>
+    <p id="vr-note" hidden></p>
+    <p id="footer-principle"></p>
+    <p id="footer-note"></p>
+  </div>
+  <div id="quick-actions">
     <button id="btn-undo" type="button" disabled></button>
     <button id="btn-redo" type="button" disabled></button>
-    <button id="btn-copy-link" type="button"></button>
-    <button id="btn-qr-link" type="button"></button>
-    <button id="btn-random" type="button"></button>
-    <button id="btn-sound" type="button" aria-pressed="true"></button>
-    <button id="btn-spin" type="button" aria-pressed="false"></button>
-    <button id="btn-reset-view" type="button"></button>
+    <button id="btn-photo" type="button" class="primary"></button>
   </div>
-  <p id="vr-note" hidden></p>
-  <p id="footer-principle"></p>
-  <p id="footer-note"></p>
 </main>
 
 <div id="qr-overlay" role="dialog" aria-modal="true" aria-labelledby="qr-title" hidden>

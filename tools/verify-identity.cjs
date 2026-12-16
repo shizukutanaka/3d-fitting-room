@@ -221,7 +221,7 @@ async function main() {
   );
   // panel evidence: scroll the roster/history into view
   await win.webContents.executeJavaScript(
-    `(() => { const o = document.getElementById('options'); o.scrollTop = o.scrollHeight; })()`,
+    `document.querySelector('.history-load')?.scrollIntoView({ block: 'center' })`,
   );
   await sleep(1200);
   const panelShot = await win.webContents.capturePage();

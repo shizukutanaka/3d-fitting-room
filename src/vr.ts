@@ -925,6 +925,9 @@ const STICK_TRIGGER = 0.7;
 
 export function createVrRig(stage: StageLike, host: VrHost): VrRig {
   const panel = new VrPanel();
+  panel.group.visible = false;
+  stage.renderer.xr.addEventListener('sessionstart', () => { panel.group.visible = true; });
+  stage.renderer.xr.addEventListener('sessionend', () => { panel.group.visible = false; });
   stage.scene.add(panel.group);
 
   const categories = buildVrCategories();
