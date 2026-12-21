@@ -6,6 +6,7 @@
 // core loop (DESIGN.md §21). The list lives in localStorage;
 // exporting a backup is an explicit, local download.
 
+import { selectedAdditions } from './backupSelection';
 import {
   DEFAULT_OUTFIT,
   isDress,
@@ -249,9 +250,13 @@ function decodeBackup(text: string): NamedLook[] | null {
 
 type LookRestoreResult = { status: 'saved'; looks: SavedLook[] } | { status: 'changed' | 'error' };
 type LookRestorePlan =
-  | { status: 'invalid' | 'error' | 'unchanged' }
-  | { status: 'full'; needed: number }
-  | { status: 'ready'; additions: NamedLook[]; commit: () => LookRestoreResult };
+  | { status: 'invalid' | 'error' | 'unchanged' | 'full' }
+  | {
+      status: 'ready';
+      additions: NamedLook[];
+      capacity: number;
+      commit: (selected?: ReadonlySet<number>) => LookRestoreResult;
+    };
 
 /** Confirm exactly the previewed additions or write nothing. */
 export function planLookRestore(text: string, storage: Storage): LookRestorePlan {
@@ -274,16 +279,19 @@ export function planLookRestore(text: string, storage: Storage): LookRestorePlan
     else unmatched.splice(index, 1);
   }
   if (!additions.length) return { status: 'unchanged' };
-  const needed = existing.length + additions.length - LOOKS_MAX;
-  if (needed > 0) return { status: 'full', needed };
+  const capacity = LOOKS_MAX - existing.length;
+  if (capacity <= 0) return { status: 'full' };
   return {
     status: 'ready',
     additions,
-    commit() {
+    capacity,
+    commit(selected) {
+      const chosen = selectedAdditions(additions, capacity, selected);
+      if (!chosen) return { status: 'error' };
       try {
         if (storage.getItem(LOOKS_STORAGE_KEY) !== snapshot) return { status: 'changed' };
         const updatedAt = Date.now();
-        const added = additions.map(item => ({ ...item, id: makeLookId(), updatedAt }));
+        const added = chosen.map(item => ({ ...item, id: makeLookId(), updatedAt }));
         const looks = [...added, ...existing];
         storage.setItem(LOOKS_STORAGE_KEY, JSON.stringify(looks));
         return { status: 'saved', looks };

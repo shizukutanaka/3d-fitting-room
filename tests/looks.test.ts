@@ -150,12 +150,39 @@ describe('named look backups', () => {
     expect(to.length).toBe(0);
   });
 
-  it('reports missing slots after matching and never partially imports', () => {
+  it('accepts only explicit selections that fit after matching existing looks', () => {
     const to = new FakeStorage();
     for (let i = 0; i < LOOKS_MAX - 1; i++) save(to, String(i));
     const before = to.getItem(LOOKS_STORAGE_KEY);
-    expect(planLookRestore(backup('0', 'A', 'B', 'C'), to)).toEqual({ status: 'full', needed: 2 });
+    const file = backup('0', 'A', 'B', 'C');
+    const plan = planLookRestore(file, to);
+    if (plan.status !== 'ready') throw Error(plan.status);
+    expect(plan.capacity).toBe(1);
+    expect(plan.additions.map(l => l.name)).toEqual(['C', 'B', 'A']);
+    expect(plan.commit().status).toBe('error');
+    for (const indices of [[], [0, 1], [3]]) expect(plan.commit(new Set(indices)).status).toBe('error');
     expect(to.getItem(LOOKS_STORAGE_KEY)).toBe(before);
+    const existing = loadLooks(to);
+    expect(plan.commit(new Set([1])).status).toBe('saved');
+    expect(loadLooks(to)[0].name).toBe('B');
+    expect(loadLooks(to).slice(1)).toEqual(existing);
+    expect(planLookRestore(file, to)).toEqual({ status: 'full' });
+  });
+
+  it('selects same-name variants by row and refuses a stale confirmation', () => {
+    const from = new FakeStorage();
+    const to = new FakeStorage();
+    save(from, 'Autumn', DEFAULT_OUTFIT);
+    save(from, 'Autumn');
+    const file = exportLooks(from)!;
+    const plan = planLookRestore(file, to);
+    if (plan.status !== 'ready') throw Error(plan.status);
+    expect(plan.commit(new Set([1])).status).toBe('saved');
+    expect(plan.commit(new Set([0])).status).toBe('changed');
+    expect(loadLooks(to).map(e => e.look)).toEqual([lookOf(DEFAULT_OUTFIT)]);
+    const again = planLookRestore(file, to);
+    if (again.status !== 'ready') throw Error(again.status);
+    expect(again.additions).toEqual([{ name: 'Autumn', look: lookOf(dressed) }]);
   });
 
   it('preserves other tab changes, unreadable storage and prior looks on write failure', () => {

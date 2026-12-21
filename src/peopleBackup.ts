@@ -1,3 +1,4 @@
+import { selectedAdditions } from './backupSelection';
 import { DEFAULT_OUTFIT } from './outfit';
 import { MAX_ROSTER_ENTRIES, currentEntry, makeEntry, type Roster, type RosterEntry } from './roster';
 import { decodeSeed, encodeSeed } from './seed';
@@ -14,9 +15,14 @@ export function exportPeople(roster: Roster): string {
 }
 
 type RestorePlan =
-  | { status: 'invalid' | 'unchanged' }
-  | { status: 'full'; needed: number }
-  | { status: 'ready'; next: Roster; additions: RosterEntry[]; replacesStarter: boolean };
+  | { status: 'invalid' | 'unchanged' | 'full' }
+  | {
+      status: 'ready';
+      additions: RosterEntry[];
+      capacity: number;
+      replacesStarter: boolean;
+      apply: (selected?: ReadonlySet<number>) => Roster | null;
+    };
 
 /** Plan a whole import before changing anything. Match each existing slot
  *  at most once: two intentionally identical people survive a round trip,
@@ -58,10 +64,17 @@ export function planRestore(roster: Roster, text: string): RestorePlan {
   // A new device already has one default mannequin. Allow restoring all
   // 50 people there, with explicit confirmation of the replacement.
   const replacesStarter = starter && unmatched.length === 1;
-  const entries = replacesStarter ? additions : [...roster.entries, ...additions];
-  if (entries.length > MAX_ROSTER_ENTRIES) {
-    return { status: 'full', needed: entries.length - MAX_ROSTER_ENTRIES };
-  }
-  const currentId = starter ? first!.id : roster.currentId;
-  return { status: 'ready', next: { entries, currentId }, additions, replacesStarter };
+  const kept = replacesStarter ? [] : roster.entries;
+  const capacity = MAX_ROSTER_ENTRIES - kept.length;
+  if (capacity <= 0) return { status: 'full' };
+  return {
+    status: 'ready', additions, capacity, replacesStarter,
+    apply(selected) {
+      const chosen = selectedAdditions(additions, capacity, selected);
+      if (!chosen) return null;
+      // Never activate an unchecked person on a fresh device.
+      const currentId = starter && first?.id !== roster.currentId ? chosen[0].id : roster.currentId;
+      return { entries: [...kept, ...chosen], currentId };
+    },
+  };
 }

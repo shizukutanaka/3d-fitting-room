@@ -110,6 +110,10 @@
 <dialog id="backup-dialog" class="confirmation-dialog" aria-labelledby="backup-title" aria-describedby="backup-summary">
   <h2 id="backup-title"></h2>
   <p id="backup-summary"></p>
+  <div id="backup-selection" hidden>
+    <label><input type="checkbox" id="backup-all"> <span id="backup-all-label"></span></label>
+    <span id="backup-count" role="status"></span>
+  </div>
   <ol id="backup-items" tabindex="0"></ol>
   <div>
     <button type="button" class="chip" id="backup-cancel" autofocus></button>

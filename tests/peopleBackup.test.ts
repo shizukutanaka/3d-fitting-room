@@ -27,11 +27,12 @@ describe('portable people backups', () => {
     expect(plan.status).toBe('ready');
     if (plan.status !== 'ready') return;
     expect(plan.replacesStarter).toBe(true);
-    expect(currentEntry(plan.next).seed).toBe(currentEntry(source).seed);
-    expect(plan.next.entries).toHaveLength(MAX_ROSTER_ENTRIES);
-    expect(exportPeople(plan.next)).toEqual(backup);
-    expect(plan.next.entries.every(e => !source.entries.some(s => s.id === e.id))).toBe(true);
-    expect(planRestore(plan.next, backup)).toEqual({ status: 'unchanged' });
+    const next = plan.apply()!;
+    expect(currentEntry(next).seed).toBe(currentEntry(source).seed);
+    expect(next.entries).toHaveLength(MAX_ROSTER_ENTRIES);
+    expect(exportPeople(next)).toEqual(backup);
+    expect(next.entries.every(e => !source.entries.some(s => s.id === e.id))).toBe(true);
+    expect(planRestore(next, backup)).toEqual({ status: 'unchanged' });
   });
 
   it('keeps local selection and same-name variants, preserving intentional duplicates once', () => {
@@ -45,9 +46,10 @@ describe('portable people backups', () => {
     if (plan.status !== 'ready') return;
     expect(plan.replacesStarter).toBe(false);
     expect(plan.additions).toHaveLength(2);
-    expect(currentEntry(plan.next)).toEqual(currentEntry(local));
-    expect(plan.next.entries.slice(0, 2)).toEqual(before.entries);
-    expect(planRestore(plan.next, backup)).toEqual({ status: 'unchanged' });
+    const next = plan.apply()!;
+    expect(currentEntry(next)).toEqual(currentEntry(local));
+    expect(next.entries.slice(0, 2)).toEqual(before.entries);
+    expect(planRestore(next, backup)).toEqual({ status: 'unchanged' });
     expect(local).toEqual(before);
   });
 
@@ -58,15 +60,38 @@ describe('portable people backups', () => {
     expect(plan.status).toBe('ready');
     if (plan.status !== 'ready') return;
     expect(plan.replacesStarter).toBe(false);
-    expect(plan.next.entries[0]).toBe(local.entries[0]);
-    expect(currentEntry(plan.next).seed).toBe(currentEntry(source).seed);
+    const next = plan.apply()!;
+    expect(next.entries[0]).toBe(local.entries[0]);
+    expect(currentEntry(next).seed).toBe(currentEntry(source).seed);
   });
 
-  it('counts only missing slots and refuses the entire import if they do not fit', () => {
+  it('only restores a fitting subset after matching, never an automatic partial import', () => {
     const local = people(...Array.from({ length: MAX_ROSTER_ENTRIES - 1 }, (_, i) => String(i)));
     const before = structuredClone(local);
-    expect(planRestore(local, exportPeople(people('1', 'A', 'B', 'C')))).toEqual({ status: 'full', needed: 2 });
+    const backup = exportPeople(people('1', 'A', 'B', 'C'));
+    const plan = planRestore(local, backup);
+    if (plan.status !== 'ready') throw Error(plan.status);
+    expect(plan.capacity).toBe(1);
+    expect(plan.additions).toHaveLength(3);
+    expect(plan.apply()).toBeNull();
+    for (const indices of [[], [0, 1], [-1], [3]]) expect(plan.apply(new Set(indices))).toBeNull();
+    const next = plan.apply(new Set([2]))!;
+    expect(next.entries).toEqual([...local.entries, plan.additions[2]]);
+    expect(next.currentId).toBe(local.currentId);
+    expect(planRestore(next, backup)).toEqual({ status: 'full' });
     expect(local).toEqual(before);
+  });
+
+  it('opens the first checked person in file order if the original active person is skipped', () => {
+    const backup = exportPeople(people('A', 'B', 'C'));
+    const plan = planRestore(people(''), backup);
+    if (plan.status !== 'ready') throw Error(plan.status);
+    const next = plan.apply(new Set([2, 1]))!;
+    expect(next.entries).toEqual(plan.additions.slice(1));
+    expect(currentEntry(next)).toBe(plan.additions[1]);
+    const again = planRestore(next, backup);
+    if (again.status !== 'ready') throw Error(again.status);
+    expect(again.additions.map(e => e.seed)).toEqual([plan.additions[0].seed]);
   });
 
   it('rejects unknown, empty, oversized and partly corrupt lists as a whole', () => {
