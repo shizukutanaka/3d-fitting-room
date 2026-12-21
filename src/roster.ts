@@ -14,8 +14,9 @@
 // outfit.ts keeps writing that key for the current person, so
 // the autosave behavior users already have is unchanged.
 
-import { DEFAULT_OUTFIT, loadOutfit, type Outfit } from './outfit';
+import { DEFAULT_OUTFIT, OUTFIT_STORAGE_KEY, sanitizeOutfit, type Outfit } from './outfit';
 import { decodeSeed, encodeSeed } from './seed';
+import { deviceStorage } from './storage';
 
 export const ROSTER_STORAGE_KEY = 'fitting-room.roster.v1';
 
@@ -86,34 +87,58 @@ export function sanitizeRoster(raw: unknown): Roster | null {
   return { entries: kept, currentId };
 }
 
-/** Load the roster, migrating the pre-roster single save on
- *  first sight: the person saved under fitting-room.outfit.v1
- *  becomes the first (current) entry, byte for byte the same
- *  person — nothing about them is lost or altered. The migrated
- *  roster is persisted at once so the migration runs once. */
-export function loadRoster(storage: Storage = localStorage): Roster {
-  try {
-    const raw = storage.getItem(ROSTER_STORAGE_KEY);
-    if (raw) {
-      const roster = sanitizeRoster(JSON.parse(raw));
-      if (roster) return roster;
-    }
-  } catch {
-    // Unreadable roster storage: fall through to migration,
-    // which rebuilds from the single save below.
-  }
-  const entry = makeEntry(encodeSeed(loadOutfit(storage)));
-  const roster: Roster = { entries: [entry], currentId: entry.id };
-  saveRoster(roster, storage);
-  return roster;
-}
+export type SaveStatus = 'saved' | 'blocked' | 'conflict';
 
-export function saveRoster(roster: Roster, storage: Storage = localStorage): void {
-  try {
-    storage.setItem(ROSTER_STORAGE_KEY, JSON.stringify(roster));
-  } catch {
-    // Storage full/blocked: the app still works; the roster
-    // just won't persist. Never surface as a crash.
+/** Never overwrite a list that we couldn't read or that changed in
+ *  another tab while this tab had unsaved edits. */
+export class RosterStore {
+  private snapshot: string | null = null;
+  private legacy: string | null = null;
+  status: SaveStatus = 'saved';
+
+  constructor(private readonly storage: Storage = deviceStorage) {}
+
+  load(): { roster: Roster; hadSavedPerson: boolean } {
+    this.snapshot = this.legacy = null;
+    this.status = 'saved';
+    let initial = DEFAULT_OUTFIT;
+    try {
+      const raw = this.storage.getItem(ROSTER_STORAGE_KEY);
+      if (raw !== null) {
+        const roster = sanitizeRoster(JSON.parse(raw));
+        if (!roster) throw new Error('Unreadable roster');
+        this.snapshot = raw;
+        this.status = 'saved';
+        return { roster, hadSavedPerson: true };
+      }
+      const legacy = this.storage.getItem(OUTFIT_STORAGE_KEY);
+      if (legacy !== null) initial = sanitizeOutfit(JSON.parse(legacy));
+      this.legacy = legacy;
+    } catch {
+      this.status = 'blocked';
+    }
+    const entry = makeEntry(encodeSeed(initial));
+    const roster = { entries: [entry], currentId: entry.id };
+    // Migrate a pre-roster save only when the roster really is absent.
+    if (this.status === 'saved') this.save(roster);
+    return { roster, hadSavedPerson: this.legacy !== null };
+  }
+
+  save(roster: Roster): SaveStatus {
+    try {
+      if (this.storage.getItem(ROSTER_STORAGE_KEY) !== this.snapshot ||
+          (this.snapshot === null && this.storage.getItem(OUTFIT_STORAGE_KEY) !== this.legacy)) {
+        this.status = 'conflict';
+      } else {
+        const raw = JSON.stringify(roster);
+        this.storage.setItem(ROSTER_STORAGE_KEY, raw);
+        this.snapshot = raw;
+        this.status = 'saved';
+      }
+    } catch {
+      this.status = 'blocked';
+    }
+    return this.status;
   }
 }
 

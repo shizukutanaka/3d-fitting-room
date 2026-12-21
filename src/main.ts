@@ -2,6 +2,7 @@
 // every change flows through update() -> applyOutfit + save (local only).
 
 import './style.css';
+import { deviceStorage } from './storage';
 import * as THREE from 'three';
 import { buildAvatar, FIGURES, type FigureId } from './avatar';
 import {
@@ -47,7 +48,6 @@ import {
   TOP_STYLES,
   DEFAULT_OUTFIT,
   isDress,
-  loadOutfit,
   randomOutfit,
   sanitizeName,
   sanitizeOutfit,
@@ -69,11 +69,10 @@ import {
   addEntry,
   currentEntry,
   ROSTER_STORAGE_KEY,
-  loadRoster,
+  RosterStore,
   removeEntry,
   renameEntry,
   restoreEntry,
-  saveRoster,
   upsertCurrent,
   type Roster,
 } from './roster';
@@ -127,7 +126,13 @@ import { createGpuTimer, type GpuTimer } from './gputimer';
 const LANG_KEY = 'fitting-room.lang.v1';
 const canvas = document.getElementById('gl') as HTMLCanvasElement;
 
-setLang(detectLang(localStorage.getItem(LANG_KEY)));
+let savedLanguage: string | null = null;
+try {
+  savedLanguage = deviceStorage.getItem(LANG_KEY);
+} catch {
+  // Site storage can be blocked even for reads.
+}
+setLang(detectLang(savedLanguage));
 document.documentElement.lang = getLang();
 
 const stage = createStage(canvas);
@@ -138,7 +143,7 @@ let vrRig: VrRig | null = null;
 // Performance diagnostics state (the logic is further down, by the
 // frame loop); declared here because the VR panel reads it.
 const diag = new FrameDiagnostics();
-const uiSound = new FittingRoomSound();
+const uiSound = new FittingRoomSound(deviceStorage);
 let diagShown = new URLSearchParams(location.search).has('diag');
 let diagRecording = false;
 let gpuTimer: GpuTimer | null | undefined;
@@ -148,15 +153,10 @@ let diagBox: { root: HTMLElement; text: HTMLElement } | null = null;
 // autosaved back into that entry. The first load migrates the
 // pre-roster single save, so the person a returning user had is
 // the person they get — byte for byte.
-const hadSavedPerson = ((): boolean => {
-  try {
-    return localStorage.getItem(ROSTER_STORAGE_KEY) !== null || localStorage.getItem('fitting-room.outfit.v1') !== null;
-  } catch {
-    return false;
-  }
-})();
-let roster: Roster = loadRoster();
-let outfit: Outfit = decodeSeed(currentEntry(roster).seed) ?? loadOutfit();
+const rosterStore = new RosterStore();
+const { roster: initialRoster, hadSavedPerson } = rosterStore.load();
+let roster = initialRoster;
+let outfit: Outfit = decodeSeed(currentEntry(roster).seed) ?? { ...DEFAULT_OUTFIT };
 const sharedPerson = decodeSeed(seedFromShareUrl(location.href));
 let previousPersonId = roster.currentId;
 // Only the automatically created placeholder on a fresh device is disposable.
@@ -169,7 +169,7 @@ if (sharedPerson && sharedRoster) {
 // VR world-scale trim, stored on this device only. Optional: a first
 // visit enters at the default height and can calibrate later from the
 // character tab (calibration dialog).
-const savedCalibration = loadCalibration();
+const savedCalibration = loadCalibration(deviceStorage);
 let calibration: BodyCalibration =
   savedCalibration ?? (hadSavedPerson ? clampCalibration({ heightM: outfit.character.height }) : { ...DEFAULT_CALIBRATION });
 if (!hadSavedPerson && !sharedPerson) outfit = { ...outfit, character: { ...outfit.character, height: calibration.heightM } };
@@ -229,7 +229,7 @@ function setCalibration(next: Partial<BodyCalibration>): void {
     }
   }
   calibration = clampCalibration({ ...calibration, ...next });
-  saveCalibration(calibration);
+  saveCalibration(calibration, deviceStorage);
   // The trim scales the player rig, so the room (and the person)
   // read slightly larger or smaller in the headset.
   stage.player.scale.setScalar(1 / calibration.worldScale);
@@ -285,6 +285,43 @@ function el<K extends keyof HTMLElementTagNameMap>(
 }
 
 let persistTimer: number | null = null;
+let pendingShareHash = '';
+const saveWarning = document.getElementById('save-warning')!;
+const retrySave = document.getElementById('retry-save')!;
+
+function warnBeforeLeaving(event: BeforeUnloadEvent): void {
+  event.preventDefault();
+  event.returnValue = true;
+}
+
+function renderSaveWarning(): void {
+  const status = rosterStore.status;
+  saveWarning.hidden = status === 'saved';
+  retrySave.hidden = status === 'conflict';
+  retrySave.textContent = t('ui.retrySave');
+  const message = t(status === 'conflict' ? 'ui.saveConflict' : 'ui.notSaved');
+  const label = document.getElementById('save-warning-text')!;
+  if (label.textContent !== message) label.textContent = message;
+  if (status === 'saved') window.removeEventListener('beforeunload', warnBeforeLeaving);
+  else window.addEventListener('beforeunload', warnBeforeLeaving);
+}
+
+function writeRoster(): void {
+  const previous = rosterStore.status;
+  const status = rosterStore.save(roster);
+  // The legacy mirror must never advance past a failed roster write.
+  if (status === 'saved') {
+    saveOutfit(outfit, deviceStorage);
+    if (pendingShareHash && pendingShareHash === location.hash) consumeShareLink();
+  }
+  if (previous !== status) renderSaveWarning();
+}
+
+retrySave.addEventListener('click', () => {
+  persist();
+  if (rosterStore.status === 'saved') showToast(t('ui.saveRecovered'));
+  else if (rosterStore.status === 'blocked') showToast(t('ui.notSaved'), 5000);
+});
 
 /** Persist the current person: the legacy single-save key
  *  (outfit.ts — its autosave behavior is unchanged) and the
@@ -294,9 +331,8 @@ function persist(): void {
     clearTimeout(persistTimer);
     persistTimer = null;
   }
-  saveOutfit(outfit);
   roster = upsertCurrent(roster, encodeSeed(outfit));
-  saveRoster(roster);
+  writeRoster();
 }
 
 /** Debounced persist for continuous slider drags so dragging does not
@@ -323,7 +359,7 @@ window.addEventListener('pagehide', flushPendingEdits);
 // events: the history is a list of people and how they came to
 // be, not a log of every gesture. Nothing recorded here is ever
 // copied into a seed, a card, or an exported file.
-let lineageEvents: LineageEvent[] = loadLineage();
+let lineageEvents: LineageEvent[] = loadLineage(deviceStorage);
 
 function recordEvent(
   kind: LineageKind,
@@ -340,7 +376,7 @@ function recordEvent(
   if (extra.strength) event.strength = extra.strength;
   const name = decodeSeed(seed)?.name ?? '';
   if (name) event.name = name;
-  lineageEvents = recordLineage(event);
+  lineageEvents = recordLineage(event, deviceStorage);
 }
 
 /** Record any blends a validated command list performed, with
@@ -372,7 +408,7 @@ function recordCommandMutations(exec: ExecutionResult): void {
 // prevLook is the clothing worn just before the last change —
 // the fitting room's "how did the other one look?" — kept in
 // memory only (it is a mirror of a moment ago, not a record).
-let savedLooks: SavedLook[] = loadLooks();
+let savedLooks: SavedLook[] = loadLooks(deviceStorage);
 let prevLook: Look | null = null;
 let editHistory = new EditHistory();
 let characterGestureBase: string | null = null;
@@ -405,7 +441,7 @@ function lookSummaryText(o: Outfit): string {
 }
 
 function commitLookChange(change: LookChange): LookResult['status'] {
-  const result = changeLooks(change);
+  const result = changeLooks(change, deviceStorage);
   if (result.status === 'error') {
     showToast(t('ui.lookStorageError'), 5000);
     return result.status;
@@ -492,7 +528,7 @@ function redoEdit(): void {
   renderUndoButtons();
 }
 
-function update(next: Outfit, mode: 'edit' | 'history' | 'switch' | 'receive' = 'edit'): void {
+function update(next: Outfit, mode: 'edit' | 'history' | 'switch' | 'receive' | 'sync' = 'edit'): void {
   // Every state that lands in the app passes the sanitize gate —
   // including the ones arriving through the verification/agent
   // bridge — so the parameter ranges and the adult safety
@@ -514,7 +550,7 @@ function update(next: Outfit, mode: 'edit' | 'history' | 'switch' | 'receive' = 
   characterGestureBase = null;
   const afterSeed = encodeSeed(sanitized);
   const lookChanged = !sameLook(lookOf(outfit), lookOf(sanitized));
-  if (mode === 'switch' || mode === 'receive') {
+  if (mode === 'switch' || mode === 'receive' || mode === 'sync') {
     prevLook = null;
   } else if (lookChanged) prevLook = lookOf(outfit);
   if (mode === 'edit') editHistory.record(beforeSeed, afterSeed);
@@ -523,7 +559,7 @@ function update(next: Outfit, mode: 'edit' | 'history' | 'switch' | 'receive' = 
   showCharacter(outfit.character);
   applyOutfit(rig, outfit);
   stage.invalidateShadows();
-  persist();
+  if (mode !== 'sync') persist();
   renderOptions();
   // The VR panel shows the same state; a committed change
   // re-lays its selection highlights (a no-op cost on the flat
@@ -580,7 +616,7 @@ const chatLog: ChatEntry[] = [];
 async function ensureLlmMod(): Promise<typeof import('./llm')> {
   if (!llmMod) {
     llmMod = await import('./llm');
-    llmSettings = llmMod.loadLlmSettings();
+    llmSettings = llmMod.loadLlmSettings(deviceStorage);
   }
   return llmMod;
 }
@@ -605,7 +641,7 @@ let sdResult: { dataUrl: string; seed: string } | null = null;
 async function ensureImagingMod(): Promise<typeof import('./imaging')> {
   if (!imagingMod) {
     imagingMod = await import('./imaging');
-    sdSettings = imagingMod.loadImagingSettings();
+    sdSettings = imagingMod.loadImagingSettings(deviceStorage);
   }
   return imagingMod;
 }
@@ -734,7 +770,7 @@ function onDeletePerson(id: string): void {
     if (decoded) switchPerson(next, decoded);
   } else {
     roster = next;
-    saveRoster(roster);
+    writeRoster();
     if (renamingId === id) renamingId = null;
     renderOptions();
   }
@@ -753,7 +789,6 @@ function commitEntryRename(id: string, raw: string): void {
     return;
   }
   roster = next;
-  saveRoster(roster);
   const entry = roster.entries.find((e) => e.id === id);
   if (entry) recordEvent('rename', entry.seed);
   if (id === roster.currentId && entry) {
@@ -761,6 +796,7 @@ function commitEntryRename(id: string, raw: string): void {
     if (decoded) update(decoded);
     else renderOptions();
   } else {
+    writeRoster();
     renderOptions();
   }
 }
@@ -922,7 +958,7 @@ async function onSaveSettings(): Promise<void> {
     return;
   }
   llmSettings = candidate;
-  llm.saveLlmSettings(llmSettings);
+  llm.saveLlmSettings(llmSettings, deviceStorage);
   llmStatus = { kind: 'ok', text: t('llm.saved') };
   renderOptions();
 }
@@ -1015,7 +1051,7 @@ async function onSaveSdSettings(): Promise<void> {
     return;
   }
   sdSettings = candidate;
-  imaging.saveImagingSettings(sdSettings);
+  imaging.saveImagingSettings(sdSettings, deviceStorage);
   sdStatus = { kind: 'ok', text: t('llm.saved') };
   renderOptions();
 }
@@ -2099,6 +2135,7 @@ document.getElementById('btn-onboarding-start')!.addEventListener('click', () =>
 });
 
 function applyStaticTexts(): void {
+  renderSaveWarning();
   document.getElementById('app-title')!.textContent = t('app.title');
   document.getElementById('stage-note')!.textContent = t('principle.short');
   document.getElementById('footer-note')!.textContent = t('footer.note');
@@ -2422,7 +2459,12 @@ new ResizeObserver(() => stage.resize()).observe(canvas);
 // their creation is the first event every later event hangs
 // from.
 function consumeShareLink(): void {
-  history.replaceState(null, '', location.pathname + location.search);
+  if (rosterStore.status === 'saved') {
+    history.replaceState(null, '', location.pathname + location.search);
+    pendingShareHash = '';
+  } else {
+    pendingShareHash = location.hash;
+  }
 }
 
 if (sharedRoster) {
@@ -2435,6 +2477,7 @@ if (sharedRoster) {
 
 // Pasting a link into the existing tab may change only the fragment.
 window.addEventListener('hashchange', () => {
+  pendingShareHash = '';
   const person = decodeSeed(seedFromShareUrl(location.href));
   if (person && openPerson(person, 'receive')) consumeShareLink();
 });
@@ -2444,17 +2487,29 @@ window.addEventListener('hashchange', () => {
 window.addEventListener('storage', (event) => {
   if (event.key === LOOKS_STORAGE_KEY) {
     if (deleteDialog.dataset.kind === 'look') deleteDialog.close();
-    savedLooks = loadLooks();
+    savedLooks = loadLooks(deviceStorage);
     if (activeTab === 'looks' && document.activeElement?.id !== 'look-name') renderOptions();
     vrRig?.refreshPanel();
     return;
   }
   if (event.key !== ROSTER_STORAGE_KEY || !event.newValue) return;
   if (deleteDialog.dataset.kind === 'roster') deleteDialog.close();
-  const latest = loadRoster();
-  if (!latest.entries.some(e => e.id === roster.currentId)) {
-    // This tab's person was deleted elsewhere. Do not revive it on autosave.
-    switchPerson(latest, decodeSeed(currentEntry(latest).seed)!);
+  if (persistTimer !== null || rosterStore.status !== 'saved') {
+    persist();
+    return;
+  }
+  const { roster: latest } = rosterStore.load();
+  if (rosterStore.status !== 'saved') {
+    renderSaveWarning();
+    return;
+  }
+  const selected = latest.entries.find(e => e.id === roster.currentId);
+  if (!selected || selected.seed !== currentEntry(roster).seed) {
+    // Follow a remote edit/deletion without echoing another storage event.
+    roster = selected ? { ...latest, currentId: selected.id } : latest;
+    editHistory = new EditHistory();
+    renamingId = null;
+    update(decodeSeed(currentEntry(roster).seed)!, 'sync');
     return;
   }
   roster = { ...latest, currentId: roster.currentId };
@@ -2476,7 +2531,7 @@ renderOptions();
 // flat screen lives under.
 
 function applyStoredLook(id: string): void {
-  const entry = loadLooks().find(l => l.id === id);
+  const entry = loadLooks(deviceStorage).find(l => l.id === id);
   if (entry) update({ ...outfit, ...entry.look });
 }
 
@@ -2576,7 +2631,7 @@ function takeVrPhoto(): void {
 vrRig = createVrRig(stage, {
   getOutfit: () => outfit,
   applyPatch: (patch) => update({ ...outfit, ...patch }),
-  getLooks: (): VrLookEntry[] => loadLooks().map((l) => ({ id: l.id, name: l.name })),
+  getLooks: (): VrLookEntry[] => loadLooks(deviceStorage).map((l) => ({ id: l.id, name: l.name })),
   applyLook: applyStoredLook,
   saveLook: saveCurrentLookFromVr,
   takePhoto: takeVrPhoto,
