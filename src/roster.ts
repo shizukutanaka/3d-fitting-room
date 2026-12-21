@@ -14,7 +14,7 @@
 // outfit.ts keeps writing that key for the current person, so
 // the autosave behavior users already have is unchanged.
 
-import { DEFAULT_OUTFIT, loadOutfit } from './outfit';
+import { DEFAULT_OUTFIT, loadOutfit, type Outfit } from './outfit';
 import { decodeSeed, encodeSeed } from './seed';
 
 export const ROSTER_STORAGE_KEY = 'fitting-room.roster.v1';
@@ -135,18 +135,26 @@ export function upsertCurrent(roster: Roster, seed: string, now: number = Date.n
   return { entries, currentId: roster.currentId };
 }
 
-/** Add a new person and make them current. When the roster is
- *  full, the least recently updated non-current entry retires. */
-export function addEntry(roster: Roster, seed: string, now: number = Date.now()): Roster {
+/** A full roster is never permission to evict a saved person. */
+export function addEntry(roster: Roster, seed: string, now: number = Date.now()): Roster | null {
+  if (roster.entries.length >= MAX_ROSTER_ENTRIES) return null;
   const entry = makeEntry(seed, now);
-  let entries = [...roster.entries, entry];
-  if (entries.length > MAX_ROSTER_ENTRIES) {
-    const sorted = entries
-      .filter((e) => e.id !== entry.id)
-      .sort((a, b) => a.updatedAt - b.updatedAt);
-    entries = [...sorted.slice(entries.length - MAX_ROSTER_ENTRIES), entry];
-  }
-  return { entries, currentId: entry.id };
+  return { entries: [...roster.entries, entry], currentId: entry.id };
+}
+
+/** Reopening an identical snapshot should select it, not fill another
+ *  slot. A different look or edit is a different snapshot, even when
+ *  the name matches. Compare older seed versions in today's format. */
+export function restoreEntry(roster: Roster, person: Outfit): Roster | null {
+  const seed = encodeSeed(person);
+  const matches = (entry: RosterEntry): boolean => {
+    if (entry.seed === seed) return true;
+    const saved = decodeSeed(entry.seed);
+    return saved !== null && encodeSeed(saved) === seed;
+  };
+  if (matches(currentEntry(roster))) return roster;
+  const existing = roster.entries.find(matches);
+  return existing ? { ...roster, currentId: existing.id } : addEntry(roster, seed);
 }
 
 /** Remove a person. Removing the current person moves current

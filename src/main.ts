@@ -71,6 +71,7 @@ import {
   loadRoster,
   removeEntry,
   renameEntry,
+  restoreEntry,
   saveRoster,
   upsertCurrent,
   type Roster,
@@ -155,17 +156,13 @@ const hadSavedPerson = ((): boolean => {
 })();
 let roster: Roster = loadRoster();
 let outfit: Outfit = decodeSeed(currentEntry(roster).seed) ?? loadOutfit();
-const sharedSeed = seedFromShareUrl(location.href);
-let restoredFromShare = false;
-if (sharedSeed) {
-  const decodedShared = decodeSeed(sharedSeed);
-  if (decodedShared) {
-    outfit = decodedShared;
-    restoredFromShare = true;
-    // Consume the inbound link: later reloads follow the person as edited
-    // on this device, not the moment the link originally captured.
-    history.replaceState(null, '', location.pathname + location.search);
-  }
+const sharedPerson = decodeSeed(seedFromShareUrl(location.href));
+let previousPersonId = roster.currentId;
+// Only the automatically created placeholder on a fresh device is disposable.
+const sharedRoster = sharedPerson && (hadSavedPerson ? restoreEntry(roster, sharedPerson) : roster);
+if (sharedPerson && sharedRoster) {
+  roster = sharedRoster;
+  outfit = sharedPerson;
 }
 // Body Scale Calibration (bodyscale.ts): height, leg ratio and the
 // VR world-scale trim, stored on this device only. Optional: a first
@@ -174,7 +171,7 @@ if (sharedSeed) {
 const savedCalibration = loadCalibration();
 let calibration: BodyCalibration =
   savedCalibration ?? (hadSavedPerson ? clampCalibration({ heightM: outfit.character.height }) : { ...DEFAULT_CALIBRATION });
-if (!hadSavedPerson && !restoredFromShare) outfit = { ...outfit, character: { ...outfit.character, height: calibration.heightM } };
+if (!hadSavedPerson && !sharedPerson) outfit = { ...outfit, character: { ...outfit.character, height: calibration.heightM } };
 const FIGURE_KEY = 'fittingRoom.figure.v1';
 function loadFigureChoice(): FigureId {
   try {
@@ -311,9 +308,10 @@ function schedulePersist(): void {
     persist();
   }, 250);
 }
-window.addEventListener('pagehide', () => {
+function flushPendingEdits(): void {
   if (persistTimer !== null) persist();
-});
+}
+window.addEventListener('pagehide', flushPendingEdits);
 
 // ---- lineage: the on-device edit history (lineage.ts) ----
 // Recorded at the identity-level event points only — a person
@@ -375,7 +373,7 @@ function recordCommandMutations(exec: ExecutionResult): void {
 // memory only (it is a mirror of a moment ago, not a record).
 let savedLooks: SavedLook[] = loadLooks();
 let prevLook: Look | null = null;
-const editHistory = new EditHistory();
+let editHistory = new EditHistory();
 let characterGestureBase: string | null = null;
 /** The name being typed into the save-look field, kept in module
  *  state so panel re-renders never eat it (the sdExtra pattern). */
@@ -465,7 +463,7 @@ function renderUndoButtons(): void {
 function applyHistorySeed(seed: string): void {
   const decoded = decodeSeed(seed);
   if (!decoded) return;
-  update(decoded, false);
+  update(decoded, 'history');
   renderUndoButtons();
 }
 
@@ -483,7 +481,7 @@ function redoEdit(): void {
   renderUndoButtons();
 }
 
-function update(next: Outfit, recordEdit = true): void {
+function update(next: Outfit, mode: 'edit' | 'history' | 'switch' | 'receive' = 'edit'): void {
   // Every state that lands in the app passes the sanitize gate —
   // including the ones arriving through the verification/agent
   // bridge — so the parameter ranges and the adult safety
@@ -496,7 +494,7 @@ function update(next: Outfit, recordEdit = true): void {
   // moment is over.
   personPreview = null;
   mutationCands = null;
-  restoredNotice = false;
+  restoredNotice = mode === 'receive';
   const sanitized = sanitizeOutfit(next);
   // Before/after: when the clothing actually changes, what was
   // worn until now becomes the previous look (character-only
@@ -505,8 +503,10 @@ function update(next: Outfit, recordEdit = true): void {
   characterGestureBase = null;
   const afterSeed = encodeSeed(sanitized);
   const lookChanged = !sameLook(lookOf(outfit), lookOf(sanitized));
-  if (lookChanged) prevLook = lookOf(outfit);
-  if (recordEdit) editHistory.record(beforeSeed, afterSeed);
+  if (mode === 'switch' || mode === 'receive') {
+    prevLook = null;
+  } else if (lookChanged) prevLook = lookOf(outfit);
+  if (mode === 'edit') editHistory.record(beforeSeed, afterSeed);
   outfit = sanitized;
   if (lookChanged) uiSound.play('change');
   showCharacter(outfit.character);
@@ -673,39 +673,58 @@ function commitName(raw: string): void {
   update(next);
 }
 
-/** Start a new, blank person as a new roster entry. The person
- *  who was on stage stays in the roster, one tap away. */
+function switchPerson(next: Roster, person: Outfit, received = false): void {
+  // An undo from the previous slot would overwrite the newly selected one.
+  if (next.currentId !== roster.currentId) editHistory = new EditHistory();
+  previousPersonId = roster.currentId;
+  roster = next;
+  renamingId = null;
+  update(person, received ? 'receive' : 'switch');
+  if (received) document.getElementById('shelf')!.scrollTop = 0;
+}
+
+function openPerson(
+  person: Outfit,
+  kind: 'receive' | 'restore' | 'create' | 'blend' | 'mutate',
+  extra?: Parameters<typeof recordEvent>[2],
+): boolean {
+  flushPendingEdits();
+  const seed = encodeSeed(person);
+  const next = kind === 'create' ? addEntry(roster, seed) : restoreEntry(roster, person);
+  if (!next) {
+    showToast(t('ui.rosterFull'), 5000);
+    return false;
+  }
+  recordEvent(kind === 'receive' ? 'restore' : kind, seed, extra);
+  switchPerson(next, person, kind === 'receive');
+  return true;
+}
+
 function onNewPerson(): void {
-  const seed = encodeSeed({ ...DEFAULT_OUTFIT });
-  roster = addEntry(roster, seed);
-  saveRoster(roster);
-  recordEvent('create', seed);
-  update(decodeSeed(seed) ?? { ...DEFAULT_OUTFIT });
+  openPerson(DEFAULT_OUTFIT, 'create');
 }
 
 /** Call a roster person back onto the stage. Switching people
  *  is navigation, not an edit — nothing is recorded. */
 function onLoadPerson(id: string): void {
+  flushPendingEdits();
   const entry = roster.entries.find((e) => e.id === id);
   if (!entry || id === roster.currentId) return;
   const decoded = decodeSeed(entry.seed);
   if (!decoded) return;
-  roster = { ...roster, currentId: id };
-  saveRoster(roster);
-  renamingId = null;
-  update(decoded);
+  switchPerson({ ...roster, currentId: id }, decoded);
 }
 
 function onDeletePerson(id: string): void {
-  const wasCurrent = id === roster.currentId;
-  roster = removeEntry(roster, id);
-  saveRoster(roster);
-  if (renamingId === id) renamingId = null;
-  if (wasCurrent) {
-    const decoded = decodeSeed(currentEntry(roster).seed);
-    if (decoded) update(decoded);
-    else renderOptions();
+  flushPendingEdits();
+  const next = removeEntry(roster, id);
+  if (id === roster.currentId) {
+    const decoded = decodeSeed(currentEntry(next).seed);
+    if (decoded) switchPerson(next, decoded);
   } else {
+    roster = next;
+    saveRoster(roster);
+    if (renamingId === id) renamingId = null;
     renderOptions();
   }
 }
@@ -715,6 +734,7 @@ function onDeletePerson(id: string): void {
  *  with the new name. Renaming the current person also flows
  *  through update(), keeping stage, save and roster in step. */
 function commitEntryRename(id: string, raw: string): void {
+  flushPendingEdits();
   const next = renameEntry(roster, id, sanitizeName(raw));
   renamingId = null;
   if (!next) {
@@ -834,12 +854,11 @@ function onMutationApply(): void {
   // this device (lineage.ts) — the candidate's own seed
   // carries nothing about where they came from.
   const next = personPreview.person;
-  recordEvent('mutate', encodeSeed(next), {
+  const applied = openPerson(next, 'mutate', {
     source: encodeSeed(outfit),
     strength: mutationCands.strength,
   });
-  update(next);
-  showToast(t('mutation.applied'));
+  if (applied) showToast(t('mutation.applied'));
 }
 
 // ---- the receiver's first action (PERSPECTIVES-2.md R2-4) ----
@@ -854,7 +873,7 @@ function onMutationApply(): void {
 // notice ends at the first committed change (update() and
 // patchCharacter() clear it), or when the receiver dismisses
 // it ("keep this person").
-let restoredNotice = false;
+let restoredNotice = sharedRoster !== null;
 
 function onMakeMine(): void {
   restoredNotice = false;
@@ -1196,6 +1215,11 @@ function renderOptions(): void {
     });
     dismissBtn.id = 'btn-restore-dismiss';
     row.append(makeBtn, dismissBtn);
+    if (previousPersonId !== roster.currentId && roster.entries.some(e => e.id === previousPersonId)) {
+      const back = chip(t('restore.back'), false, () => onLoadPerson(previousPersonId));
+      back.id = 'btn-restore-back';
+      row.append(back);
+    }
     block.append(row);
     nodes.push(block);
   }
@@ -1441,17 +1465,8 @@ function renderOptions(): void {
     seedInput.setAttribute('aria-label', t('ui.seed'));
     const applyBtn = chip(t('ui.seedApply'), false, () => {
       const decoded = decodeSeed(seedInput.value);
-      if (decoded) {
-        // A received seed taking the stage is a restoration —
-        // the seed's arrival is an identity event.
-        recordEvent('restore', encodeSeed(decoded));
-        update(decoded);
-        // A pasted seed is the same receiver moment as a card
-        // restore (R2-4): offer "make your own from this
-        // template" first.
-        restoredNotice = true;
-        renderOptions();
-      } else showToast(t('ui.seedInvalid'));
+      if (decoded) openPerson(decoded, 'receive');
+      else showToast(t('ui.seedInvalid'));
     });
     applyRow.append(seedInput, applyBtn);
     nodes.push(applyRow);
@@ -1589,8 +1604,7 @@ function renderOptions(): void {
         // is recorded — parents included — in the on-device
         // history only (lineage.ts). The person's own seed is
         // an ordinary seed with no parentage in it.
-        recordEvent('blend', encodeSeed(next), { parents });
-        update(next);
+        openPerson(next, 'blend', { parents });
       });
       applyBtn.id = 'blend-apply';
       const cancelBtn = chip(t('genetics.cancel'), false, () => setPersonPreview(null));
@@ -1625,9 +1639,7 @@ function renderOptions(): void {
         () => {
           const decoded = decodeSeed(ev.seed);
           if (!decoded) return;
-          recordEvent('restore', encodeSeed(decoded));
-          update(decoded);
-          showToast(t('ui.historyRestored'));
+          if (openPerson(decoded, 'restore')) showToast(t('ui.historyRestored'));
         },
       );
       btn.classList.add('history-load');
@@ -1952,14 +1964,14 @@ function renderOptions(): void {
 }
 
 let toastTimer = 0;
-function showToast(message: string): void {
+function showToast(message: string, duration = 2000): void {
   const toast = document.getElementById('toast')!;
   toast.textContent = message;
   toast.hidden = false;
   window.clearTimeout(toastTimer);
   toastTimer = window.setTimeout(() => {
     toast.hidden = true;
-  }, 2000);
+  }, duration);
 }
 
 // ---- restoring a person from a share-card image ----
@@ -1978,26 +1990,16 @@ cardFileInput.addEventListener('change', () => {
   if (file) void applyCardFile(file);
 });
 
-async function applyCardBytes(bytes: Uint8Array): Promise<boolean> {
+async function readCard(bytes: Uint8Array): Promise<Outfit | null> {
   const { extractSeedFromPng } = await import('./cardseed');
-  const seed = extractSeedFromPng(bytes);
-  if (!seed) return false;
-  const decoded = decodeSeed(seed);
-  if (!decoded) return false;
-  recordEvent('restore', encodeSeed(decoded));
-  update(decoded);
-  // A person has just arrived from outside: this is the
-  // receiver's moment (R2-4). update() cleared the flag; set it
-  // now and re-render so the notice is what the panel shows.
-  restoredNotice = true;
-  renderOptions();
-  return true;
+  return decodeSeed(extractSeedFromPng(bytes));
 }
 
 async function applyCardFile(file: File): Promise<void> {
   try {
-    const ok = await applyCardBytes(new Uint8Array(await file.arrayBuffer()));
-    showToast(ok ? t('ui.cardRestored') : t('ui.cardInvalid'));
+    const person = await readCard(new Uint8Array(await file.arrayBuffer()));
+    if (!person) showToast(t('ui.cardInvalid'));
+    else if (openPerson(person, 'receive')) showToast(t('ui.cardRestored'));
   } catch {
     showToast(t('ui.cardInvalid'));
   }
@@ -2377,14 +2379,33 @@ new ResizeObserver(() => stage.resize()).observe(canvas);
 // version) opens its edit history with the person on stage:
 // their creation is the first event every later event hangs
 // from.
-if (sharedSeed && decodeSeed(sharedSeed)) {
+function consumeShareLink(): void {
+  history.replaceState(null, '', location.pathname + location.search);
+}
+
+if (sharedRoster) {
   recordEvent('restore', encodeSeed(outfit));
-  // Opening the link makes that person this device's current person too,
-  // even when the receiver closes or reloads before making another edit.
   persist();
-} else if (lineageEvents.length === 0) {
+  consumeShareLink();
+} else if (!sharedPerson && lineageEvents.length === 0) {
   recordEvent('create', encodeSeed(outfit));
 }
+
+// Pasting a link into the existing tab may change only the fragment.
+window.addEventListener('hashchange', () => {
+  const person = decodeSeed(seedFromShareUrl(location.href));
+  if (person && openPerson(person, 'receive')) consumeShareLink();
+});
+
+// A link opened in another tab adds a person there. Keep this tab's
+// selection, but don't drop the new entry on the next autosave.
+window.addEventListener('storage', (event) => {
+  if (event.key !== ROSTER_STORAGE_KEY || !event.newValue) return;
+  const latest = loadRoster();
+  if (!latest.entries.some(e => e.id === roster.currentId)) return;
+  roster = { ...latest, currentId: roster.currentId };
+  if (activeTab === 'character' && !document.querySelector('#options input:focus')) renderOptions();
+});
 
 applyStaticTexts();
 renderTabs();
@@ -2961,10 +2982,7 @@ const bridge: FittingRoomBridge = {
   getSeed: () => encodeSeed(outfit),
   setSeed: (seed) => {
     const decoded = decodeSeed(seed);
-    if (!decoded) return false;
-    recordEvent('restore', encodeSeed(decoded));
-    update(decoded);
-    return true;
+    return decoded !== null && openPerson(decoded, 'restore');
   },
   getRoster: () => ({
     entries: roster.entries.map((e) => ({ ...e })),
@@ -3046,7 +3064,8 @@ const bridge: FittingRoomBridge = {
       const bin = atob(dataUrl.slice(comma + 1));
       const bytes = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-      return applyCardBytes(bytes);
+      const person = await readCard(bytes);
+      return person !== null && openPerson(person, 'receive');
     } catch {
       return false;
     }
@@ -3144,6 +3163,7 @@ const loadingEl = document.getElementById('loading');
 const loadingText = document.getElementById('loading-text');
 if (loadingText) loadingText.textContent = t('ui.loading');
 function hideLoading(): void {
+  if (sharedPerson && !sharedRoster) showToast(t('ui.rosterFull'), 5000);
   if (!loadingEl) return;
   loadingEl.classList.add('done');
   window.setTimeout(() => loadingEl.remove(), 400);

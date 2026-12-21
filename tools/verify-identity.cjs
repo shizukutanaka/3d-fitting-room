@@ -3,12 +3,12 @@
 //   1. a name set in the character tab rides the seed (FR6-),
 //      headlines the profile share card, and survives a full
 //      reset via card restore — name included,
-//   2. the roster keeps two people and calls each back by tap,
+//   2. restore keeps the edited person, and the roster calls each back by tap,
 //   3. a genetics blend applied through the UI records its two
 //      parents in the on-device lineage ONLY: the child's seed
 //      and card carry no parentage, the child starts unnamed,
 //   4. roster and lineage persist across a reload,
-//   5. the whole run produces no console errors.
+//   5. a shared link preserves the previous person across reloads.
 // Evidence: evidence/share-card-identity.png (profile card with
 // the name as headline), evidence/screenshot-identity-panel.png
 // (roster + history), evidence/screenshot-identity-child.png.
@@ -148,6 +148,7 @@ async function main() {
   results.checks.scrambledName = await win.webContents.executeJavaScript(
     `window.__fittingRoom.getOutfit().name`,
   );
+  const scrambledSeed = await win.webContents.executeJavaScript('window.__fittingRoom.getSeed()');
   const restored = await win.webContents.executeJavaScript(
     `window.__fittingRoom.applyCardDataURL(${JSON.stringify(card)})`,
   );
@@ -162,13 +163,31 @@ async function main() {
     `window.__fittingRoom.getLineage().some((e) => e.kind === 'restore')`,
   );
 
-  console.log('STEP 3: roster — a second person, then call each back');
+  const restoredRoster = await win.webContents.executeJavaScript('window.__fittingRoom.getRoster()');
+  const initialCount = results.checks.rosterAtStart.entries.length;
+  if (restoredRoster.entries.length !== initialCount + 1 ||
+      !restoredRoster.entries.some(e => e.seed === scrambledSeed)) {
+    throw new Error('Card restore replaced the edited person');
+  }
+  const previousSeed = await win.webContents.executeJavaScript(`(() => {
+    document.getElementById('btn-restore-back').click();
+    window.__fittingRoom.undoEdit();
+    return window.__fittingRoom.getSeed();
+  })()`);
+  if (previousSeed !== scrambledSeed) throw new Error('Back or undo crossed roster slots');
+  await win.webContents.executeJavaScript(`window.__fittingRoom.applyCardDataURL(${JSON.stringify(card)})`);
+  const reopened = await win.webContents.executeJavaScript('window.__fittingRoom.getRoster()');
+  if (reopened.currentId !== restoredRoster.currentId || reopened.entries.length !== restoredRoster.entries.length) {
+    throw new Error('Reopening the same card duplicated the person');
+  }
+
+  console.log('STEP 3: roster — create another person, then call each back');
   await win.webContents.executeJavaScript(`document.getElementById('roster-new').click()`);
   await poll(
     win,
-    `window.__fittingRoom.getRoster().entries.length === 2`,
+    `window.__fittingRoom.getRoster().entries.length === ${initialCount + 2}`,
     10000,
-    'roster has two entries',
+    'roster contains the edited, restored, and new people',
   );
   // name the new person ハナ through the name field
   await win.webContents.executeJavaScript(
@@ -185,7 +204,7 @@ async function main() {
     10000,
     'second person named',
   );
-  results.checks.rosterTwo = await win.webContents.executeJavaScript(
+  results.checks.rosterAfterCreate = await win.webContents.executeJavaScript(
     `window.__fittingRoom.getRoster()`,
   );
   // call ミライ back by tapping her roster row
@@ -277,7 +296,7 @@ async function main() {
   saveDataURL(childShot, 'screenshot-identity-child.png');
 
   console.log('STEP 5: reload — roster and lineage persist');
-  await win.webContents.reload();
+  await win.loadURL(BASE);
   await waitForBridge(win);
   await waitForRenderedFrame(win);
   results.checks.afterReload = await win.webContents.executeJavaScript(
@@ -288,6 +307,35 @@ async function main() {
      })`,
   );
 
+  console.log('STEP 6: open a shared snapshot without replacing the current person');
+  const beforeShare = await win.webContents.executeJavaScript(`(() => {
+    const app = window.__fittingRoom;
+    app.setOutfit({ name: 'Local' });
+    return { roster: app.getRoster(), seed: app.getSeed() };
+  })()`);
+  const link = new URL(BASE);
+  link.searchParams.set('verify', 'share'); // force a document load, not just a hash change
+  link.hash = 'seed=' + encodeURIComponent(childSeed);
+  await win.loadURL(link.href);
+  await waitForBridge(win);
+  const received = await win.webContents.executeJavaScript(`({
+    roster: window.__fittingRoom.getRoster(), seed: window.__fittingRoom.getSeed(), hash: location.hash,
+  })`);
+  if (received.hash || received.seed !== childSeed ||
+      received.roster.entries.length !== beforeShare.roster.entries.length + 1 ||
+      !received.roster.entries.some(e => e.id === beforeShare.roster.currentId && e.seed === beforeShare.seed)) {
+    throw new Error('Share link did not open in a separate slot');
+  }
+  await win.webContents.executeJavaScript("document.getElementById('btn-restore-back').click()");
+  await win.loadURL(BASE);
+  await waitForBridge(win);
+  results.checks.afterBack = await win.webContents.executeJavaScript(`({
+    roster: window.__fittingRoom.getRoster(), seed: window.__fittingRoom.getSeed(),
+  })`);
+  if (results.checks.afterBack.seed !== beforeShare.seed ||
+      !results.checks.afterBack.roster.entries.some(e => e.seed === childSeed)) {
+    throw new Error('Both people must survive Back and reload');
+  }
   console.log(JSON.stringify(results, null, 2));
   app.exit(results.errors.length ? 2 : 0);
 }

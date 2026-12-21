@@ -22,6 +22,8 @@ import {
   makeEntry,
   removeEntry,
   renameEntry,
+  restoreEntry,
+  saveRoster,
   sanitizeRoster,
   upsertCurrent,
   type Roster,
@@ -222,7 +224,7 @@ describe('roster (multiple people, one device)', () => {
   it('addEntry keeps the old person and switches to the new one', () => {
     const roster = loadRoster(new FakeStorage());
     const seedB = encodeSeed({ ...DEFAULT_OUTFIT, name: '二人目' });
-    const next = addEntry(roster, seedB, 2000);
+    const next = addEntry(roster, seedB, 2000)!;
     expect(next.entries).toHaveLength(2);
     expect(decodeSeed(currentEntry(next).seed)!.name).toBe('二人目');
     expect(next.entries.some((e) => e.id === roster.currentId)).toBe(true);
@@ -230,7 +232,7 @@ describe('roster (multiple people, one device)', () => {
 
   it('removeEntry: removing another person keeps current; removing current falls back', () => {
     let roster = loadRoster(new FakeStorage());
-    roster = addEntry(roster, encodeSeed({ ...DEFAULT_OUTFIT, name: 'B' }), 2000);
+    roster = addEntry(roster, encodeSeed({ ...DEFAULT_OUTFIT, name: 'B' }), 2000)!;
     const [first, second] = roster.entries;
     const keptCurrent = removeEntry(roster, first.id);
     expect(keptCurrent.currentId).toBe(second.id);
@@ -249,7 +251,7 @@ describe('roster (multiple people, one device)', () => {
 
   it('renameEntry renames any entry through its seed', () => {
     let roster = loadRoster(new FakeStorage());
-    roster = addEntry(roster, encodeSeed({ ...DEFAULT_OUTFIT, name: 'B' }), 2000);
+    roster = addEntry(roster, encodeSeed({ ...DEFAULT_OUTFIT, name: 'B' }), 2000)!;
     const other = roster.entries.find((e) => e.id !== roster.currentId)!;
     const next = renameEntry(roster, other.id, '新しい名前', 3000);
     expect(next).not.toBeNull();
@@ -277,15 +279,43 @@ describe('roster (multiple people, one device)', () => {
     expect(sanitizeRoster({ entries: [] })).toBeNull();
   });
 
-  it('the roster cap holds under sanitize and add', () => {
+  it('preserves the previous look through restore, editing, reload and a repeated import', () => {
+    const storage = new FakeStorage();
+    const source = { ...DEFAULT_OUTFIT, name: 'Mirai', topColor: '#ff8fab' };
+    saveOutfit(source, storage);
+    const original = loadRoster(storage);
+    const incoming = { ...source, topColor: '#ffffff' };
+    const restored = restoreEntry(original, incoming)!;
+    expect(restored.currentId).not.toBe(original.currentId);
+    expect(currentEntry(restored).seed).toBe(encodeSeed(incoming));
+    expect(restoreEntry(restored, incoming)).toBe(restored);
+    const edited = { ...incoming, name: 'Renamed' };
+    saveRoster(upsertCurrent(restored, encodeSeed(edited)), storage);
+    const recalled = restoreEntry(loadRoster(storage), source)!;
+    expect(recalled.currentId).toBe(original.currentId);
+    expect(currentEntry(recalled)).toEqual(currentEntry(original));
+    expect(recalled.entries).toHaveLength(2);
+    expect(recalled.entries.find(e => e.id === restored.currentId)?.seed).toBe(encodeSeed(edited));
+  });
+
+  it('reuses a migrated entry even when the incoming seed has a newer version', () => {
+    const legacy = seedFromBytes('FR4-', v4BytesOf(DEFAULT_OUTFIT));
+    const roster = { entries: [makeEntry(legacy, 1, 'old')], currentId: 'old' };
+    expect(restoreEntry(roster, decodeSeed(legacy)!)).toBe(roster);
+  });
+
+  it('refuses new entries at capacity but still restores existing snapshots', () => {
     const entries = Array.from({ length: MAX_ROSTER_ENTRIES + 5 }, (_, i) =>
       makeEntry(encodeSeed(DEFAULT_OUTFIT), i + 1, `e${i}`),
     );
     const roster = sanitizeRoster({ entries, currentId: 'e0' })!;
     expect(roster.entries).toHaveLength(MAX_ROSTER_ENTRIES);
-    const added = addEntry(roster, encodeSeed({ ...DEFAULT_OUTFIT, name: '新入り' }), 9999);
-    expect(added.entries).toHaveLength(MAX_ROSTER_ENTRIES);
-    expect(decodeSeed(currentEntry(added).seed)!.name).toBe('新入り');
+    const before = structuredClone(roster);
+    const extra = { ...DEFAULT_OUTFIT, name: '新入り' };
+    expect(addEntry(roster, encodeSeed(extra))).toBeNull();
+    expect(restoreEntry(roster, extra)).toBeNull();
+    expect(restoreEntry(roster, DEFAULT_OUTFIT)).toBe(roster);
+    expect(roster).toEqual(before);
   });
 });
 
