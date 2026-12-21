@@ -18,12 +18,12 @@ import {
   MAX_ROSTER_ENTRIES,
   addEntry,
   currentEntry,
-  loadRoster,
+  ROSTER_STORAGE_KEY,
+  RosterStore,
   makeEntry,
   removeEntry,
   renameEntry,
   restoreEntry,
-  saveRoster,
   sanitizeRoster,
   upsertCurrent,
   type Roster,
@@ -189,6 +189,51 @@ describe('seed name block (v5 introduced it; v6 is the current format)', () => {
 });
 
 describe('roster (multiple people, one device)', () => {
+  const loadRoster = (storage: Storage) => new RosterStore(storage).load().roster;
+
+  it('can retry a failed write with the latest edits and keep all people', () => {
+    const storage = new FakeStorage();
+    const store = new RosterStore(storage);
+    const { roster } = store.load();
+    const write = storage.setItem.bind(storage);
+    storage.setItem = () => { throw new Error('Quota exceeded'); };
+    const next = addEntry(roster, encodeSeed(DEFAULT_OUTFIT))!;
+    expect(store.save(next)).toBe('blocked');
+    expect(loadRoster(storage)).toEqual(roster);
+    storage.setItem = write;
+    const latest = upsertCurrent(next, encodeSeed({ ...DEFAULT_OUTFIT, name: 'Latest' }));
+    expect(store.save(latest)).toBe('saved');
+    expect(loadRoster(storage)).toEqual(latest);
+  });
+
+  it('never replaces an unreadable roster with a fresh person or a legacy save', () => {
+    const storage = new FakeStorage();
+    storage.setItem(ROSTER_STORAGE_KEY, '{broken');
+    saveOutfit(DEFAULT_OUTFIT, storage);
+    const store = new RosterStore(storage);
+    const { roster } = store.load();
+    expect(store.status).toBe('blocked');
+    expect(store.save(roster)).toBe('conflict');
+    expect(storage.getItem(ROSTER_STORAGE_KEY)).toBe('{broken');
+  });
+
+  it('recovers from disabled storage but never overwrites unseen edits on retry', () => {
+    const storage = new FakeStorage();
+    const store = new RosterStore(storage);
+    const read = storage.getItem.bind(storage);
+    storage.getItem = () => { throw new Error('Access denied'); };
+    const { roster } = store.load();
+    expect(store.status).toBe('blocked');
+    expect(store.save(roster)).toBe('blocked');
+    storage.getItem = read;
+    expect(store.save(roster)).toBe('saved');
+    const other = new RosterStore(storage);
+    const changed = addEntry(other.load().roster, encodeSeed({ ...DEFAULT_OUTFIT, name: 'Other' }))!;
+    expect(other.save(changed)).toBe('saved');
+    expect(store.save(roster)).toBe('conflict');
+    expect(loadRoster(storage)).toEqual(changed);
+  });
+
   it('migrates the pre-roster single save without losing the person', () => {
     const storage = new FakeStorage();
     const person: Outfit = { ...DEFAULT_OUTFIT, name: 'ミライ', topStyle: 'dress' };
@@ -283,14 +328,15 @@ describe('roster (multiple people, one device)', () => {
     const storage = new FakeStorage();
     const source = { ...DEFAULT_OUTFIT, name: 'Mirai', topColor: '#ff8fab' };
     saveOutfit(source, storage);
-    const original = loadRoster(storage);
+    const store = new RosterStore(storage);
+    const original = store.load().roster;
     const incoming = { ...source, topColor: '#ffffff' };
     const restored = restoreEntry(original, incoming)!;
     expect(restored.currentId).not.toBe(original.currentId);
     expect(currentEntry(restored).seed).toBe(encodeSeed(incoming));
     expect(restoreEntry(restored, incoming)).toBe(restored);
     const edited = { ...incoming, name: 'Renamed' };
-    saveRoster(upsertCurrent(restored, encodeSeed(edited)), storage);
+    expect(store.save(upsertCurrent(restored, encodeSeed(edited)))).toBe('saved');
     const recalled = restoreEntry(loadRoster(storage), source)!;
     expect(recalled.currentId).toBe(original.currentId);
     expect(currentEntry(recalled)).toEqual(currentEntry(original));

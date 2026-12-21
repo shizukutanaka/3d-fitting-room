@@ -159,7 +159,7 @@ export const DEFAULT_OUTFIT: Outfit = {
   character: { ...DEFAULT_CHARACTER },
 };
 
-const STORAGE_KEY = 'fitting-room.outfit.v1';
+export const OUTFIT_STORAGE_KEY = 'fitting-room.outfit.v1';
 
 /** Display-name limits, pinned by tests: at most 24 characters
  *  (counted in code points, so a Japanese name and an emoji name
@@ -253,7 +253,7 @@ export function sanitizeOutfit(raw: unknown): Outfit {
 
 export function loadOutfit(storage: Storage = localStorage): Outfit {
   try {
-    const raw = storage.getItem(STORAGE_KEY);
+    const raw = storage.getItem(OUTFIT_STORAGE_KEY);
     return raw ? sanitizeOutfit(JSON.parse(raw)) : { ...DEFAULT_OUTFIT };
   } catch {
     return { ...DEFAULT_OUTFIT };
@@ -262,7 +262,7 @@ export function loadOutfit(storage: Storage = localStorage): Outfit {
 
 export function saveOutfit(outfit: Outfit, storage: Storage = localStorage): void {
   try {
-    storage.setItem(STORAGE_KEY, JSON.stringify(outfit));
+    storage.setItem(OUTFIT_STORAGE_KEY, JSON.stringify(outfit));
   } catch {
     // Storage full/blocked: the app still works, the outfit just
     // won't persist. Never surface as a crash.

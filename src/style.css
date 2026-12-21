@@ -140,7 +140,7 @@ button:focus-visible, a:focus-visible, select:focus-visible {
 #panel {
   grid-area: panel;
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
   grid-template-columns: minmax(0, 1fr);
   min-height: 0;
   background: var(--panel);
@@ -332,6 +332,27 @@ button:focus-visible, a:focus-visible, select:focus-visible {
   border-top: 1px solid var(--accent-soft);
   padding-top: 16px;
   flex-wrap: wrap;
+}
+
+#save-warning:not([hidden]) {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 8px;
+  background: #fff0d5;
+  color: #693709;
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+#retry-save {
+  flex-shrink: 0;
+  max-width: 42%;
+  min-height: 42px;
+  padding-inline: 10px;
+  overflow-wrap: anywhere;
 }
 
 #quick-actions {
