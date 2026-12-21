@@ -1,6 +1,6 @@
 import { t, type I18nKey } from './i18n';
 import type { Look } from './looks';
-import { isDress } from './outfit';
+import { isDress, type Outfit } from './outfit';
 
 const colorKeys: Record<string, I18nKey> = {
   '#ffffff': 'color.white',
@@ -64,4 +64,22 @@ export function segmentText({ label, color }: LookSegment): string {
 
 export function lookSummaryText(look: Look): string {
   return lookSegments(look).map(segmentText).join(' ・ ');
+}
+
+export function personHeight(person: Outfit): string {
+  return `${t('ui.height')} ${Math.round(person.character.height * 100)} cm`;
+}
+
+function normalizeSearch(text: string): string {
+  return text.normalize('NFKC').toLowerCase().trim().replace(/(\d)\s*cm\b/g, '$1 cm');
+}
+
+/** Index only what the row displays, not the seed or hidden layers. */
+export function personSearchText(person: Outfit): string {
+  return normalizeSearch(`${person.name || t('ui.unnamed')} ${personHeight(person)} ${lookSummaryText(person)}`);
+}
+
+export function personFilter(query: string): (text: string) => boolean {
+  const terms = normalizeSearch(query).split(/\s+/);
+  return text => terms.every(term => text.includes(term));
 }
