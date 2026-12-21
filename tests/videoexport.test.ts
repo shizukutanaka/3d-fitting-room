@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { VIDEO_MIME_CANDIDATES, pickVideoMimeType, recordVideo, videoExtension } from '../src/videoexport';
+import { VIDEO_MIME_CANDIDATES, keepVideo, pickVideoMimeType, recordVideo, videoExtension } from '../src/videoexport';
 
 describe('video export MIME selection', () => {
   it('prefers mp4 when the browser supports it', () => {
@@ -23,6 +23,38 @@ describe('video export MIME selection', () => {
   it('maps MIME families to file extensions', () => {
     expect(videoExtension('video/mp4')).toBe('mp4');
     expect(videoExtension('video/webm;codecs=vp9')).toBe('webm');
+  });
+});
+
+describe('latest recording', () => {
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it('retains the original bytes and releases only the superseded take', async () => {
+    const link = { href: '', download: '' };
+    const mp4 = new Blob(['first take'], { type: 'video/mp4;codecs=h264' });
+    const webm = new Blob(['second take'], { type: 'video/webm;codecs=vp8' });
+    const revoke = vi.spyOn(URL, 'revokeObjectURL');
+    keepVideo(link, mp4);
+    const first = link.href;
+    expect(link.download).toBe('3d-fitting-room.mp4');
+    expect(await (await fetch(first)).text()).toBe('first take');
+    expect(revoke).not.toHaveBeenCalled();
+    keepVideo(link, webm);
+    expect(revoke).toHaveBeenCalledOnce();
+    expect(revoke).toHaveBeenCalledWith(first);
+    expect(link.download).toBe('3d-fitting-room.webm');
+    expect(await (await fetch(link.href)).text()).toBe('second take');
+    URL.revokeObjectURL(link.href);
+  });
+
+  it('preserves the last download when a new URL cannot be allocated', () => {
+    const link = { href: 'blob:previous', download: '3d-fitting-room.mp4' };
+    const revoke = vi.spyOn(URL, 'revokeObjectURL');
+    vi.spyOn(URL, 'createObjectURL').mockImplementation(() => { throw new Error('allocation failed'); });
+    expect(() => keepVideo(link, new Blob(['next take']))).toThrow('allocation failed');
+    expect(link.href).toBe('blob:previous');
+    expect(link.download).toBe('3d-fitting-room.mp4');
+    expect(revoke).not.toHaveBeenCalled();
   });
 });
 

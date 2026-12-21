@@ -126,7 +126,7 @@ import { FrameDiagnostics, diagLogJson, formatDiagLines, type DiagEntry } from '
 import { FittingRoomSound } from './sound';
 import { EditHistory } from './editundo';
 import { buildShareUrl, copyShareText, seedFromInput, seedFromShareUrl } from './sharelink';
-import { pickVideoMimeType, recordVideo, videoExtension } from './videoexport';
+import { keepVideo, pickVideoMimeType, recordVideo } from './videoexport';
 import { createGpuTimer, type GpuTimer } from './gputimer';
 
 const LANG_KEY = 'fitting-room.lang.v1';
@@ -2390,6 +2390,11 @@ function applyStaticTexts(): void {
   document.getElementById('btn-photo-close')!.textContent = t('ui.close');
   photoDownload.textContent = t('ui.savePhoto') + ' (PNG)';
   document.getElementById('btn-video')!.textContent = t('ui.video');
+  videoPreviewButton.textContent = t('ui.lastVideo');
+  document.getElementById('video-title')!.textContent = t('ui.lastVideo');
+  document.getElementById('btn-video-close')!.textContent = t('ui.close');
+  videoPlaybackError.textContent = t('ui.videoPlaybackError');
+  videoDownload.textContent = t('ui.saveVideo');
   document.getElementById('btn-copy-link')!.textContent = t('ui.copyLink');
   document.getElementById('btn-qr-link')!.textContent = t('ui.qrLink');
   document.getElementById('qr-image')!.setAttribute('alt', t('qr.alt'));
@@ -2510,16 +2515,37 @@ function drawVideoFrame(
 const videoDialog = document.getElementById('video-dialog') as HTMLDialogElement;
 const videoProgress = document.getElementById('video-progress') as HTMLProgressElement;
 const videoCancel = document.getElementById('video-cancel')!;
+const videoPreviewButton = document.getElementById('btn-video-preview')!;
+const videoPreview = document.getElementById('video-preview') as HTMLDialogElement;
+const videoPlayer = document.getElementById('video-player') as HTMLVideoElement;
+const videoPlaybackError = document.getElementById('video-playback-error')!;
+const videoDownload = document.getElementById('video-download') as HTMLAnchorElement;
+
+videoPreviewButton.addEventListener('click', () => {
+  videoPlaybackError.hidden = true;
+  videoPlayer.hidden = false;
+  videoPlayer.src = videoDownload.href;
+  videoPreview.showModal();
+});
+videoPlayer.addEventListener('error', () => {
+  videoPlayer.hidden = true;
+  videoPlaybackError.hidden = false;
+});
+videoPreview.addEventListener('close', () => {
+  videoPlayer.pause();
+  videoPlayer.removeAttribute('src');
+  videoPlayer.load();
+});
 
 async function prepareVideo(url: string) {
-  const [qr, { downloadBlob }] = await Promise.all([import('qrcode'), import('./share')]);
+  const qr = await import('qrcode');
   const qrCanvas = document.createElement('canvas');
   await qr.toCanvas(qrCanvas, url, { errorCorrectionLevel: 'M', margin: 1, width: 128 });
-  return { qrCanvas, downloadBlob };
+  return qrCanvas;
 }
 
 async function exportMotionVideo(): Promise<void> {
-  if (videoDialog.open || graphics.paused) return;
+  if (videoDialog.open || videoPreview.open || graphics.paused) return;
   const canRecord = typeof MediaRecorder !== 'undefined' && typeof canvas.captureStream === 'function';
   const mimeType = canRecord ? pickVideoMimeType(candidate => MediaRecorder.isTypeSupported(candidate)) : null;
   if (!mimeType) {
@@ -2553,8 +2579,8 @@ async function exportMotionVideo(): Promise<void> {
     videoProgress.removeAttribute('value');
     videoDialog.showModal();
     const aborted = new Promise<null>(resolve => signal.addEventListener('abort', () => resolve(null), { once: true }));
-    const prepared = await Promise.race([prepareVideo(url), aborted]);
-    if (!prepared || !unchanged()) return;
+    const qrCanvas = await Promise.race([prepareVideo(url), aborted]);
+    if (!qrCanvas || !unchanged()) return;
     const composite = document.createElement('canvas');
     composite.width = composite.height = VIDEO_SIZE;
     const ctx = composite.getContext('2d');
@@ -2565,16 +2591,23 @@ async function exportMotionVideo(): Promise<void> {
     const clip = await recordVideo(composite, mimeType, signal, progress => {
       if (!unchanged()) return false;
       videoProgress.value = progress;
-      drawVideoFrame(ctx, prepared.qrCanvas);
+      drawVideoFrame(ctx, qrCanvas);
       return true;
     });
     if (!clip || signal.aborted || !unchanged()) {
       if (!signal.aborted) controller.abort('interrupted');
       return;
     }
-    prepared.downloadBlob(clip, `3d-fitting-room.${videoExtension(mimeType)}`);
+    keepVideo(videoDownload, clip);
+    videoPlayer.setAttribute('aria-label', lookSummaryText(subject));
+    videoPreviewButton.hidden = false;
+    try {
+      videoDownload.click();
+    } catch {
+      // Some browsers require a fresh user gesture. The preview link stays usable.
+    }
     uiSound.play('photo');
-    showToast(t('ui.videoSaved'));
+    showToast(t('ui.videoReady'), 5000);
   } catch {
     showToast(t('ui.videoUnsupported'));
   } finally {
