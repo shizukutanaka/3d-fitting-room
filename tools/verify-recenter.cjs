@@ -217,6 +217,18 @@ async function main() {
     `window.__fittingRoom.getLooks().length`,
   );
 
+  console.log('STEP 6b: require explicit confirmation to delete the saved look');
+  await win.webContents.executeJavaScript(`(() => {
+    const id = window.__fittingRoom.getLooks()[0].id;
+    document.querySelector('.look-delete').click();
+    if (document.activeElement.id !== 'delete-cancel') throw new Error('Unsafe default focus');
+    document.getElementById('delete-cancel').click();
+    if (window.__fittingRoom.getLooks()[0]?.id !== id) throw new Error('Cancel lost the look');
+    document.querySelector('.look-delete').click();
+    document.getElementById('delete-confirm').click();
+    if (window.__fittingRoom.getLooks().length) throw new Error('Confirmed deletion failed');
+  })()`);
+
   console.log('STEP 7: the card restores the exact clothing from a clean state');
   const cardDataUrl = await win.webContents.executeJavaScript(
     `window.__fittingRoom.cardDataURL()`,

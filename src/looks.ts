@@ -46,8 +46,7 @@ export interface SavedLook {
 }
 
 export const LOOKS_STORAGE_KEY = 'fitting-room.looks.v1';
-/** How many looks the shelf holds. Past the cap the oldest is
- *  dropped on save — a fitting room rail, not an archive. */
+/** Saving at capacity must never evict a look without permission. */
 export const LOOKS_MAX = 30;
 
 let idCounter = 0;
@@ -133,36 +132,37 @@ export function sanitizeLooks(raw: unknown): SavedLook[] {
   return out.slice(0, LOOKS_MAX);
 }
 
+function readLooks(storage: Storage): SavedLook[] {
+  const raw = storage.getItem(LOOKS_STORAGE_KEY);
+  if (raw === null) return [];
+  const parsed: unknown = JSON.parse(raw);
+  if (!Array.isArray(parsed)) throw new Error('Invalid look list');
+  return sanitizeLooks(parsed);
+}
+
 export function loadLooks(storage: Storage = localStorage): SavedLook[] {
   try {
-    const raw = storage.getItem(LOOKS_STORAGE_KEY);
-    return raw ? sanitizeLooks(JSON.parse(raw)) : [];
+    return readLooks(storage);
   } catch {
     return [];
   }
 }
 
-export function saveLooks(looks: SavedLook[], storage: Storage = localStorage): void {
+export type LookChange = { type: 'save'; name: string; look: Look } | { type: 'delete'; id: string };
+export type LookResult = { status: 'saved' | 'deleted' | 'full'; looks: SavedLook[] } | { status: 'error' };
+
+/** Read again before writing: a different tab may have saved a look
+ *  while this tab was open. Never treat a read failure as an empty list. */
+export function changeLooks(change: LookChange, storage: Storage = localStorage): LookResult {
   try {
-    storage.setItem(LOOKS_STORAGE_KEY, JSON.stringify(looks));
+    const looks = readLooks(storage);
+    if (change.type === 'save' && looks.length >= LOOKS_MAX) return { status: 'full', looks };
+    const next = change.type === 'save'
+      ? [{ id: makeLookId(), name: change.name, look: change.look, updatedAt: Date.now() }, ...looks]
+      : looks.filter(l => l.id !== change.id);
+    storage.setItem(LOOKS_STORAGE_KEY, JSON.stringify(next));
+    return { status: change.type === 'save' ? 'saved' : 'deleted', looks: next };
   } catch {
-    // Storage full/blocked: the app still works, the looks just
-    // won't persist. Never surface as a crash.
+    return { status: 'error' };
   }
-}
-
-/** Save the current clothing as a new named look, most recent
- *  first. Past the cap, the oldest look falls off the rail. */
-export function addLook(
-  looks: SavedLook[],
-  name: string,
-  look: Look,
-  now: number = Date.now(),
-): SavedLook[] {
-  const entry: SavedLook = { id: makeLookId(), name, look: { ...look }, updatedAt: now };
-  return [entry, ...looks].slice(0, LOOKS_MAX);
-}
-
-export function removeLook(looks: SavedLook[], id: string): SavedLook[] {
-  return looks.filter((l) => l.id !== id);
 }

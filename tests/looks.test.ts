@@ -1,14 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   LOOKS_MAX,
-  addLook,
+  LOOKS_STORAGE_KEY,
+  changeLooks,
   loadLooks,
   lookOf,
-  removeLook,
   sameLook,
   sanitizeLook,
   sanitizeLooks,
-  saveLooks,
   type Look,
 } from '../src/looks';
 import { DEFAULT_OUTFIT, type Outfit } from '../src/outfit';
@@ -108,29 +107,46 @@ describe('looks (saved clothing combinations)', () => {
 
   it('save/load round-trips the look list through storage', () => {
     const storage = new FakeStorage();
-    let looks = addLook([], '雨の日', lookOf(dressed), 1000);
-    looks = addLook(looks, 'おでかけ', lookOf(DEFAULT_OUTFIT), 2000);
-    saveLooks(looks, storage);
+    changeLooks({ type: 'save', name: '雨の日', look: lookOf(dressed) }, storage);
+    changeLooks({ type: 'save', name: 'おでかけ', look: lookOf(DEFAULT_OUTFIT) }, storage);
     const back = loadLooks(storage);
     expect(back.map((l) => l.name)).toEqual(['おでかけ', '雨の日']);
     expect(back[1].look).toEqual(lookOf(dressed));
     expect(loadLooks(new FakeStorage())).toEqual([]);
   });
 
-  it('addLook caps the rail and removeLook drops by id', () => {
-    let looks: ReturnType<typeof addLook> = [];
-    for (let i = 0; i < LOOKS_MAX + 5; i++) {
-      looks = addLook(looks, `look-${i}`, lookOf(DEFAULT_OUTFIT), i);
-    }
-    expect(looks).toHaveLength(LOOKS_MAX);
-    expect(looks[0].name).toBe(`look-${LOOKS_MAX + 4}`);
-    const id = looks[0].id;
-    expect(removeLook(looks, id)).toHaveLength(LOOKS_MAX - 1);
-    expect(removeLook(looks, 'no-such-id')).toHaveLength(LOOKS_MAX);
+  it('refuses to evict even the oldest look and makes room only for the selected deletion', () => {
+    const storage = new FakeStorage();
+    const save = () => changeLooks({ type: 'save', name: 'same name', look: lookOf(dressed) }, storage);
+    for (let i = 0; i < LOOKS_MAX; i++) expect(save().status).toBe('saved');
+    const before = loadLooks(storage);
+    const raw = storage.getItem(LOOKS_STORAGE_KEY);
+    expect(save().status).toBe('full');
+    expect(storage.getItem(LOOKS_STORAGE_KEY)).toBe(raw);
+    const id = before[1].id;
+    expect(changeLooks({ type: 'delete', id }, storage).status).toBe('deleted');
+    expect(loadLooks(storage)).toEqual(before.filter(l => l.id !== id));
+    expect(save().status).toBe('saved');
+    expect(loadLooks(storage)).toHaveLength(LOOKS_MAX);
+  });
+
+  it('does not report success on storage failure or overwrite unreadable data', () => {
+    const storage = new FakeStorage();
+    const save = () => changeLooks({ type: 'save', name: 'new', look: lookOf(dressed) }, storage);
+    storage.setItem(LOOKS_STORAGE_KEY, 'broken');
+    expect(save().status).toBe('error');
+    expect(storage.getItem(LOOKS_STORAGE_KEY)).toBe('broken');
+    storage.clear();
+    save();
+    const before = loadLooks(storage);
+    storage.setItem = () => { throw new Error('Quota exceeded'); };
+    expect(save().status).toBe('error');
+    expect(changeLooks({ type: 'delete', id: before[0].id }, storage).status).toBe('error');
+    expect(loadLooks(storage)).toEqual(before);
   });
 
   it('sanitizeLooks drops nameless and duplicate entries and sanitizes looks', () => {
-    const good = addLook([], 'keep', lookOf(dressed), 5)[0];
+    const good = { id: 'keep', name: 'keep', look: lookOf(dressed), updatedAt: 5 };
     const raw = [
       good,
       { ...good, name: 'duplicate id' },
@@ -148,7 +164,7 @@ describe('looks (saved clothing combinations)', () => {
 
   it('a stored look survives as data even if its JSON was hand-edited', () => {
     const storage = new FakeStorage();
-    const looks = addLook([], '手編集', lookOf(dressed), 42);
+    const looks = [{ id: 'edited', name: '手編集', look: lookOf(dressed), updatedAt: 42 }];
     storage.setItem(
       'fitting-room.looks.v1',
       JSON.stringify(looks).replace('coat', 'spacesuit'),
