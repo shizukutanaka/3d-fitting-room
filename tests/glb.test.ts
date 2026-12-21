@@ -1,8 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   buildGlb,
   extractSeedFromGlb,
   parseGlb,
+  readModelSeed,
   type GlbMaterialDef,
   type GlbPartDef,
   type GlbSkinDef,
@@ -312,6 +313,47 @@ describe('GLB skin and extensions', () => {
 });
 
 describe('GLB seed extras', () => {
+  it('reads the fitting recipe without reading the binary payload', async () => {
+    const bytes = build();
+    const file = new Blob([bytes.slice()]);
+    const slice = vi.spyOn(file, 'slice');
+    const length = new DataView(bytes.buffer).getUint32(12, true);
+    expect(await readModelSeed(file)).toBe(SEED);
+    expect(slice.mock.calls).toEqual([[0, 20], [20, 20 + length + 8]]);
+    expect(file.size).toBeGreaterThan(20 + length + 8);
+  });
+
+  it('rejects oversized JSON before reading it', async () => {
+    const header = build().slice(0, 20);
+    const view = new DataView(header.buffer);
+    const length = 1024 * 1024 + 4;
+    view.setUint32(8, 28 + length, true);
+    view.setUint32(12, length, true);
+    const file = new Blob([header, new Uint8Array(length + 8)]);
+    const slice = vi.spyOn(file, 'slice');
+    expect(await readModelSeed(file)).toBeNull();
+    expect(slice).toHaveBeenCalledOnce();
+  });
+
+  it('rejects malformed headers, JSON, and BIN lengths without using unrelated metadata', async () => {
+    const file = new Blob([build().slice()]);
+    expect(await readModelSeed(file.slice(0, 10))).toBeNull();
+    expect(await readModelSeed(file.slice(0, -1))).toBeNull();
+    const invalid = build().slice();
+    invalid[20] = 0xff;
+    expect(await readModelSeed(new Blob([invalid]))).toBeNull();
+    const badBin = build().slice();
+    const view = new DataView(badBin.buffer);
+    view.setUint32(20 + view.getUint32(12, true), 1, true);
+    expect(await readModelSeed(new Blob([badBin]))).toBeNull();
+    for (const fittingRoomSeed of [undefined, 123, '']) {
+      const bytes = buildGlb(PARTS, MATERIALS, {
+        generator: 'test', extras: { fittingRoomSeed, fittingRoomParams: { name: 'ignored' } },
+      });
+      expect(await readModelSeed(new Blob([bytes.slice()]))).toBeNull();
+    }
+  });
+
   it('extractSeedFromGlb round-trips the seed', () => {
     expect(extractSeedFromGlb(build())).toBe(SEED);
   });

@@ -386,33 +386,41 @@ export interface ParsedGlb {
   bin: Uint8Array;
 }
 
-/** Parse a GLB file's header and chunks. Returns null for anything
- *  that is not a well-formed GLB v2 container — the reader is as
- *  strict as the writer, so a file that parses here is one a real
- *  glTF loader should accept structurally. */
-export function parseGlb(bytes: Uint8Array): ParsedGlb | null {
-  if (bytes.length < 20) return null;
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+function jsonChunkLength(view: DataView, fileSize: number): number | null {
+  if (view.byteLength < 20) return null;
   if (view.getUint32(0, true) !== GLB_MAGIC) return null;
   if (view.getUint32(4, true) !== GLB_VERSION) return null;
-  if (view.getUint32(8, true) !== bytes.length) return null;
+  if (view.getUint32(8, true) !== fileSize) return null;
   const jsonLength = view.getUint32(12, true);
   if (view.getUint32(16, true) !== CHUNK_JSON) return null;
-  if (20 + jsonLength > bytes.length) return null;
-  let json: Record<string, unknown>;
+  if (jsonLength % 4 || 20 + jsonLength > fileSize) return null;
+  return jsonLength;
+}
+
+function readJson(chunk: Uint8Array): Record<string, unknown> | null {
   try {
-    json = JSON.parse(new TextDecoder().decode(bytes.subarray(20, 20 + jsonLength)));
+    const json = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(chunk));
+    return json?.asset?.version === '2.0' ? json : null;
   } catch {
     return null;
   }
-  let bin: Uint8Array = new Uint8Array(0);
+}
+
+function validBin(header: DataView, remaining: number): boolean {
+  return header.byteLength >= 8 && header.getUint32(4, true) === CHUNK_BIN
+    && remaining % 4 === 0 && header.getUint32(0, true) + 8 === remaining;
+}
+
+/** Parse the GLB v2 JSON and optional BIN chunks written by buildGlb. */
+export function parseGlb(bytes: Uint8Array): ParsedGlb | null {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const jsonLength = jsonChunkLength(view, bytes.length);
+  if (jsonLength === null) return null;
   const binHeader = 20 + jsonLength;
-  if (binHeader + 8 <= bytes.length && view.getUint32(binHeader + 4, true) === CHUNK_BIN) {
-    const binLength = view.getUint32(binHeader, true);
-    if (binHeader + 8 + binLength > bytes.length) return null;
-    bin = bytes.subarray(binHeader + 8, binHeader + 8 + binLength);
-  }
-  return { json, bin };
+  const rest = new DataView(bytes.buffer, bytes.byteOffset + binHeader, bytes.length - binHeader);
+  if (rest.byteLength && !validBin(rest, rest.byteLength)) return null;
+  const json = readJson(bytes.subarray(20, binHeader));
+  return json ? { json, bin: bytes.subarray(binHeader + 8) } : null;
 }
 
 /** Read the person's seed back out of a GLB written by buildGlb.
@@ -420,9 +428,23 @@ export function parseGlb(bytes: Uint8Array): ParsedGlb | null {
  *  the caller still runs the result through decodeSeed, so a
  *  hand-crafted extras value can only ever yield in-range values. */
 export function extractSeedFromGlb(bytes: Uint8Array): string | null {
-  const parsed = parseGlb(bytes);
-  if (!parsed) return null;
-  const extras = parsed.json.extras as Record<string, unknown> | undefined;
+  return seedFromExtras(parseGlb(bytes)?.json);
+}
+
+function seedFromExtras(json: Record<string, unknown> | null | undefined): string | null {
+  const extras = json?.extras as Record<string, unknown> | undefined;
   const seed = extras?.fittingRoomSeed;
   return typeof seed === 'string' && seed.length > 0 ? seed : null;
+}
+
+/** Read only the recipe from our GLB/VRM exports. Never load the mesh or follow asset URLs. */
+export async function readModelSeed(file: Blob): Promise<string | null> {
+  const header = new DataView(await file.slice(0, 20).arrayBuffer());
+  const length = jsonChunkLength(header, file.size);
+  if (!length || length > 1024 * 1024) return null;
+  const metadata = await file.slice(20, 20 + length + 8).arrayBuffer();
+  if (metadata.byteLength < length + 8) return null;
+  if (!validBin(new DataView(metadata, length), file.size - 20 - length)) return null;
+  const json = readJson(new Uint8Array(metadata, 0, length));
+  return seedFromExtras(json);
 }

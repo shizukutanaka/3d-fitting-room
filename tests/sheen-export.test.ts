@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { describe, expect, it, vi } from 'vitest';
-import { parseGlb } from '../src/glb';
+import { parseGlb, readModelSeed } from '../src/glb';
+import { decodeSeed, encodeSeed } from '../src/seed';
 import { DEFAULT_OUTFIT, type Outfit } from '../src/outfit';
 
 const canvasStub = { width: 0, height: 0, style: {}, getContext: () => ctxStub };
@@ -30,6 +31,18 @@ globalThis.fetch = (async (input: RequestInfo | URL) => {
 }) as typeof fetch;
 
 const { exportGlb, exportVrm } = await import('../src/export3d');
+
+describe('3D file restoration', () => {
+  it('round-trips the named person and outfit from both GLB and VRM', async () => {
+    const person: Outfit = { ...DEFAULT_OUTFIT, name: '春野アオイ', topStyle: 'dress', topColor: '#ffd166' };
+    for (const write of [exportGlb, exportVrm]) {
+      const file = await write(person, 'b');
+      const restored = decodeSeed(await readModelSeed(new Blob([file.bytes.slice()])));
+      expect(restored).not.toBeNull();
+      expect(encodeSeed(restored!)).toBe(encodeSeed(person));
+    }
+  }, 60000);
+});
 
 describe('KHR_materials_sheen export (backlog #20)', { timeout: 60000 }, () => {
   it('exports KHR_materials_sheen on cloth garments and accessories, omits it on skin/leather, and round-trips through GLTFLoader', async () => {
