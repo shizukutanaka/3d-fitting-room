@@ -635,6 +635,8 @@ export function keepGarmentsOutside(scene: THREE.Object3D): Map<string, GarmentF
     if (!/^(shoes|sneakers|boots)/.test(id)) collapseSpikes(m.geometry);
     inv.copy(m.matrixWorld).invert();
     const layered = TOP_IDS.has(id);
+    const dress = layered && isDress(id as TopStyle) && m instanceof THREE.SkinnedMesh;
+    const spine = dress ? m.skeleton.bones.findIndex((b) => b.name === 'spine') : -1;
     const under = layered ? new Float32Array(pos.count * 3) : null;
     const fitRest = clothes ? new Float32Array(pos.count * 3) : null;
     const fitNorm = clothes ? new Float32Array(pos.count * 3) : null;
@@ -643,6 +645,11 @@ export function keepGarmentsOutside(scene: THREE.Object3D): Map<string, GarmentF
     const invLin = new THREE.Matrix3().setFromMatrix4(inv);
     for (let i = 0; i < pos.count; i++) {
       v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld);
+      if (dress) {
+        fitDressSeams(v, maxY, m.geometry, i, spine);
+        w.copy(v).applyMatrix4(inv);
+        pos.setXYZ(i, w.x, w.y, w.z);
+      }
       const [cx, cy, cz] = cellOf(v.x, v.y, v.z);
       let bi = -1;
       let nx = 0;
@@ -738,9 +745,36 @@ export function keepGarmentsOutside(scene: THREE.Object3D): Map<string, GarmentF
         maxInward: fitInward,
       });
     }
+    if (dress) m.geometry.computeBoundingBox();
     m.geometry.computeBoundingSphere();
   }
   return fitFields;
+}
+
+// The pipeline cuts dresses at 78% of stature in front, below the
+// opaque lining (79%), and overlaps two separate surfaces at 58–60%.
+// Shape both joins before computing clearance, fit fields and masks.
+function fitDressSeams(v: THREE.Vector3, height: number, geo: THREE.BufferGeometry, i: number, spine: number): void {
+  const h = v.y / height;
+  const { smoothstep } = THREE.MathUtils;
+  if (h > 0.73 && v.z > 0) {
+    const lift = 0.021 * height * smoothstep(h, 0.73, 0.78)
+      * (1 - smoothstep(Math.abs(v.x), 0.055, 0.14)) * smoothstep(v.z, 0.02, 0.09);
+    v.y += lift;
+    v.z -= lift * 0.35;
+  }
+  if (h <= 0.5 || h > 0.605 || spine < 0) return;
+  // Only the bodice follows the spine. Ease the skirt over it and
+  // taper the extra radius to zero before the free-moving hem.
+  const { skinIndex, skinWeight } = geo.attributes;
+  for (let k = 0; k < 4; k++) {
+    if (skinIndex.getComponent(i, k) === spine && skinWeight.getComponent(i, k) > 0) return;
+  }
+  const radius = Math.hypot(v.x, v.z);
+  if (!radius) return;
+  const ease = 0.012 * smoothstep(h, 0.5, 0.58);
+  v.x += ease * v.x / radius;
+  v.z += ease * v.z / radius;
 }
 
 /** How far (m) out along its normal a body vertex looks for the
