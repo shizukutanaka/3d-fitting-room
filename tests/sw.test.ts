@@ -22,6 +22,10 @@ function makeResp(body: string, status = 200): MockResponse {
   };
 }
 
+const ROOT = 'https://example.test/room/';
+const CACHE = 'fitting-room-shell-v3:' + ROOT;
+const assets = ['assets/index-D01zIPyD.js', 'assets/index-abcdef12.css', 'assets/share-AbCDeF12.js'];
+
 function loadSw(fetchImpl: (req: { url: string; method: string }) => Promise<MockResponse>) {
   const store = new Map<string, Map<string, MockResponse>>();
   const listeners = new Map<string, (e: unknown) => void>();
@@ -34,32 +38,38 @@ function loadSw(fetchImpl: (req: { url: string; method: string }) => Promise<Moc
         store.set(name, bucket);
       }
       return {
-        async addAll(urls: string[]) {
-          for (const u of urls) bucket!.set(u, makeResp(`precached:${u}`));
+        async addAll(urls: (string | Request)[]) {
+          const requests = urls.map(url => new Request(url));
+          const responses = await Promise.all(requests.map(fetchImpl));
+          if (responses.some(res => !res.ok)) throw new Error('precache failed');
+          requests.forEach((req, i) => bucket!.set(req.url, responses[i]));
+        },
+        async add(url: string) {
+          await this.addAll([url]);
+        },
+        async keys() {
+          return [...bucket!.keys()].map(url => new Request(url));
+        },
+        async delete(req: Request) {
+          return bucket!.delete(req.url);
         },
         async put(req: { url: string }, res: MockResponse) {
           bucket!.set(req.url, res);
         },
       };
     },
-    async keys() {
-      return [...store.keys()];
-    },
     async delete(name: string) {
       return store.delete(name);
     },
-    async match(req: { url: string }) {
-      for (const bucket of store.values()) {
-        const hit = bucket.get(req.url);
-        if (hit) return hit;
-      }
-      return undefined;
+    async match(req: string | { url: string }, { cacheName }: { cacheName: string }) {
+      return store.get(cacheName)?.get(typeof req === 'string' ? req : req.url);
     },
   };
 
   const selfObj: Record<string, unknown> = {
     location: { origin: 'https://example.test' },
-    skipWaiting: async () => {},
+    registration: { scope: ROOT },
+    appAssets: assets,
     clients: { claim: async () => {} },
     addEventListener(type: string, fn: (e: unknown) => void) {
       listeners.set(type, fn);
@@ -67,17 +77,23 @@ function loadSw(fetchImpl: (req: { url: string; method: string }) => Promise<Moc
   };
 
   const code = readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8');
-  vm.runInNewContext(code, { self: selfObj, caches, fetch: fetchImpl, URL });
+  vm.runInNewContext(code, { self: selfObj, caches, fetch: fetchImpl, URL, Request });
 
   async function dispatchFetch(url: string): Promise<MockResponse | undefined> {
     let out: Promise<MockResponse | undefined> | undefined;
+    const pending: Promise<unknown>[] = [];
     listeners.get('fetch')!({
       request: { url, method: 'GET' },
+      waitUntil(p: Promise<unknown>) {
+        pending.push(p);
+      },
       respondWith(p: Promise<MockResponse | undefined>) {
         out = p;
       },
     });
-    return out ? await out : undefined;
+    const response = await out;
+    await Promise.all(pending);
+    return response;
   }
 
   async function dispatchLifecycle(type: 'install' | 'activate') {
@@ -90,17 +106,96 @@ function loadSw(fetchImpl: (req: { url: string; method: string }) => Promise<Moc
     if (pending) await pending;
   }
 
-  return { store, dispatchFetch, dispatchLifecycle };
+  async function checkOffline() {
+    const messages: string[] = [];
+    let pending: Promise<unknown> | undefined;
+    listeners.get('message')!({
+      data: 'check-offline',
+      source: { postMessage: (message: string) => messages.push(message) },
+      waitUntil(p: Promise<unknown>) {
+        pending = p;
+      },
+    });
+    await pending;
+    return messages;
+  }
+
+  return { store, dispatchFetch, dispatchLifecycle, checkOffline };
 }
 
 describe('Service Worker caching strategy (public/sw.js)', () => {
-  it('purges legacy fitting-room-shell-v1 cache on activate', async () => {
+  it('prunes obsolete bundles and legacy caches but leaves other apps and scopes alone', async () => {
     const sw = loadSw(async () => makeResp('ok'));
     sw.store.set('fitting-room-shell-v1', new Map([['https://example.test/index.html', makeResp('old')]]));
+    sw.store.set('fitting-room-shell-v2', new Map());
+    sw.store.set('another-app', new Map());
+    sw.store.set(CACHE + 'another/', new Map());
+    const stale = ROOT + 'assets/old-abc12345.js';
+    sw.store.set(CACHE, new Map([[stale, makeResp('old')]]));
     await sw.dispatchLifecycle('install');
     await sw.dispatchLifecycle('activate');
     expect(sw.store.has('fitting-room-shell-v1')).toBe(false);
-    expect(sw.store.has('fitting-room-shell-v2')).toBe(true);
+    expect(sw.store.has('fitting-room-shell-v2')).toBe(false);
+    expect(sw.store.has('another-app')).toBe(true);
+    expect(sw.store.has(CACHE + 'another/')).toBe(true);
+    expect(sw.store.get(CACHE)?.has(stale)).toBe(false);
+    expect(sw.store.get(CACHE)?.has(ROOT + assets[0])).toBe(true);
+  });
+
+  it('reopens offline after the first install, even with a query or explicit index.html', async () => {
+    let online = true;
+    const sw = loadSw(async req => {
+      if (!online) throw new Error('offline');
+      return makeResp(req.url);
+    });
+    await sw.dispatchLifecycle('install');
+    await sw.dispatchLifecycle('activate');
+    online = false;
+    expect(await sw.checkOffline()).toEqual(['offline-ready']);
+    for (const path of ['', 'index.html', '?diag', 'index.html?diag']) {
+      expect((await sw.dispatchFetch(ROOT + path))?.body).toBe(ROOT);
+    }
+    for (const path of [...assets, 'models/mannequin-a.glb', 'models/mannequin-b.glb', 'models/mannequin-b-ao.webp']) {
+      expect((await sw.dispatchFetch(ROOT + path))?.body).toBe(ROOT + path);
+    }
+    expect(await sw.dispatchFetch('https://example.test/other/assets/index-abc12345.js')).toBeUndefined();
+    expect(await sw.dispatchFetch(ROOT + 'other/assets/index-abc12345.js')).toBeUndefined();
+    expect(await sw.dispatchFetch('https://other.test/room/')).toBeUndefined();
+    expect(await sw.dispatchFetch(ROOT + 'private')).toBeUndefined();
+  });
+
+  it('only announces readiness after both figures are saved, retrying missing files alone', async () => {
+    const model = ROOT + 'models/mannequin-b.glb';
+    const requests: string[] = [];
+    let broken = true;
+    const sw = loadSw(async req => {
+      requests.push(req.url);
+      return makeResp(req.url, broken && req.url === model ? 503 : 200);
+    });
+    await sw.dispatchLifecycle('install');
+    expect(await sw.checkOffline()).toEqual([]);
+    broken = false;
+    requests.length = 0;
+    expect(await sw.checkOffline()).toEqual(['offline-ready']);
+    expect(requests).toEqual([model]);
+    sw.store.get(CACHE)!.delete(ROOT + assets[0]);
+    expect(await sw.checkOffline()).toEqual([]);
+  });
+
+  it('preserves the last complete offline page on failed updates and falls back on server errors', async () => {
+    let broken = false;
+    const sw = loadSw(async req => {
+      if (req.url.endsWith('-ao.webp')) return makeResp('absent', 404);
+      if (!broken) return makeResp('v1');
+      return req.url === ROOT ? makeResp('v2') : makeResp('error', 503);
+    });
+    await sw.dispatchLifecycle('install');
+    broken = true;
+    expect((await sw.dispatchFetch(ROOT))?.body).toBe('v2');
+    await expect(sw.dispatchLifecycle('install')).rejects.toThrow('precache failed');
+    expect((await sw.dispatchFetch(ROOT + 'index.html'))?.body).toBe('v1');
+    expect((await sw.dispatchFetch(ROOT + 'models/mannequin-a.glb'))?.body).toBe('v1');
+    expect((await sw.dispatchFetch(ROOT + 'models/mannequin-a-ao.webp'))?.status).toBe(404);
   });
 
   it('uses network-first for index.html and unhashed GLB models, with offline fallback', async () => {
@@ -112,22 +207,24 @@ describe('Service Worker caching strategy (public/sw.js)', () => {
     });
     await sw.dispatchLifecycle('install');
 
-    const html1 = await sw.dispatchFetch('https://example.test/index.html');
+    const html1 = await sw.dispatchFetch(ROOT + 'index.html');
     expect(html1?.body).toBe('v1');
 
     // New deployment arrives: online fetch must NOT be stuck on stale cache.
     version = 2;
-    const html2 = await sw.dispatchFetch('https://example.test/index.html');
+    const html2 = await sw.dispatchFetch(ROOT + 'index.html');
     expect(html2?.body).toBe('v2');
-    const glb2 = await sw.dispatchFetch('https://example.test/models/mannequin-a.glb');
-    expect(glb2?.body).toBe('v2');
+    await sw.dispatchLifecycle('install');
+    version = 3;
+    const glb2 = await sw.dispatchFetch(ROOT + 'models/mannequin-a.glb');
+    expect(glb2?.body).toBe('v3');
 
     // Offline: falls back to the cached copy.
     online = false;
-    const htmlOffline = await sw.dispatchFetch('https://example.test/index.html');
+    const htmlOffline = await sw.dispatchFetch(ROOT + 'index.html');
     expect(htmlOffline?.body).toBe('v2');
-    const glbOffline = await sw.dispatchFetch('https://example.test/models/mannequin-a.glb');
-    expect(glbOffline?.body).toBe('v2');
+    const glbOffline = await sw.dispatchFetch(ROOT + 'models/mannequin-a.glb');
+    expect(glbOffline?.body).toBe('v3');
   });
 
   it('uses cache-first for immutable Vite-hashed assets/*', async () => {
@@ -136,7 +233,7 @@ describe('Service Worker caching strategy (public/sw.js)', () => {
       fetchCount++;
       return makeResp(`bundle-${fetchCount}`);
     });
-    const url = 'https://example.test/assets/index-D01zIPyD.js';
+    const url = ROOT + assets[0];
     const first = await sw.dispatchFetch(url);
     const second = await sw.dispatchFetch(url);
     expect(first?.body).toBe('bundle-1');
@@ -146,9 +243,9 @@ describe('Service Worker caching strategy (public/sw.js)', () => {
 
   it('never caches non-OK error responses', async () => {
     const sw = loadSw(async () => makeResp('error', 503));
-    const url = 'https://example.test/models/mannequin-a.glb';
+    const url = ROOT + 'models/mannequin-a.glb';
     const res = await sw.dispatchFetch(url);
     expect(res?.status).toBe(503);
-    expect(sw.store.get('fitting-room-shell-v2')?.has(url) ?? false).toBe(false);
+    expect(sw.store.get(CACHE)?.has(url) ?? false).toBe(false);
   });
 });

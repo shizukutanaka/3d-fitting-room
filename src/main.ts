@@ -2383,6 +2383,7 @@ function applyStaticTexts(): void {
   document.getElementById('app-title')!.textContent = t('app.title');
   document.getElementById('stage-note')!.textContent = t('principle.short');
   document.getElementById('footer-note')!.textContent = t('footer.note');
+  document.getElementById('offline-note')!.textContent = t('ui.offlineReady');
   document.getElementById('footer-principle')!.textContent = t('principle.note');
   photoButton.textContent = t('ui.savePhoto');
   previewButton.title = t('ui.lastPhoto');
@@ -3151,10 +3152,20 @@ function loop(): void {
 stage.renderer.setAnimationLoop(loop);
 stage.renderer.xr.addEventListener('sessionend', endViewpoint);
 
-if (import.meta.env.PROD && 'serviceWorker' in navigator) {
-  navigator.serviceWorker.register('./sw.js').catch(() => {
-    // Offline support is a bonus; the app works without it.
-  });
+async function prepareOffline(): Promise<void> {
+  try {
+    if (!('serviceWorker' in navigator)) return;
+    await navigator.serviceWorker.register('./sw.js');
+    const { active } = await navigator.serviceWorker.ready;
+    navigator.serviceWorker.addEventListener('message', event => {
+      if (event.source === active && event.data === 'offline-ready') {
+        document.getElementById('offline-note')!.hidden = false;
+      }
+    });
+    active?.postMessage('check-offline');
+  } catch {
+    // Offline support is optional.
+  }
 }
 
 // Verification bridge: lets headless checks (and curious users in
@@ -3524,6 +3535,8 @@ async function startRoom(ready: Promise<void>): Promise<void> {
     renderOptions();
     bridge.ready = true;
     loading.finish();
+    // Don't compete with startup for bandwidth while caching the other figure.
+    if (import.meta.env.PROD) void prepareOffline();
     if (sharedPerson && !sharedRoster) showToast(t('ui.rosterFull'), 5000);
   } catch (error) {
     console.warn('Stage setup failed', error);

@@ -5,6 +5,8 @@
 **試す**: https://shizukutanaka.github.io/3d-fitting-room/
 Quest のブラウザで開くと、そのまま VR に入れます。フラット画面でも全機能が使えます。
 
+**オフラインで再訪するには**: 初回はオンラインで開き、操作パネルの下部に「オフラインでも着せ替えと写真の保存ができます」と表示されるまでお待ちください。試着画面の表示後、アプリと両体型のデータをブラウザがバックグラウンドで保存します。次回は同じブラウザで開いてください。外部のAI接続や画像生成には接続先との通信が必要です。
+
 A VR-first 3D fitting room that runs entirely in the browser using WebXR. No installs, no accounts, no ads. Your data never leaves your device.
 
 ## できること
