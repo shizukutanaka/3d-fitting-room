@@ -20,6 +20,7 @@ import {
 import { applyOutfit, buildWarmupItems } from './items';
 import { warmUpScene, type WarmupStats } from './warmup';
 import { createStage } from './scene';
+import { PhotoPreview } from './photo';
 import {
   LANGS,
   LANG_LABELS,
@@ -2063,7 +2064,12 @@ function applyStaticTexts(): void {
   document.getElementById('stage-note')!.textContent = t('principle.short');
   document.getElementById('footer-note')!.textContent = t('footer.note');
   document.getElementById('footer-principle')!.textContent = t('principle.note');
-  document.getElementById('btn-photo')!.textContent = t('ui.savePhoto');
+  photoButton.textContent = t('ui.savePhoto');
+  previewButton.title = t('ui.lastPhoto');
+  previewButton.setAttribute('aria-label', previewButton.title);
+  document.getElementById('photo-title')!.textContent = previewButton.title;
+  document.getElementById('btn-photo-close')!.textContent = t('ui.close');
+  photoDownload.textContent = t('ui.savePhoto') + ' (PNG)';
   document.getElementById('btn-video')!.textContent = t('ui.video');
   document.getElementById('btn-copy-link')!.textContent = t('ui.copyLink');
   document.getElementById('btn-qr-link')!.textContent = t('ui.qrLink');
@@ -2094,9 +2100,18 @@ function shareUrlForCurrentPerson(): string {
   return buildShareUrl(location.href, encodeSeed(outfit));
 }
 
-async function exportPhoto(): Promise<void> {
+const photoButton = document.getElementById('btn-photo') as HTMLButtonElement;
+const previewButton = document.getElementById('btn-preview') as HTMLButtonElement;
+const photoDialog = document.getElementById('photo-preview') as HTMLDialogElement;
+const photoDownload = document.getElementById('photo-download') as HTMLAnchorElement;
+const photoImage = document.getElementById('photo-image') as HTMLImageElement;
+const photoThumb = document.getElementById('photo-thumb') as HTMLImageElement;
+const preview = new PhotoPreview();
+
+async function composeFlatPhoto(): Promise<{ blob: Blob; description: string }> {
+  const { composeShareCard } = await import('./share');
   stage.renderer.render(stage.scene, stage.camera);
-  const { composeShareCard, downloadBlob } = await import('./share');
+  const description = lookSummaryText(outfit);
   const blob = await composeShareCard(canvas, {
     appName: t('app.title'),
     workingTitleNote: t('app.workingTitle'),
@@ -2106,12 +2121,33 @@ async function exportPhoto(): Promise<void> {
     look: lookSegments(outfit),
     name: outfit.name,
   });
-  downloadBlob(blob, '3d-fitting-room.png');
-  uiSound.play('photo');
-  showToast(t('ui.saved'));
+  return { blob, description };
 }
 
-document.getElementById('btn-photo')!.addEventListener('click', () => {
+async function exportPhoto(): Promise<void> {
+  if (photoDialog.open) return;
+  const pending = preview.capture(composeFlatPhoto);
+  if (!pending) return;
+  previewButton.disabled = true;
+  photoButton.setAttribute('aria-busy', 'true');
+  try {
+    const { url, description } = await pending;
+    photoImage.alt = description;
+    photoThumb.src = photoImage.src = photoDownload.href = url;
+    previewButton.hidden = false;
+    photoDownload.click();
+    uiSound.play('photo');
+    showToast(t('ui.photoReady'));
+  } catch {
+    showToast(t('ui.photoError'));
+  } finally {
+    previewButton.disabled = false;
+    photoButton.removeAttribute('aria-busy');
+  }
+}
+
+previewButton.addEventListener('click', () => photoDialog.showModal());
+photoButton.addEventListener('click', () => {
   void exportPhoto();
 });
 
@@ -2289,6 +2325,7 @@ document.addEventListener('change', (event) => {
   if (event.target instanceof HTMLInputElement && event.target.classList.contains('slider')) endCharacterGesture();
 }, true);
 document.addEventListener('keydown', (event) => {
+  if (photoDialog.open) return;
   if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
   const target = event.target instanceof Element ? event.target : null;
   if (target?.closest('input, textarea, [contenteditable]')) return;
@@ -3002,17 +3039,7 @@ const bridge: FittingRoomBridge = {
     });
   },
   cardDataURL: async () => {
-    stage.renderer.render(stage.scene, stage.camera);
-    const { composeShareCard } = await import('./share');
-    const blob = await composeShareCard(canvas, {
-      appName: t('app.title'),
-      workingTitleNote: t('app.workingTitle'),
-      tagline: t('app.tagline'),
-      seed: encodeSeed(outfit),
-      restoreUrl: shareUrlForCurrentPerson(),
-      look: lookSegments(outfit),
-      name: outfit.name,
-    });
+    const { blob } = await composeFlatPhoto();
     return new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = () => resolve(String(reader.result));

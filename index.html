@@ -64,8 +64,20 @@
     <button id="btn-undo" type="button" disabled></button>
     <button id="btn-redo" type="button" disabled></button>
     <button id="btn-photo" type="button" class="primary"></button>
+    <button id="btn-preview" type="button" aria-haspopup="dialog" aria-controls="photo-preview" hidden>
+      <img id="photo-thumb" alt="" width="38" height="38">
+    </button>
   </div>
 </main>
+
+<dialog id="photo-preview" aria-labelledby="photo-title">
+  <form method="dialog">
+    <h2 id="photo-title"></h2>
+    <button id="btn-photo-close" class="chip" autofocus></button>
+  </form>
+  <img id="photo-image" alt="">
+  <a id="photo-download" class="chip primary" download="3d-fitting-room.png"></a>
+</dialog>
 
 <div id="qr-overlay" role="dialog" aria-modal="true" aria-labelledby="qr-title" hidden>
   <div class="qr-card">
