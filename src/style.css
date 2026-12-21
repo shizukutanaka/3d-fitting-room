@@ -366,11 +366,13 @@ button:focus-visible, a:focus-visible, select:focus-visible {
 }
 
 #quick-actions button:disabled,
+#quick-actions button[aria-busy="true"],
 #actions button:disabled {
   opacity: 0.45;
   cursor: default;
 }
 
+#quick-actions button[hidden],
 #actions button[hidden],
 #actions a[hidden] {
   display: none;
@@ -381,6 +383,81 @@ button:focus-visible, a:focus-visible, select:focus-visible {
   border-color: var(--accent);
   color: #fff;
   flex: 1 1 auto;
+}
+
+#quick-actions #btn-preview {
+  flex: 0 0 42px;
+  padding: 0;
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+#photo-preview {
+  box-sizing: border-box;
+  width: min(100% - 24px, 100dvh - 122px, 760px);
+  min-width: min(260px, 100% - 24px);
+  max-height: calc(100dvh - 24px);
+  padding: 12px;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+#photo-preview::backdrop {
+  background: rgba(30, 24, 18, 0.65);
+}
+
+#photo-preview form {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+#photo-title {
+  font-size: 17px;
+  margin: 0;
+}
+
+#photo-image {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 8px;
+  margin: 10px 0;
+}
+
+#photo-download {
+  display: block;
+  text-align: center;
+  text-decoration: none;
+}
+
+@media (max-height: 440px) and (min-width: 520px) {
+  #photo-preview[open] {
+    display: grid;
+    width: min(100% - 24px, 100dvh + 210px);
+    grid-template-columns: minmax(0, 1fr) 180px;
+    align-content: center;
+    gap: 12px;
+  }
+
+  #photo-image {
+    grid-area: 1 / 1 / 3 / 2;
+    max-width: calc(100dvh - 48px);
+    margin: 0 auto;
+  }
+
+  #photo-preview form {
+    align-self: end;
+    flex-direction: column;
+  }
+
+  #photo-download {
+    align-self: start;
+  }
 }
 
 #actions button[aria-pressed="true"] {
