@@ -265,6 +265,27 @@ button:focus-visible, a:focus-visible, select:focus-visible {
   outline-offset: 4px;
 }
 
+.look-header {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.comparison {
+  flex-wrap: wrap;
+  padding: 8px;
+  background: var(--accent-soft);
+  border-radius: var(--radius);
+}
+
+.comparison > :first-child {
+  flex: 1 1 120px;
+}
+
+.comparison .look-summary {
+  order: 1;
+  color: var(--ink);
+}
+
 .look-summary {
   flex: 1 1 100%;
   display: flex;

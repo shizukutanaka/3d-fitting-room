@@ -58,6 +58,7 @@ import {
   changeLooks,
   exportLooks,
   LOOKS_STORAGE_KEY,
+  LookComparison,
   loadLooks,
   lookOf,
   planLookRestore,
@@ -414,6 +415,7 @@ function recordCommandMutations(exec: ExecutionResult): void {
 // memory only (it is a mirror of a moment ago, not a record).
 let savedLooks: SavedLook[] = loadLooks(deviceStorage);
 let prevLook: Look | null = null;
+let comparison: LookComparison | null = null;
 let editHistory = new EditHistory();
 let characterGestureBase: string | null = null;
 /** The name being typed into the save-look field, kept in module
@@ -548,7 +550,11 @@ function update(next: Outfit, mode: 'edit' | 'history' | 'switch' | 'receive' | 
   const lookChanged = !sameLook(lookOf(outfit), lookOf(sanitized));
   if (mode === 'switch' || mode === 'receive' || mode === 'sync') {
     prevLook = null;
-  } else if (lookChanged) prevLook = lookOf(outfit);
+    comparison = null;
+  } else if (lookChanged) {
+    prevLook = lookOf(outfit);
+    comparison?.record(sanitized);
+  }
   if (mode === 'edit') editHistory.record(beforeSeed, afterSeed);
   outfit = sanitized;
   if (lookChanged) uiSound.play('change');
@@ -1292,6 +1298,43 @@ function renderTabs(): void {
   revealSelectedTab();
 }
 
+function comparisonControls(session: LookComparison): HTMLElement {
+  const row = el('div', 'seed-row comparison');
+  const target = session.target(outfit);
+  if (target) {
+    const label = t(target.side === 'original' ? 'compare.original' : 'compare.trial');
+    const swap = el('button', 'chip primary', label);
+    swap.type = 'button';
+    swap.id = 'compare-swap';
+    swap.setAttribute('aria-label', `${label}: ${lookSummaryText(target.look)}`);
+    swap.addEventListener('click', () => {
+      update({ ...outfit, ...target.look });
+      document.getElementById('compare-swap')?.focus();
+    });
+    row.append(swap);
+    if (activeTab === 'looks') {
+      const summary = lookSummary(target.look);
+      summary.setAttribute('aria-hidden', 'true');
+      row.append(summary);
+    }
+  } else {
+    const hint = el('span', 'group-label', t('compare.hint'));
+    hint.id = 'compare-hint';
+    hint.tabIndex = -1;
+    row.append(hint);
+  }
+  const end = el('button', 'chip', t('compare.end'));
+  end.type = 'button';
+  end.id = 'compare-end';
+  end.addEventListener('click', () => {
+    comparison = null;
+    renderOptions();
+    document.querySelector<HTMLElement>('#compare-start, #options .chip[aria-pressed="true"]')?.focus();
+  });
+  row.append(end);
+  return row;
+}
+
 function renderOptions(): void {
   const box = document.getElementById('options')!;
   const nodes: HTMLElement[] = [];
@@ -1326,12 +1369,29 @@ function renderOptions(): void {
     nodes.push(block);
   }
 
+  if (comparison && activeTab !== 'character' && activeTab !== 'llm') {
+    nodes.push(comparisonControls(comparison));
+  }
+
   if (activeTab === 'looks') {
     // The fitting room's home tab (DESIGN.md §21): what you are
     // wearing now, the looks you saved, and the one you just
     // took off. Everything here is clothing — the person is
     // never part of a look.
-    nodes.push(el('span', 'group-label', t('ui.currentLook')));
+    const header = el('div', 'seed-row look-header');
+    header.append(el('span', 'group-label', t('ui.currentLook')));
+    if (!comparison) {
+      const start = el('button', 'chip', t('compare.start'));
+      start.type = 'button';
+      start.id = 'compare-start';
+      start.addEventListener('click', () => {
+        comparison = new LookComparison(outfit);
+        renderOptions();
+        document.getElementById('compare-hint')?.focus();
+      });
+      header.append(start);
+    }
+    nodes.push(header);
     nodes.push(lookSummary(outfit));
     const saveRow = el('div', 'seed-row');
     const nameInput = el('input', 'seed-input');
@@ -1366,7 +1426,7 @@ function renderOptions(): void {
       row.append(applyBtn, remove);
       nodes.push(row, summary);
     }
-    if (prevLook) {
+    if (prevLook && !comparison) {
       nodes.push(el('span', 'group-label', t('ui.prevLook')));
       nodes.push(lookSummary(prevLook));
       const swapRow = el('div', 'seed-row');

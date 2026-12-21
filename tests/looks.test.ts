@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   LOOKS_MAX,
   LOOKS_STORAGE_KEY,
+  LookComparison,
   changeLooks,
   exportLooks,
   loadLooks,
@@ -53,6 +54,45 @@ const dressed: Outfit = {
   accessory: 'bag',
   pose: 'wave',
 };
+
+describe('fitting comparison', () => {
+  it('keeps the original across multiple edits and lets the wearer switch both ways', () => {
+    const comparison = new LookComparison(DEFAULT_OUTFIT);
+    expect(comparison.target(DEFAULT_OUTFIT)).toBeNull();
+    comparison.record({ ...DEFAULT_OUTFIT, topStyle: 'blouse' });
+    comparison.record(dressed);
+    const original = comparison.target(dressed);
+    expect(original).toEqual({ side: 'original', look: lookOf(DEFAULT_OUTFIT) });
+    const wearingOriginal = { ...dressed, ...original!.look };
+    expect(wearingOriginal).toEqual({ ...DEFAULT_OUTFIT, name: dressed.name, pose: dressed.pose });
+    comparison.record(wearingOriginal);
+    expect(comparison.target(wearingOriginal)).toEqual({ side: 'trial', look: lookOf(dressed) });
+    comparison.record(dressed);
+    expect(comparison.target(dressed)).toEqual(original);
+  });
+
+  it('replaces the trial, not the original, after further edits or undo', () => {
+    const comparison = new LookComparison(dressed);
+    comparison.record(DEFAULT_OUTFIT);
+    const edited = { ...DEFAULT_OUTFIT, shoeStyle: 'boots' } as const;
+    comparison.record(edited);
+    comparison.record(dressed);
+    expect(comparison.target(dressed)?.look).toEqual(lookOf(edited));
+    expect(new LookComparison(dressed).target(dressed)).toBeNull();
+  });
+
+  it('does not offer a comparison for a pose or hidden garment change alone', () => {
+    const original = { ...DEFAULT_OUTFIT, topStyle: 'dressLong' } as const;
+    const changed = { ...original, pose: 'wave', outerColor: '#26262b', bottomStyle: 'pants', bottomColor: '#ffd166' } as const;
+    const comparison = new LookComparison(original);
+    comparison.record(changed);
+    expect(comparison.target(changed)).toBeNull();
+    const trial = { ...changed, topStyle: 'tee' } as const;
+    comparison.record(trial);
+    expect(comparison.target(trial)?.look).toEqual(lookOf(original));
+    expect(comparison.target(original)?.look).toEqual(lookOf(trial));
+  });
+});
 
 describe('named look backups', () => {
   const save = (storage: Storage, name: string, person = dressed) =>
