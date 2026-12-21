@@ -8,6 +8,7 @@
 
 import {
   DEFAULT_OUTFIT,
+  isDress,
   sanitizeName,
   sanitizeOutfit,
   type AccessoryId,
@@ -105,6 +106,37 @@ export function sameLook(a: Look, b: Look): boolean {
     a.glasses === b.glasses &&
     a.accessory === b.accessory
   );
+}
+
+/** An optional fitting session, independent of the saved shelf and undo.
+ *  Ignore hidden layers when deciding which side is on stage, but keep
+ *  their choices in each snapshot for the next garment change. */
+export class LookComparison {
+  private readonly original: Look;
+  private trial: Look | null = null;
+
+  constructor(outfit: Outfit) {
+    this.original = lookOf(outfit);
+  }
+
+  private wearingOriginal(current: Look): boolean {
+    const visible = { ...current };
+    if (current.outerStyle === 'none') visible.outerColor = this.original.outerColor;
+    if (isDress(current.topStyle)) visible.bottomStyle = this.original.bottomStyle;
+    if (isDress(current.topStyle) || current.bottomStyle === 'none') {
+      visible.bottomColor = this.original.bottomColor;
+    }
+    return sameLook(this.original, visible);
+  }
+
+  record(outfit: Outfit): void {
+    if (!this.wearingOriginal(outfit)) this.trial = lookOf(outfit);
+  }
+
+  target(current: Outfit): { side: 'original' | 'trial'; look: Look } | null {
+    if (!this.wearingOriginal(current)) return { side: 'original', look: this.original };
+    return this.trial && { side: 'trial', look: this.trial };
+  }
 }
 
 /** Validate unknown data (e.g. parsed JSON) into a look list.
