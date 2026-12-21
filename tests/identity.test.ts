@@ -188,6 +188,108 @@ describe('seed name block (v5 introduced it; v6 is the current format)', () => {
   });
 });
 
+describe('roster conflict recovery', () => {
+  const seed = (name: string) => encodeSeed({ ...DEFAULT_OUTFIT, name });
+  function conflict() {
+    const storage = new FakeStorage();
+    const tab = new RosterStore(storage);
+    const initial = tab.load().roster;
+    const other = new RosterStore(storage);
+    const latest = upsertCurrent(other.load().roster, seed('Other tab'));
+    expect(other.save(latest)).toBe('saved');
+    const local = upsertCurrent(initial, seed('Local'));
+    expect(tab.save(local)).toBe('conflict');
+    return { storage, tab, local, other, latest };
+  }
+
+  it('previews without writing, saves both versions, and resumes autosave on the copy', () => {
+    const { storage, tab, local, latest } = conflict();
+    const plan = tab.planRecovery(local);
+    if (plan.status !== 'ready') throw Error(plan.status);
+    expect(new RosterStore(storage).load().roster).toEqual(latest);
+    expect(plan.additions.map(e => e.seed)).toEqual([seed('Local')]);
+    expect(plan.next.currentId).not.toBe(local.currentId);
+    expect(plan.commit()).toBe('saved');
+    expect(tab.status).toBe('saved');
+    expect(tab.save(upsertCurrent(plan.next, seed('Later')))).toBe('saved');
+    const saved = new RosterStore(storage).load().roster;
+    expect(currentEntry(saved).seed).toBe(seed('Later'));
+    expect(saved.entries).toContainEqual(currentEntry(latest));
+    expect(saved.entries).toHaveLength(2);
+  });
+
+  it('keeps local edits and additions without replaying deletions from either side', () => {
+    const storage = new FakeStorage();
+    const tab = new RosterStore(storage);
+    const entries = ['A', 'B', 'C', 'D'].map(name => makeEntry(seed(name)));
+    const [a, b, c, d] = entries;
+    tab.load();
+    const original = { entries, currentId: a.id };
+    tab.save(original);
+    const local = addEntry(removeEntry(upsertCurrent(original, seed('Edited A')), b.id), seed('New'))!;
+    const other = new RosterStore(storage);
+    other.save(removeEntry(other.load().roster, c.id));
+    expect(tab.save(local)).toBe('conflict');
+    const plan = tab.planRecovery(local);
+    if (plan.status !== 'ready') throw Error(plan.status);
+    expect(plan.additions.map(e => e.seed)).toEqual([seed('Edited A'), seed('New')]);
+    expect(plan.next.entries).toEqual([a, b, d, ...plan.additions]);
+    expect(currentEntry(plan.next).seed).toEqual(seed('New'));
+  });
+
+  it('rejoins without an extra slot when both tabs made the same edit', () => {
+    const { tab, latest } = conflict();
+    const plan = tab.planRecovery(latest);
+    if (plan.status !== 'ready') throw Error(plan.status);
+    expect(plan.additions).toEqual([]);
+    expect(plan.next).toEqual(latest);
+    expect(plan.commit()).toBe('saved');
+  });
+
+  it('rejects a stale confirmation and can re-plan with the latest changes', () => {
+    const { storage, tab, local, other, latest } = conflict();
+    const plan = tab.planRecovery(local);
+    if (plan.status !== 'ready') throw Error(plan.status);
+    const changed = addEntry(latest, seed('More'))!;
+    other.save(changed);
+    expect(plan.commit()).toBe('conflict');
+    expect(tab.status).toBe('conflict');
+    expect(new RosterStore(storage).load().roster).toEqual(changed);
+    const fresh = tab.planRecovery(local);
+    if (fresh.status !== 'ready') throw Error(fresh.status);
+    expect(fresh.next.entries).toHaveLength(3);
+    expect(fresh.commit()).toBe('saved');
+  });
+
+  it('does not advance the snapshot on a quota failure', () => {
+    const { storage, tab, local, latest } = conflict();
+    const plan = tab.planRecovery(local);
+    if (plan.status !== 'ready') throw Error(plan.status);
+    const write = storage.setItem.bind(storage);
+    storage.setItem = () => { throw Error('Quota exceeded'); };
+    expect(plan.commit()).toBe('blocked');
+    storage.setItem = write;
+    expect(tab.save(local)).toBe('conflict');
+    expect(new RosterStore(storage).load().roster).toEqual(latest);
+    expect(plan.commit()).toBe('saved');
+  });
+
+  it('rejects full, missing, corrupt and partially readable lists without overwriting them', () => {
+    const { storage, tab, local, latest } = conflict();
+    const entries = Array.from({ length: MAX_ROSTER_ENTRIES }, () => makeEntry(seed('Other')));
+    storage.setItem(ROSTER_STORAGE_KEY, JSON.stringify({ entries, currentId: entries[0].id }));
+    expect(tab.planRecovery(local)).toEqual({ status: 'full', needed: 1 });
+    for (const raw of ['{broken', JSON.stringify({ ...latest, entries: [...latest.entries, {}] })]) {
+      storage.setItem(ROSTER_STORAGE_KEY, raw);
+      expect(tab.planRecovery(local).status).toBe('blocked');
+      expect(storage.getItem(ROSTER_STORAGE_KEY)).toBe(raw);
+    }
+    storage.removeItem(ROSTER_STORAGE_KEY);
+    expect(tab.planRecovery(local).status).toBe('blocked');
+    expect(storage.getItem(ROSTER_STORAGE_KEY)).toBeNull();
+  });
+});
+
 describe('roster (multiple people, one device)', () => {
   const loadRoster = (storage: Storage) => new RosterStore(storage).load().roster;
 
