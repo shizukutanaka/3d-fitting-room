@@ -55,13 +55,14 @@ import {
   type Outfit,
 } from './outfit';
 import {
-  addLook,
+  changeLooks,
+  LOOKS_STORAGE_KEY,
   loadLooks,
   lookOf,
-  removeLook,
   sameLook,
-  saveLooks,
   type Look,
+  type LookChange,
+  type LookResult,
   type SavedLook,
 } from './looks';
 import {
@@ -403,17 +404,27 @@ function lookSummaryText(o: Outfit): string {
   return lookSegments(o).map((s) => s.label).join(' ・ ');
 }
 
+function commitLookChange(change: LookChange): LookResult['status'] {
+  const result = changeLooks(change);
+  if (result.status === 'error') {
+    showToast(t('ui.lookStorageError'), 5000);
+    return result.status;
+  }
+  savedLooks = result.looks;
+  if (result.status === 'full') showToast(t('ui.looksFull'), 5000);
+  if (result.status === 'saved') showToast(t('ui.lookSaved'));
+  return result.status;
+}
+
 function onSaveLook(): void {
   const name = sanitizeName(lookNameDraft);
   if (!name) {
     showToast(t('ui.lookNameRequired'));
     return;
   }
-  savedLooks = addLook(savedLooks, name, lookOf(outfit));
-  saveLooks(savedLooks);
-  lookNameDraft = '';
-  showToast(t('ui.lookSaved'));
+  if (commitLookChange({ type: 'save', name, look: lookOf(outfit) }) === 'saved') lookNameDraft = '';
   renderOptions();
+  vrRig?.refreshPanel();
 }
 
 function onApplyLook(id: string): void {
@@ -424,9 +435,9 @@ function onApplyLook(id: string): void {
 }
 
 function onDeleteLook(id: string): void {
-  savedLooks = removeLook(savedLooks, id);
-  saveLooks(savedLooks);
+  if (commitLookChange({ type: 'delete', id }) !== 'deleted') return;
   renderOptions();
+  vrRig?.refreshPanel();
 }
 
 /** Swap the current clothing with the previous look. update()
@@ -1132,6 +1143,40 @@ function chip(label: string, selected: boolean, onClick: () => void): HTMLButton
   return b;
 }
 
+const deleteDialog = document.getElementById('delete-dialog') as HTMLDialogElement;
+const cancelDelete = document.getElementById('delete-cancel')!;
+const confirmDelete = document.getElementById('delete-confirm')!;
+cancelDelete.addEventListener('click', () => deleteDialog.close());
+
+function deleteButton(kind: 'look' | 'roster', id: string, label: string, summary: string): HTMLButtonElement {
+  const button = el('button', `chip ${kind}-delete`, t('ui.delete'));
+  button.type = 'button';
+  button.setAttribute('aria-label', `${t('ui.delete')}: ${label}`);
+  button.setAttribute('aria-haspopup', 'dialog');
+  button.addEventListener('click', () => {
+    deleteDialog.dataset.kind = kind;
+    document.getElementById('delete-title')!.textContent = t(kind === 'look' ? 'ui.deleteLook' : 'ui.deletePerson');
+    document.getElementById('delete-target')!.textContent = label;
+    document.getElementById('delete-summary')!.textContent = summary;
+    document.getElementById('delete-warning')!.textContent = t('ui.cannotUndo');
+    cancelDelete.textContent = t('calib.cancel');
+    confirmDelete.textContent = t('ui.delete');
+    confirmDelete.onclick = () => {
+      if (!deleteDialog.open) return;
+      const index = Array.from(document.querySelectorAll(`.${kind}-delete`)).indexOf(button);
+      deleteDialog.close();
+      if (index < 0) return;
+      if (kind === 'look') onDeleteLook(id);
+      else onDeletePerson(id);
+      // The original trigger is gone. Focus a non-destructive action nearby.
+      const rows = document.querySelectorAll<HTMLButtonElement>(kind === 'look' ? '.look-apply' : '.roster-load');
+      (rows[Math.min(index, rows.length - 1)] ?? document.getElementById('look-name'))?.focus();
+    };
+    deleteDialog.showModal();
+  });
+  return button;
+}
+
 const tabs = document.getElementById('tabs')!;
 const prevCategory = document.getElementById('prev-category')!;
 const nextCategory = document.getElementById('next-category')!;
@@ -1242,7 +1287,7 @@ function renderOptions(): void {
       lookNameDraft = nameInput.value;
     });
     nameInput.addEventListener('keydown', (ev) => {
-      if (ev.key === 'Enter') onSaveLook();
+      if (ev.key === 'Enter' && !ev.isComposing && !ev.repeat) onSaveLook();
     });
     const saveBtn = chip(t('ui.saveLook'), false, onSaveLook);
     saveBtn.id = 'look-save';
@@ -1255,13 +1300,10 @@ function renderOptions(): void {
       const row = el('div', 'seed-row');
       const applyBtn = chip(entry.name, false, () => onApplyLook(entry.id));
       applyBtn.classList.add('look-apply');
-      const deleteBtn = chip(t('ui.delete'), false, () => onDeleteLook(entry.id));
-      deleteBtn.classList.add('look-delete');
-      row.append(applyBtn, deleteBtn);
+      const summary = lookSummaryText({ ...outfit, ...entry.look });
+      row.append(applyBtn, deleteButton('look', entry.id, entry.name, summary));
       nodes.push(row);
-      nodes.push(
-        el('p', 'llm-note', lookSegments({ ...outfit, ...entry.look }).map((s) => s.label).join(' ・ ')),
-      );
+      nodes.push(el('p', 'llm-note', summary));
     }
     if (prevLook) {
       nodes.push(el('span', 'group-label', t('ui.prevLook')));
@@ -1513,9 +1555,8 @@ function renderOptions(): void {
           renderOptions();
         });
         renameBtn.classList.add('roster-rename');
-        const deleteBtn = chip(t('ui.delete'), false, () => onDeletePerson(entry.id));
-        deleteBtn.classList.add('roster-delete');
-        row.append(renameBtn, deleteBtn);
+        const summary = person ? lookSummaryText(person) : '';
+        row.append(renameBtn, deleteButton('roster', entry.id, loadBtn.textContent!, summary));
       }
       nodes.push(row);
     }
@@ -2008,6 +2049,7 @@ async function applyCardFile(file: File): Promise<void> {
 window.addEventListener('dragover', (e) => e.preventDefault());
 window.addEventListener('drop', (e) => {
   e.preventDefault();
+  if (deleteDialog.open) return;
   const file = e.dataTransfer?.files?.[0];
   if (file) void applyCardFile(file);
 });
@@ -2329,7 +2371,7 @@ document.addEventListener('change', (event) => {
   if (event.target instanceof HTMLInputElement && event.target.classList.contains('slider')) endCharacterGesture();
 }, true);
 document.addEventListener('keydown', (event) => {
-  if (photoDialog.open) return;
+  if (photoDialog.open || deleteDialog.open) return;
   if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
   const target = event.target instanceof Element ? event.target : null;
   if (target?.closest('input, textarea, [contenteditable]')) return;
@@ -2400,9 +2442,21 @@ window.addEventListener('hashchange', () => {
 // A link opened in another tab adds a person there. Keep this tab's
 // selection, but don't drop the new entry on the next autosave.
 window.addEventListener('storage', (event) => {
+  if (event.key === LOOKS_STORAGE_KEY) {
+    if (deleteDialog.dataset.kind === 'look') deleteDialog.close();
+    savedLooks = loadLooks();
+    if (activeTab === 'looks' && document.activeElement?.id !== 'look-name') renderOptions();
+    vrRig?.refreshPanel();
+    return;
+  }
   if (event.key !== ROSTER_STORAGE_KEY || !event.newValue) return;
+  if (deleteDialog.dataset.kind === 'roster') deleteDialog.close();
   const latest = loadRoster();
-  if (!latest.entries.some(e => e.id === roster.currentId)) return;
+  if (!latest.entries.some(e => e.id === roster.currentId)) {
+    // This tab's person was deleted elsewhere. Do not revive it on autosave.
+    switchPerson(latest, decodeSeed(currentEntry(latest).seed)!);
+    return;
+  }
   roster = { ...latest, currentId: roster.currentId };
   if (activeTab === 'character' && !document.querySelector('#options input:focus')) renderOptions();
 });
@@ -2421,63 +2475,22 @@ renderOptions();
 // card. Nothing about the person in VR bypasses the gates the
 // flat screen lives under.
 
-// Saved looks live in the looks store (localStorage, written
-// by the flat UI's looks shelf). The VR panel reads the store
-// directly on every refresh, so the two surfaces can never
-// disagree about what is saved. Entries are re-validated on
-// the way in, and applying one merges its clothing fields over
-// the current outfit — through update(), so the sanitize gate
-// decides what a stored look may name (fields this build does
-// not know are dropped there, never smuggled).
-const LOOKS_STORAGE_KEY = 'fitting-room.looks.v1';
-
-interface StoredLook {
-  id: string;
-  name: string;
-  look: Record<string, unknown>;
-}
-
-function readStoredLooks(): StoredLook[] {
-  try {
-    const raw = localStorage.getItem(LOOKS_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    const out: StoredLook[] = [];
-    for (const entry of parsed) {
-      if (typeof entry !== 'object' || entry === null) continue;
-      const e = entry as Record<string, unknown>;
-      if (typeof e.id !== 'string' || !e.id) continue;
-      if (typeof e.name !== 'string' || !e.name.trim()) continue;
-      if (typeof e.look !== 'object' || e.look === null) continue;
-      out.push({ id: e.id, name: e.name, look: e.look as Record<string, unknown> });
-    }
-    return out;
-  } catch {
-    return [];
-  }
-}
-
 function applyStoredLook(id: string): void {
-  const entry = readStoredLooks().find((l) => l.id === id);
-  if (!entry) return;
-  update({ ...outfit, ...(entry.look as Partial<Outfit>) });
+  const entry = loadLooks().find(l => l.id === id);
+  if (entry) update({ ...outfit, ...entry.look });
 }
 
-/** VR cannot type a look name, so its one-press save uses the
- *  save moment as the label. The flat looks tab remains where a
- *  user can rename or delete it. */
-function saveCurrentLookFromVr(): void {
+/** VR saves use the time as a label; deletion is on the flat looks tab. */
+function saveCurrentLookFromVr(): I18nKey {
   const name = new Date().toLocaleString(LANG_LOCALES[getLang()], {
     month: 'numeric',
     day: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
   });
-  savedLooks = addLook(savedLooks, name, lookOf(outfit));
-  saveLooks(savedLooks);
-  showToast(t('ui.lookSaved'));
+  const status = commitLookChange({ type: 'save', name, look: lookOf(outfit) });
   renderOptions();
+  return status === 'saved' ? 'ui.lookSaved' : status === 'full' ? 'ui.looksFull' : 'ui.lookStorageError';
 }
 
 // The VR photo: the share card, composed from a dedicated
@@ -2563,7 +2576,7 @@ function takeVrPhoto(): void {
 vrRig = createVrRig(stage, {
   getOutfit: () => outfit,
   applyPatch: (patch) => update({ ...outfit, ...patch }),
-  getLooks: (): VrLookEntry[] => readStoredLooks().map((l) => ({ id: l.id, name: l.name })),
+  getLooks: (): VrLookEntry[] => loadLooks().map((l) => ({ id: l.id, name: l.name })),
   applyLook: applyStoredLook,
   saveLook: saveCurrentLookFromVr,
   takePhoto: takeVrPhoto,

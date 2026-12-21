@@ -310,6 +310,7 @@ describe('VrPanel redraw memoization', () => {
     const { DEFAULT_OUTFIT } = await import('../src/outfit');
     const origDoc = (globalThis as Record<string, unknown>).document;
     let clearCount = 0;
+    const labels: string[] = [];
     const noop = () => {};
     const ctx = new Proxy(
       {
@@ -319,6 +320,7 @@ describe('VrPanel redraw memoization', () => {
         font: '',
         textAlign: '',
         textBaseline: '',
+        fillText: (label: string) => labels.push(label),
         clearRect: () => {
           clearCount++;
         },
@@ -359,6 +361,11 @@ describe('VrPanel redraw memoization', () => {
       setLang('ja');
       panel.refresh({ outfit: { ...DEFAULT_OUTFIT, topColor: '#ffffff' }, looks: [], page: 1, diagOn: false });
       expect(clearCount).toBe(4);
+
+      // Save feedback must repaint even when a full shelf did not change.
+      panel.refresh({ outfit: { ...DEFAULT_OUTFIT, topColor: '#ffffff' }, looks: [], page: 1, saveFeedback: 'ui.looksFull' });
+      expect(clearCount).toBe(5);
+      expect(labels).toContain((await import('../src/i18n')).t('ui.looksFull'));
     } finally {
       setLang('en');
       if (origDoc === undefined) delete (globalThis as Record<string, unknown>).document;

@@ -70,6 +70,17 @@
   </div>
 </main>
 
+<dialog id="delete-dialog" aria-labelledby="delete-title" aria-describedby="delete-target delete-summary delete-warning">
+  <h2 id="delete-title"></h2>
+  <bdi id="delete-target"></bdi>
+  <p id="delete-summary"></p>
+  <p id="delete-warning"></p>
+  <div>
+    <button type="button" class="chip" id="delete-cancel" autofocus></button>
+    <button type="button" class="chip" id="delete-confirm"></button>
+  </div>
+</dialog>
+
 <dialog id="photo-preview" aria-labelledby="photo-title">
   <form method="dialog">
     <h2 id="photo-title"></h2>

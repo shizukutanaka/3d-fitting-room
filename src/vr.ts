@@ -398,6 +398,7 @@ export interface VrLookEntry {
 export interface VrPanelState {
   outfit: Outfit;
   looks: VrLookEntry[];
+  saveFeedback?: I18nKey;
   page: 0 | 1;
   /** Whether the diagnostics board is showing (its chip reads selected). */
   diagOn?: boolean;
@@ -706,7 +707,7 @@ export class VrPanel {
         parts.push(look.id, look.name);
       }
     } else {
-      parts.push(state.diagOn === true ? '1' : '0', state.soundOn === false ? '0' : '1', state.canUndo === true ? '1' : '0', state.canRedo === true ? '1' : '0');
+      parts.push(state.saveFeedback ?? '', state.diagOn === true ? '1' : '0', state.soundOn === false ? '0' : '1', state.canUndo === true ? '1' : '0', state.canRedo === true ? '1' : '0');
     }
     return parts.join('\u001f');
   }
@@ -840,7 +841,7 @@ export class VrPanel {
         cursorY,
       );
       cursorY -= CHIP_HEIGHT / 2 + ROW_GAP + 0.03;
-      this.addLabel(t('vr.hint'), -PANEL_INNER_WIDTH / 2 + 0.47, cursorY, 0.94);
+      this.addLabel(t(state.saveFeedback ?? 'vr.hint'), 0, cursorY, PANEL_INNER_WIDTH);
       // M9: the adult/fictional principle, readable inside VR —
       // this page is one press from the clothes page, so the note
       // is never more than two actions away (enter VR, open this
@@ -879,7 +880,7 @@ export interface VrHost {
   getLooks(): VrLookEntry[];
   applyLook(id: string): void;
   /** Save the currently worn clothing as a look (optional host feature). */
-  saveLook?(): void;
+  saveLook?(): I18nKey;
   takePhoto(): void;
   /** Show/hide the diagnostics overlay (optional host feature). */
   toggleDiagnostics?(): void;
@@ -933,6 +934,7 @@ export function createVrRig(stage: StageLike, host: VrHost): VrRig {
   const categories = buildVrCategories();
   let page: 0 | 1 = 0;
   let lastAction: VrAction | null = null;
+  let saveFeedback: I18nKey | undefined;
 
   const raycaster = new THREE.Raycaster();
   const rayOrigin = new THREE.Vector3();
@@ -940,11 +942,12 @@ export function createVrRig(stage: StageLike, host: VrHost): VrRig {
   const rotMatrix = new THREE.Matrix4();
 
   function refreshPanel(): void {
-    panel.refresh({ outfit: host.getOutfit(), looks: host.getLooks(), page, diagOn: host.diagnosticsOn?.() === true, soundOn: host.soundOn?.() !== false, canUndo: host.canUndo?.() === true, canRedo: host.canRedo?.() === true });
+    panel.refresh({ outfit: host.getOutfit(), looks: host.getLooks(), page, saveFeedback, diagOn: host.diagnosticsOn?.() === true, soundOn: host.soundOn?.() !== false, canUndo: host.canUndo?.() === true, canRedo: host.canRedo?.() === true });
   }
 
   function dispatch(action: VrAction): void {
     lastAction = action;
+    saveFeedback = undefined;
     if (action.type !== 'sound') host.playTap?.();
     switch (action.type) {
       case 'field':
@@ -957,7 +960,7 @@ export function createVrRig(stage: StageLike, host: VrHost): VrRig {
         host.applyLook(action.id);
         break;
       case 'saveLook':
-        host.saveLook?.();
+        saveFeedback = host.saveLook?.();
         break;
       case 'photo':
         host.takePhoto();
