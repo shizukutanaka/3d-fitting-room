@@ -69,7 +69,7 @@ import {
   type LookResult,
   type SavedLook,
 } from './looks';
-import { colorName, lookSegments, lookSummaryText, segmentText } from './lookSummary';
+import { colorName, lookSegments, lookSummaryText, personFilter, personHeight, personSearchText, segmentText } from './lookSummary';
 import {
   addEntry,
   currentEntry,
@@ -778,6 +778,7 @@ function openPerson(
     return false;
   }
   recordEvent(kind === 'receive' ? 'restore' : kind, seed, extra);
+  rosterQuery = '';
   switchPerson(next, person, kind === 'receive');
   return true;
 }
@@ -824,6 +825,7 @@ function commitEntryRename(id: string, raw: string): void {
     return;
   }
   roster = next;
+  rosterQuery = '';
   const entry = roster.entries.find((e) => e.id === id);
   if (entry) recordEvent('rename', entry.seed);
   if (id === roster.currentId && entry) {
@@ -838,6 +840,7 @@ function commitEntryRename(id: string, raw: string): void {
 
 /** Which roster row is currently showing its rename input. */
 let renamingId: string | null = null;
+let rosterQuery = '';
 // ---- mutation: one-parent variation, offered as candidates ----
 // (docs/PERSPECTIVES.md viewpoint 3, in the corrected form of
 // docs/PERSPECTIVES-2.md R2-2/R2-4.) The current person is
@@ -1288,7 +1291,7 @@ const cancelDelete = document.getElementById('delete-cancel')!;
 const confirmDelete = document.getElementById('delete-confirm')!;
 cancelDelete.addEventListener('click', () => deleteDialog.close());
 
-function deleteButton(kind: 'look' | 'roster', label: string, look: Look | null, onDelete: () => void): HTMLButtonElement {
+function deleteButton(kind: 'look' | 'roster', label: string, look: Look, onDelete: () => void): HTMLButtonElement {
   const button = el('button', `chip ${kind}-delete`, t('ui.delete'));
   button.type = 'button';
   button.setAttribute('aria-label', `${t('ui.delete')}: ${label}`);
@@ -1297,7 +1300,7 @@ function deleteButton(kind: 'look' | 'roster', label: string, look: Look | null,
     deleteDialog.dataset.kind = kind;
     document.getElementById('delete-title')!.textContent = t(kind === 'look' ? 'ui.deleteLook' : 'ui.deletePerson');
     document.getElementById('delete-target')!.textContent = label;
-    document.getElementById('delete-summary')!.replaceChildren(look ? lookSummary(look) : '');
+    document.getElementById('delete-summary')!.replaceChildren(lookSummary(look));
     document.getElementById('delete-warning')!.textContent = t('ui.cannotUndo');
     cancelDelete.textContent = t('calib.cancel');
     confirmDelete.textContent = t('ui.delete');
@@ -1309,7 +1312,8 @@ function deleteButton(kind: 'look' | 'roster', label: string, look: Look | null,
       onDelete();
       // The original trigger is gone. Focus a non-destructive action nearby.
       const rows = document.querySelectorAll<HTMLButtonElement>(kind === 'look' ? '.look-apply' : '.roster-load');
-      (rows[Math.min(index, rows.length - 1)] ?? document.getElementById('look-name'))?.focus();
+      const fallback = document.getElementById(kind === 'look' ? 'look-name' : 'roster-search');
+      (rows[Math.min(index, rows.length - 1)] ?? fallback)?.focus();
     };
     deleteDialog.showModal();
   });
@@ -1334,6 +1338,7 @@ function adjacentTab(step: number) {
 
 function selectCategory(id: TabId): void {
   if (!document.getElementById('onboarding')!.hidden) dismissOnboarding();
+  if (id !== 'character') rosterQuery = '';
   activeTab = id;
   renderTabs();
   renderOptions();
@@ -1411,8 +1416,43 @@ function comparisonControls(session: LookComparison): HTMLElement {
   return row;
 }
 
+function rosterResults(rows: { row: HTMLElement; text: string }[]): HTMLElement {
+  const results = el('div', 'roster-results');
+  if (rows.length === 1) {
+    rosterQuery = '';
+    results.append(rows[0].row);
+    return results;
+  }
+  const controls = el('div', 'seed-row');
+  const search = el('input', 'seed-input');
+  search.id = 'roster-search';
+  search.type = 'search';
+  search.autocomplete = 'off';
+  search.placeholder = t('ui.rosterSearch');
+  search.setAttribute('aria-label', search.placeholder);
+  search.value = rosterQuery;
+  const count = el('span', 'group-label');
+  count.setAttribute('role', 'status');
+  controls.append(search, count);
+  const list = el('div', 'roster-list');
+  results.append(controls, list);
+  const filter = () => {
+    rosterQuery = search.value;
+    const matches = personFilter(rosterQuery);
+    const visible = rows.filter(({ text }) => matches(text));
+    count.textContent = `${visible.length} / ${rows.length}`;
+    list.replaceChildren(...visible.map(({ row }) => row));
+    if (!visible.length) list.append(el('p', 'llm-note', t('ui.rosterEmpty')));
+  };
+  search.addEventListener('input', filter);
+  filter();
+  return results;
+}
+
 function renderOptions(): void {
   const box = document.getElementById('options')!;
+  const search = document.activeElement instanceof HTMLInputElement && document.activeElement.id === 'roster-search'
+    ? document.activeElement : null;
   const nodes: HTMLElement[] = [];
   const key = (prefix: string, id: string) => `${prefix}.${id}` as I18nKey;
 
@@ -1713,21 +1753,27 @@ function renderOptions(): void {
     // updated first; the person on stage is marked.
     nodes.push(el('span', 'group-label', t('ui.roster') + ' (' + roster.entries.length + ')'));
     nodes.push(...backupActions('people'));
+    const rows: { row: HTMLElement; text: string }[] = [];
     const byRecent = [...roster.entries].sort((a, b) => b.updatedAt - a.updatedAt);
-    for (const entry of byRecent) {
-      const row = el('div', 'seed-row');
-      const person = decodeSeed(entry.seed);
-      const label = person?.name || t('ui.unnamed');
+    for (const [index, entry] of byRecent.entries()) {
+      const row = el('div', 'seed-row roster-row');
+      const isCurrent = entry.id === roster.currentId;
+      const person = isCurrent ? outfit : decodeSeed(entry.seed)!;
+      const label = person.name || t('ui.unnamed');
+      const height = personHeight(person);
+      const summary = lookSummary(person);
+      summary.id = `person-summary-${index}`;
+      summary.prepend(el('span', 'look-item', height));
       if (renamingId === entry.id) {
         const input = el('input', 'seed-input');
         input.type = 'text';
-        input.value = person?.name ?? '';
+        input.value = person.name;
         input.placeholder = t('ui.namePlaceholder');
         input.setAttribute('aria-label', t('ui.name'));
+        input.setAttribute('aria-describedby', summary.id);
         input.addEventListener('change', () => commitEntryRename(entry.id, input.value));
         row.append(input);
       } else {
-        const isCurrent = entry.id === roster.currentId;
         const fullWidthParens = getLang() === 'ja' || getLang() === 'zh';
         const loadBtn = chip(
           isCurrent
@@ -1739,16 +1785,21 @@ function renderOptions(): void {
           () => onLoadPerson(entry.id),
         );
         loadBtn.classList.add('roster-load');
-        row.append(loadBtn);
         const renameBtn = chip(t('ui.rename'), false, () => {
           renamingId = entry.id;
           renderOptions();
+          document.querySelector<HTMLInputElement>('.roster-row input')?.select();
         });
         renameBtn.classList.add('roster-rename');
-        row.append(renameBtn, deleteButton('roster', loadBtn.textContent!, person, () => onDeletePerson(entry.id)));
+        renameBtn.setAttribute('aria-label', `${t('ui.rename')}: ${label}`);
+        const remove = deleteButton('roster', `${loadBtn.textContent} · ${height}`, person, () => onDeletePerson(entry.id));
+        for (const button of [loadBtn, renameBtn, remove]) button.setAttribute('aria-describedby', summary.id);
+        row.append(loadBtn, renameBtn, remove);
       }
-      nodes.push(row);
+      row.append(summary);
+      rows.push({ row, text: personSearchText(person) });
     }
+    nodes.push(rosterResults(rows));
     const newRow = el('div', 'seed-row');
     const newBtn = chip(t('ui.newPerson'), false, onNewPerson);
     newBtn.id = 'roster-new';
@@ -2149,6 +2200,11 @@ function renderOptions(): void {
     nodes.push(block);
   }
   box.replaceChildren(...nodes);
+  if (search) {
+    const next = document.querySelector<HTMLInputElement>('#roster-search');
+    next?.focus({ preventScroll: true });
+    next?.setSelectionRange(search.selectionStart, search.selectionEnd);
+  }
   renderUndoButtons();
 }
 
@@ -2276,10 +2332,11 @@ async function previewBackup(file: File, kind?: BackupKind): Promise<void> {
 
   const items = plan.additions.map(entry => {
     const person = decodeSeed(entry.seed)!;
-    return { name: person.name, look: lookOf(person) };
+    return { name: `${person.name || t('ui.unnamed')} · ${personHeight(person)}`, look: lookOf(person) };
   });
   confirmBackup('people', t(plan.replacesStarter ? 'backup.starter' : 'backup.merge'), items, () => {
     if (snapshot !== roster || persistTimer !== null) return showToast(t('backup.changed'), 5000);
+    rosterQuery = '';
     if (plan.next.currentId !== roster.currentId) {
       switchPerson(plan.next, decodeSeed(currentEntry(plan.next).seed)!);
     } else {
@@ -2796,6 +2853,7 @@ document.addEventListener('click', (event) => {
 (document.getElementById('lang-select') as HTMLSelectElement).addEventListener('change', (e) => {
   const next = (e.target as HTMLSelectElement).value as Lang;
   setLang(next);
+  rosterQuery = '';
   document.documentElement.lang = next;
   try {
     localStorage.setItem(LANG_KEY, next);
@@ -2877,7 +2935,7 @@ window.addEventListener('storage', (event) => {
     return;
   }
   roster = { ...latest, currentId: roster.currentId };
-  if (activeTab === 'character' && !document.querySelector('#options input:focus')) renderOptions();
+  if (activeTab === 'character' && !document.querySelector('#options input:not(#roster-search):focus')) renderOptions();
 });
 
 applyStaticTexts();

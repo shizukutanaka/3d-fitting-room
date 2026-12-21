@@ -1,10 +1,41 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { getLang, LANGS, setLang, t } from '../src/i18n';
-import { colorName, lookSegments, lookSummaryText } from '../src/lookSummary';
+import { colorName, lookSegments, lookSummaryText, personFilter, personHeight, personSearchText } from '../src/lookSummary';
 import { BOTTOM_COLORS, DEFAULT_OUTFIT, OUTER_COLORS, SHOE_COLORS, TOP_COLORS } from '../src/outfit';
 
 const original = getLang();
 afterEach(() => setLang(original));
+
+describe('people list', () => {
+  const person = {
+    ...DEFAULT_OUTFIT, name: 'ミナ A', character: { ...DEFAULT_OUTFIT.character, height: 1.675 },
+    topStyle: 'dress', topColor: '#ffd166', bottomStyle: 'pants', bottomColor: '#8fe3c0',
+  } as const;
+
+  it('combines a partial name, rounded height, clothing and color across character widths', () => {
+    setLang('ja');
+    const text = personSearchText(person);
+    expect(personHeight(person)).toBe('身長 168 cm');
+    expect(personFilter('  黄　ﾐﾅ  ａ  １６８cm ワンピ  ')(text)).toBe(true);
+    expect(personFilter('ミナ 167')(text)).toBe(false);
+    expect(personFilter('   ')(text)).toBe(true);
+    expect(personFilter('ミナ 黄')(personSearchText({ ...person, topColor: '#ff8fab' }))).toBe(false);
+  });
+
+  it('excludes hidden garments and their colors', () => {
+    setLang('en');
+    const text = personSearchText(person);
+    expect(personFilter('YELLOW dress')(text)).toBe(true);
+    expect(personFilter('pants')(text)).toBe(false);
+    expect(personFilter('mint')(text)).toBe(false);
+  });
+
+  it.each(LANGS)('matches the visible unnamed label and localized outfit in %s', lang => {
+    setLang(lang);
+    const text = personSearchText({ ...person, name: '' });
+    expect(personFilter(`${t('ui.unnamed')} ${t('top.dress')} ${t('color.yellow')}`)(text)).toBe(true);
+  });
+});
 
 describe('visible clothing descriptions', () => {
   it.each(LANGS)('has distinct readable palette names in %s', lang => {
