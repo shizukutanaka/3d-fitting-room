@@ -17,6 +17,12 @@
 <body>
 <canvas id="gl" aria-label="3D avatar stage"></canvas>
 
+<dialog id="graphics-recovery" class="confirmation-dialog" aria-labelledby="graphics-title" aria-describedby="graphics-hint">
+  <h2 id="graphics-title" tabindex="-1" autofocus></h2>
+  <p id="graphics-hint"></p>
+  <div><button type="button" id="graphics-reload" class="chip"></button></div>
+</dialog>
+
 <div id="loading">
   <div class="spinner" aria-hidden="true"></div>
   <p id="loading-text" role="status">3D Fitting Room</p>

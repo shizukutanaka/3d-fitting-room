@@ -48,3 +48,46 @@ export function loadingScreen() {
   begin();
   return { begin, fail, finish };
 }
+
+/** Separate from startup: a loss can overlap a slow model load or a dialog. */
+export function graphicsRecovery(canvas: HTMLCanvasElement, onPause: () => void, onRestore: () => void) {
+  const dialog = document.getElementById('graphics-recovery') as HTMLDialogElement;
+  const reload = document.getElementById('graphics-reload')!;
+  let state: 'running' | 'lost' | 'restoring' = 'running';
+  let losses = 0;
+  reload.onclick = () => location.reload();
+  dialog.oncancel = event => event.preventDefault();
+
+  canvas.addEventListener('webglcontextlost', event => {
+    event.preventDefault();
+    if (state === 'lost') return;
+    state = 'lost';
+    losses++;
+    onPause();
+    document.getElementById('graphics-title')!.textContent = t('ui.graphicsPaused');
+    document.getElementById('graphics-hint')!.textContent = t('ui.graphicsHint');
+    reload.textContent = t('ui.reload');
+    if (!dialog.open) dialog.showModal();
+  });
+  canvas.addEventListener('webglcontextrestored', () => {
+    if (state !== 'lost') return;
+    // Three.js has rebuilt its context. Keep the reload action available
+    // until the application has also rebuilt its resources and drawn a frame.
+    try {
+      onRestore();
+      state = 'restoring';
+    } catch (error) {
+      console.warn('Graphics restoration failed', error);
+      document.getElementById('graphics-title')!.textContent = t('ui.graphicsError');
+    }
+  });
+  return {
+    get paused() { return state === 'lost'; },
+    get losses() { return losses; },
+    frameRendered() {
+      if (state !== 'restoring') return;
+      state = 'running';
+      dialog.close();
+    },
+  };
+}

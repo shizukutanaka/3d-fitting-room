@@ -1,7 +1,7 @@
 // App bootstrap and UI wiring. All state lives in one Outfit object;
 // every change flows through update() -> applyOutfit + save (local only).
 
-import { loadingScreen } from './loading';
+import { graphicsRecovery, loadingScreen } from './loading';
 import { deviceStorage } from './storage';
 import * as THREE from 'three';
 import { buildAvatar, FIGURES, type FigureId } from './avatar';
@@ -878,6 +878,7 @@ function candidateOutfit(c: CharacterParams): Outfit {
 function captureStill(c: CharacterParams): string {
   showCharacterPreview(c);
   stage.renderer.render(stage.scene, stage.camera);
+  requireGraphics();
   const size = 200;
   const tmp = document.createElement('canvas');
   tmp.width = size;
@@ -1113,6 +1114,7 @@ async function onTestSdConnection(): Promise<void> {
  *  fresh first, so the capture is what is on screen. */
 function captureStageImage(): { dataUrl: string; width: number; height: number } {
   stage.renderer.render(stage.scene, stage.camera);
+  requireGraphics();
   const scale = Math.min(1, 768 / Math.max(canvas.width, canvas.height));
   const w = Math.max(8, Math.round((canvas.width * scale) / 8) * 8);
   const h = Math.max(8, Math.round((canvas.height * scale) / 8) * 8);
@@ -2441,9 +2443,14 @@ const photoImage = document.getElementById('photo-image') as HTMLImageElement;
 const photoThumb = document.getElementById('photo-thumb') as HTMLImageElement;
 const preview = new PhotoPreview();
 
+function requireGraphics(): void {
+  if (graphics.paused || stage.renderer.getContext().isContextLost()) throw new Error(t('ui.graphicsPaused'));
+}
+
 async function composeFlatPhoto(): Promise<{ blob: Blob; description: string }> {
   const { composeShareCard } = await import('./share');
   stage.renderer.render(stage.scene, stage.camera);
+  requireGraphics();
   const depicted = outfitOnStage();
   const description = lookSummaryText(depicted);
   const blob = await composeShareCard(canvas, cardOptions(depicted));
@@ -2508,7 +2515,8 @@ function drawVideoFrame(
 }
 
 async function exportMotionVideo(): Promise<void> {
-  if (videoBusy) return;
+  if (videoBusy || graphics.paused) return;
+  const losses = graphics.losses;
   const btn = document.getElementById('btn-video') as HTMLButtonElement;
   const canRecord =
     typeof MediaRecorder !== 'undefined' &&
@@ -2555,7 +2563,7 @@ async function exportMotionVideo(): Promise<void> {
 
     copying = true;
     const copyFrame = (): void => {
-      if (!copying) return;
+      if (!copying || losses !== graphics.losses) return;
       drawVideoFrame(ctx, qrCanvas);
       requestAnimationFrame(copyFrame);
     };
@@ -2567,6 +2575,10 @@ async function exportMotionVideo(): Promise<void> {
     copying = false;
     for (const track of stream.getTracks()) track.stop();
 
+    if (losses !== graphics.losses) {
+      showToast(t('ui.videoInterrupted'), 5000);
+      return;
+    }
     if (chunks.length === 0) throw new Error('video recorder produced no data');
     const { downloadBlob } = await import('./share');
     downloadBlob(new Blob(chunks, { type: mimeType }), `3d-fitting-room.${videoExtension(mimeType)}`);
@@ -2817,6 +2829,7 @@ vrPhotoCam.layers.mask = stage.camera.layers.mask;
 let vrPhotoRequested = false;
 
 async function composeVrPhotoCard(): Promise<Blob> {
+  requireGraphics();
   const depicted = outfitOnStage();
   const h = depicted.character.height;
   vrPhotoCam.position.set(0, h * 0.76, 3.9);
@@ -2832,6 +2845,7 @@ async function composeVrPhotoCard(): Promise<Blob> {
   renderer.readRenderTargetPixels(vrPhotoTarget, 0, 0, VR_PHOTO_W, VR_PHOTO_H, pixels);
   renderer.setRenderTarget(prevTarget);
   if (stage.isPresenting()) renderer.xr.enabled = wasXrEnabled;
+  requireGraphics();
 
   // readRenderTargetPixels is bottom-up; flip into a 2D canvas.
   const c2 = document.createElement('canvas');
@@ -3085,7 +3099,17 @@ const diagFlushContext = (): { geometries: number; textures: number; programs: n
 
 const clock = new THREE.Clock();
 const gazePos = new THREE.Vector3();
+const graphics = graphicsRecovery(canvas, () => {
+  endCharacterGesture();
+  flushPendingEdits();
+  vrPhotoRequested = false;
+}, () => {
+  gpuTimer = undefined;
+  diag.restart();
+  stage.restoreLighting();
+});
 function loop(): void {
+  if (graphics.paused) return;
   // Diagnostics: renderer.info resets per render() call by default,
   // and the mirror renders the scene again inside the main render,
   // so while recording the counters are reset once per frame here
@@ -3115,6 +3139,7 @@ function loop(): void {
   stage.tick(tSec);
   vrRig?.update();
   stage.renderer.render(stage.scene, stage.camera);
+  graphics.frameRendered();
   // Viewpoint alignment: once per session (and again after the
   // height is changed), from the median of the first headset
   // heights. In VR three.js writes the local-floor pose to the
