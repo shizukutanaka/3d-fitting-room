@@ -126,7 +126,7 @@ import { FrameDiagnostics, diagLogJson, formatDiagLines, type DiagEntry } from '
 import { FittingRoomSound } from './sound';
 import { EditHistory } from './editundo';
 import { buildShareUrl, seedFromShareUrl } from './sharelink';
-import { pickVideoMimeType, videoExtension } from './videoexport';
+import { pickVideoMimeType, recordVideo, videoExtension } from './videoexport';
 import { createGpuTimer, type GpuTimer } from './gputimer';
 
 const LANG_KEY = 'fitting-room.lang.v1';
@@ -2490,8 +2490,6 @@ photoButton.addEventListener('click', () => {
 // locally by MediaRecorder; nothing is uploaded and no asset or server
 // is involved. Unsupported browsers keep the still-card path.
 const VIDEO_SIZE = 720;
-const VIDEO_SECONDS = 4.2;
-let videoBusy = false;
 
 function drawVideoFrame(
   ctx: CanvasRenderingContext2D,
@@ -2514,85 +2512,82 @@ function drawVideoFrame(
   ctx.drawImage(qrCanvas, x + 10, y + 10, 128, 128);
 }
 
+const videoDialog = document.getElementById('video-dialog') as HTMLDialogElement;
+const videoProgress = document.getElementById('video-progress') as HTMLProgressElement;
+const videoCancel = document.getElementById('video-cancel')!;
+
+async function prepareVideo(url: string) {
+  const [qr, { downloadBlob }] = await Promise.all([import('qrcode'), import('./share')]);
+  const qrCanvas = document.createElement('canvas');
+  await qr.toCanvas(qrCanvas, url, { errorCorrectionLevel: 'M', margin: 1, width: 128 });
+  return { qrCanvas, downloadBlob };
+}
+
 async function exportMotionVideo(): Promise<void> {
-  if (videoBusy || graphics.paused) return;
-  const losses = graphics.losses;
-  const btn = document.getElementById('btn-video') as HTMLButtonElement;
-  const canRecord =
-    typeof MediaRecorder !== 'undefined' &&
-    typeof canvas.captureStream === 'function' &&
-    typeof document.createElement('canvas').captureStream === 'function';
-  const mimeType = canRecord ? pickVideoMimeType((candidate) => MediaRecorder.isTypeSupported(candidate)) : null;
+  if (videoDialog.open || graphics.paused) return;
+  const canRecord = typeof MediaRecorder !== 'undefined' && typeof canvas.captureStream === 'function';
+  const mimeType = canRecord ? pickVideoMimeType(candidate => MediaRecorder.isTypeSupported(candidate)) : null;
   if (!mimeType) {
     showToast(t('ui.videoUnsupported'));
     return;
   }
 
-  videoBusy = true;
-  btn.disabled = true;
-  btn.textContent = t('ui.recording');
+  // Freeze the QR before any asynchronous work. A storage event or pending
+  // body switch can still change the stage while the controls are inert.
+  const subject = outfitOnStage();
+  const url = buildShareUrl(location.href, encodeSeed(subject));
+  const figure = rig.figure();
+  const losses = graphics.losses;
+  const unchanged = () => outfitOnStage() === subject && rig.figure() === figure && graphics.losses === losses;
+  const controller = new AbortController();
+  const { signal } = controller;
+  const cancel = () => controller.abort('cancel');
+  videoCancel.addEventListener('click', cancel, { signal });
+  videoDialog.addEventListener('cancel', event => {
+    event.preventDefault();
+    cancel();
+  }, { signal });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) controller.abort('hidden');
+  }, { signal });
   const previousRotate = stage.controls.autoRotate;
   const previousRotateSpeed = stage.controls.autoRotateSpeed;
-  stage.controls.autoRotate = true;
-  stage.controls.autoRotateSpeed = 6;
-  let copying = false;
   try {
-    const qrCanvas = document.createElement('canvas');
-    const qr = await import('qrcode');
-    await qr.toCanvas(qrCanvas, shareUrlForStage(), {
-      errorCorrectionLevel: 'M',
-      margin: 1,
-      width: 128,
-    });
-
+    document.getElementById('video-label')!.textContent = t('ui.recording');
+    videoCancel.textContent = t('calib.cancel');
+    videoProgress.removeAttribute('value');
+    videoDialog.showModal();
+    const aborted = new Promise<null>(resolve => signal.addEventListener('abort', () => resolve(null), { once: true }));
+    const prepared = await Promise.race([prepareVideo(url), aborted]);
+    if (!prepared || !unchanged()) return;
     const composite = document.createElement('canvas');
-    composite.width = VIDEO_SIZE;
-    composite.height = VIDEO_SIZE;
+    composite.width = composite.height = VIDEO_SIZE;
     const ctx = composite.getContext('2d');
     if (!ctx) throw new Error('2d context unavailable');
-    const stream = composite.captureStream(30);
-    const recorder = new MediaRecorder(stream, { mimeType });
-    const chunks: Blob[] = [];
-    recorder.addEventListener('dataavailable', (event) => {
-      if (event.data.size > 0) chunks.push(event.data);
+    stage.controls.autoRotate = true;
+    stage.controls.autoRotateSpeed = 6;
+    stage.renderer.render(stage.scene, stage.camera);
+    const clip = await recordVideo(composite, mimeType, signal, progress => {
+      if (!unchanged()) return false;
+      videoProgress.value = progress;
+      drawVideoFrame(ctx, prepared.qrCanvas);
+      return true;
     });
-    const stopped = new Promise<void>((resolve, reject) => {
-      recorder.addEventListener('stop', () => resolve(), { once: true });
-      recorder.addEventListener('error', () => reject(new Error('video recorder failed')), { once: true });
-    });
-
-    copying = true;
-    const copyFrame = (): void => {
-      if (!copying || losses !== graphics.losses) return;
-      drawVideoFrame(ctx, qrCanvas);
-      requestAnimationFrame(copyFrame);
-    };
-    copyFrame();
-    recorder.start(250);
-    await new Promise((resolve) => window.setTimeout(resolve, VIDEO_SECONDS * 1000));
-    if (recorder.state !== 'inactive') recorder.stop();
-    await stopped;
-    copying = false;
-    for (const track of stream.getTracks()) track.stop();
-
-    if (losses !== graphics.losses) {
-      showToast(t('ui.videoInterrupted'), 5000);
+    if (!clip || signal.aborted || !unchanged()) {
+      if (!signal.aborted) controller.abort('interrupted');
       return;
     }
-    if (chunks.length === 0) throw new Error('video recorder produced no data');
-    const { downloadBlob } = await import('./share');
-    downloadBlob(new Blob(chunks, { type: mimeType }), `3d-fitting-room.${videoExtension(mimeType)}`);
+    prepared.downloadBlob(clip, `3d-fitting-room.${videoExtension(mimeType)}`);
     uiSound.play('photo');
     showToast(t('ui.videoSaved'));
   } catch {
-    copying = false;
     showToast(t('ui.videoUnsupported'));
   } finally {
     stage.controls.autoRotate = previousRotate;
     stage.controls.autoRotateSpeed = previousRotateSpeed;
-    videoBusy = false;
-    btn.disabled = false;
-    btn.textContent = t('ui.video');
+    videoDialog.close();
+    if (!unchanged() || (signal.aborted && signal.reason !== 'cancel')) showToast(t('ui.videoInterrupted'), 5000);
+    controller.abort();
   }
 }
 

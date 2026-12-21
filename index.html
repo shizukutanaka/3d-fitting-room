@@ -17,6 +17,12 @@
 <body>
 <canvas id="gl" aria-label="3D avatar stage"></canvas>
 
+<dialog id="video-dialog" aria-labelledby="video-label">
+  <label id="video-label" for="video-progress"></label>
+  <progress id="video-progress" max="1"></progress>
+  <button type="button" id="video-cancel" class="chip" autofocus></button>
+</dialog>
+
 <dialog id="graphics-recovery" class="confirmation-dialog" aria-labelledby="graphics-title" aria-describedby="graphics-hint">
   <h2 id="graphics-title" tabindex="-1" autofocus></h2>
   <p id="graphics-hint"></p>
