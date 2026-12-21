@@ -469,14 +469,14 @@ button:focus-visible, a:focus-visible, select:focus-visible {
   min-height: 44px;
 }
 
-#backup-people {
+#backup-items {
   max-height: 35dvh;
   overflow: auto;
   padding-inline-start: 30px;
   font-size: 14px;
 }
 
-#backup-people small {
+#backup-items small {
   display: block;
   color: var(--ink-soft);
   margin: 2px 0 10px;

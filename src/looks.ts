@@ -3,11 +3,12 @@
 // roster of people (roster.ts). A look is only the clothes: no
 // character, no name of a person, no pose. Applying one re-dresses
 // whoever is on stage in one tap, which is the fitting room's
-// core loop (DESIGN.md §21). Like everything else, the list lives
-// only in this device's localStorage and never leaves it.
+// core loop (DESIGN.md §21). The list lives in localStorage;
+// exporting a backup is an explicit, local download.
 
 import {
   DEFAULT_OUTFIT,
+  sanitizeName,
   sanitizeOutfit,
   type AccessoryId,
   type BottomStyle,
@@ -38,8 +39,7 @@ export interface SavedLook {
   id: string;
   /** The look's own name, given by the user ("rainy day", "the
    *  red one"…). Sanitized with the same rules as a person's
-   *  display name (outfit.ts sanitizeName) — it is a label typed
-   *  on this device, and it travels nowhere. */
+   *  display name (outfit.ts sanitizeName). */
   name: string;
   look: Look;
   updatedAt: number;
@@ -132,17 +132,18 @@ export function sanitizeLooks(raw: unknown): SavedLook[] {
   return out.slice(0, LOOKS_MAX);
 }
 
-function readLooks(storage: Storage): SavedLook[] {
-  const raw = storage.getItem(LOOKS_STORAGE_KEY);
+function parseLooks(raw: string | null, requireComplete = false): SavedLook[] {
   if (raw === null) return [];
   const parsed: unknown = JSON.parse(raw);
   if (!Array.isArray(parsed)) throw new Error('Invalid look list');
-  return sanitizeLooks(parsed);
+  const looks = sanitizeLooks(parsed);
+  if (requireComplete && looks.length !== parsed.length) throw new Error('Incomplete look list');
+  return looks;
 }
 
 export function loadLooks(storage: Storage = localStorage): SavedLook[] {
   try {
-    return readLooks(storage);
+    return parseLooks(storage.getItem(LOOKS_STORAGE_KEY));
   } catch {
     return [];
   }
@@ -155,7 +156,7 @@ export type LookResult = { status: 'saved' | 'deleted' | 'full'; looks: SavedLoo
  *  while this tab was open. Never treat a read failure as an empty list. */
 export function changeLooks(change: LookChange, storage: Storage = localStorage): LookResult {
   try {
-    const looks = readLooks(storage);
+    const looks = parseLooks(storage.getItem(LOOKS_STORAGE_KEY));
     if (change.type === 'save' && looks.length >= LOOKS_MAX) return { status: 'full', looks };
     const next = change.type === 'save'
       ? [{ id: makeLookId(), name: change.name, look: change.look, updatedAt: Date.now() }, ...looks]
@@ -165,4 +166,85 @@ export function changeLooks(change: LookChange, storage: Storage = localStorage)
   } catch {
     return { status: 'error' };
   }
+}
+
+const BACKUP_FORMAT = 'fitting-room.looks.v1';
+type NamedLook = Pick<SavedLook, 'name' | 'look'>;
+
+export function exportLooks(storage: Storage): string | null {
+  const looks = parseLooks(storage.getItem(LOOKS_STORAGE_KEY), true);
+  if (!looks.length) return null;
+  return JSON.stringify({
+    format: BACKUP_FORMAT,
+    looks: looks.map(({ name, look }) => ({ name: sanitizeName(name), look })),
+  });
+}
+
+function decodeBackup(text: string): NamedLook[] | null {
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (data?.format !== BACKUP_FORMAT || !Array.isArray(data.looks) ||
+      !data.looks.length || data.looks.length > LOOKS_MAX) return null;
+  const result: NamedLook[] = [];
+  for (const item of data.looks) {
+    const name = sanitizeName(item?.name);
+    if (!name || name !== item.name || !item.look) return null;
+    const look = sanitizeLook(item.look);
+    // A backup must match the catalog exactly: don't quietly substitute
+    // default garments for a missing field or an unknown style.
+    if (!sameLook(look, item.look)) return null;
+    result.push({ name, look });
+  }
+  return result;
+}
+
+type LookRestoreResult = { status: 'saved'; looks: SavedLook[] } | { status: 'changed' | 'error' };
+type LookRestorePlan =
+  | { status: 'invalid' | 'error' | 'unchanged' }
+  | { status: 'full'; needed: number }
+  | { status: 'ready'; additions: NamedLook[]; commit: () => LookRestoreResult };
+
+/** Confirm exactly the previewed additions or write nothing. */
+export function planLookRestore(text: string, storage: Storage): LookRestorePlan {
+  const incoming = decodeBackup(text);
+  if (!incoming) return { status: 'invalid' };
+  let snapshot: string | null;
+  let existing: SavedLook[];
+  try {
+    snapshot = storage.getItem(LOOKS_STORAGE_KEY);
+    existing = parseLooks(snapshot, true);
+  } catch {
+    return { status: 'error' };
+  }
+
+  const unmatched = existing.slice();
+  const additions: NamedLook[] = [];
+  for (const item of incoming) {
+    const index = unmatched.findIndex(e => sanitizeName(e.name) === item.name && sameLook(e.look, item.look));
+    if (index < 0) additions.push(item);
+    else unmatched.splice(index, 1);
+  }
+  if (!additions.length) return { status: 'unchanged' };
+  const needed = existing.length + additions.length - LOOKS_MAX;
+  if (needed > 0) return { status: 'full', needed };
+  return {
+    status: 'ready',
+    additions,
+    commit() {
+      try {
+        if (storage.getItem(LOOKS_STORAGE_KEY) !== snapshot) return { status: 'changed' };
+        const updatedAt = Date.now();
+        const added = additions.map(item => ({ ...item, id: makeLookId(), updatedAt }));
+        const looks = [...added, ...existing];
+        storage.setItem(LOOKS_STORAGE_KEY, JSON.stringify(looks));
+        return { status: 'saved', looks };
+      } catch {
+        return { status: 'error' };
+      }
+    },
+  };
 }
