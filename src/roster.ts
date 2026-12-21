@@ -89,6 +89,11 @@ export function sanitizeRoster(raw: unknown): Roster | null {
 
 export type SaveStatus = 'saved' | 'blocked' | 'conflict';
 
+type RecoveryPlan =
+  | { status: 'blocked' }
+  | { status: 'full'; needed: number }
+  | { status: 'ready'; additions: RosterEntry[]; next: Roster; commit: () => SaveStatus };
+
 /** Never overwrite a list that we couldn't read or that changed in
  *  another tab while this tab had unsaved edits. */
 export class RosterStore {
@@ -130,15 +135,63 @@ export class RosterStore {
           (this.snapshot === null && this.storage.getItem(OUTFIT_STORAGE_KEY) !== this.legacy)) {
         this.status = 'conflict';
       } else {
-        const raw = JSON.stringify(roster);
-        this.storage.setItem(ROSTER_STORAGE_KEY, raw);
-        this.snapshot = raw;
-        this.status = 'saved';
+        this.write(roster);
       }
     } catch {
       this.status = 'blocked';
     }
     return this.status;
+  }
+
+  private write(roster: Roster): void {
+    const raw = JSON.stringify(roster);
+    this.storage.setItem(ROSTER_STORAGE_KEY, raw);
+    this.snapshot = raw;
+    this.status = 'saved';
+  }
+
+  /** Keep the latest list intact. Copy the person on stage and unsaved
+   *  edits, but never replay deletions or revive untouched background slots. */
+  planRecovery(local: Roster): RecoveryPlan {
+    const baseline = this.snapshot;
+    try {
+      const raw = this.storage.getItem(ROSTER_STORAGE_KEY);
+      if (!raw || this.status !== 'conflict') return { status: 'blocked' };
+      const data = JSON.parse(raw);
+      const latest = sanitizeRoster(data);
+      // Normal loading can salvage a partial list. Recovery must not write it back.
+      if (!latest || latest.entries.length !== data.entries.length) return { status: 'blocked' };
+      const previous = baseline ? sanitizeRoster(JSON.parse(baseline)) : null;
+      const before = new Map(previous?.entries.map(e => [e.id, e.seed]));
+      const saved = new Map(latest.entries.map(e => [e.id, e.seed]));
+      const additions: RosterEntry[] = [];
+      let currentId = local.currentId;
+      for (const { id, seed } of local.entries) {
+        if (saved.get(id) === seed || (id !== local.currentId && before.get(id) === seed)) continue;
+        const copy = makeEntry(seed);
+        if (id === local.currentId) currentId = copy.id;
+        additions.push(copy);
+      }
+      const entries = [...latest.entries, ...additions];
+      const needed = entries.length - MAX_ROSTER_ENTRIES;
+      if (needed > 0) return { status: 'full', needed };
+      const next = { entries, currentId };
+      return {
+        status: 'ready', additions, next,
+        commit: () => {
+          try {
+            if (this.snapshot !== baseline || this.storage.getItem(ROSTER_STORAGE_KEY) !== raw) return 'conflict';
+            this.write(next);
+            return 'saved';
+          } catch {
+            // Keep the old snapshot and conflict warning until a confirmed save succeeds.
+            return 'blocked';
+          }
+        },
+      };
+    } catch {
+      return { status: 'blocked' };
+    }
   }
 }
 

@@ -80,6 +80,7 @@ import {
   restoreEntry,
   upsertCurrent,
   type Roster,
+  type RosterEntry,
 } from './roster';
 import { exportPeople, MAX_BACKUP_BYTES, planRestore } from './peopleBackup';
 import {
@@ -332,8 +333,9 @@ function warnBeforeLeaving(event: BeforeUnloadEvent): void {
 function renderSaveWarning(): void {
   const status = rosterStore.status;
   saveWarning.hidden = status === 'saved';
-  retrySave.hidden = status === 'conflict';
-  retrySave.textContent = t('ui.retrySave');
+  retrySave.textContent = t(status === 'conflict' ? 'ui.reviewSave' : 'ui.retrySave');
+  if (status === 'conflict') retrySave.setAttribute('aria-haspopup', 'dialog');
+  else retrySave.removeAttribute('aria-haspopup');
   const message = t(status === 'conflict' ? 'ui.saveConflict' : 'ui.notSaved');
   const label = document.getElementById('save-warning-text')!;
   if (label.textContent !== message) label.textContent = message;
@@ -341,18 +343,21 @@ function renderSaveWarning(): void {
   else window.addEventListener('beforeunload', warnBeforeLeaving);
 }
 
+function afterRosterSave(): void {
+  // The legacy mirror must never advance past a failed roster write.
+  saveOutfit(outfit, deviceStorage);
+  if (pendingShareHash && pendingShareHash === location.hash) consumeShareLink();
+}
+
 function writeRoster(): void {
   const previous = rosterStore.status;
   const status = rosterStore.save(roster);
-  // The legacy mirror must never advance past a failed roster write.
-  if (status === 'saved') {
-    saveOutfit(outfit, deviceStorage);
-    if (pendingShareHash && pendingShareHash === location.hash) consumeShareLink();
-  }
+  if (status === 'saved') afterRosterSave();
   if (previous !== status) renderSaveWarning();
 }
 
 retrySave.addEventListener('click', () => {
+  if (rosterStore.status === 'conflict') return previewRecovery();
   persist();
   if (rosterStore.status === 'saved') showToast(t('ui.saveRecovered'));
   else if (rosterStore.status === 'blocked') showToast(t('ui.notSaved'), 5000);
@@ -1570,7 +1575,7 @@ function renderOptions(): void {
     const nameInput = el('input', 'seed-input');
     nameInput.id = 'person-name';
     nameInput.type = 'text';
-    nameInput.value = outfit.name;
+    nameInput.defaultValue = outfit.name;
     nameInput.placeholder = t('ui.namePlaceholder');
     nameInput.setAttribute('aria-label', t('ui.name'));
     nameInput.addEventListener('change', () => commitName(nameInput.value));
@@ -1767,7 +1772,7 @@ function renderOptions(): void {
       if (renamingId === entry.id) {
         const input = el('input', 'seed-input');
         input.type = 'text';
-        input.value = person.name;
+        input.defaultValue = person.name;
         input.placeholder = t('ui.namePlaceholder');
         input.setAttribute('aria-label', t('ui.name'));
         input.setAttribute('aria-describedby', summary.id);
@@ -2225,6 +2230,8 @@ const backupDialog = document.getElementById('backup-dialog') as HTMLDialogEleme
 const backupFile = document.getElementById('backup-file') as HTMLInputElement;
 const backupCancel = document.getElementById('backup-cancel')!;
 const backupConfirm = document.getElementById('backup-confirm')!;
+const recoveryExport = document.getElementById('recovery-export')!;
+recoveryExport.addEventListener('click', () => void downloadBackup('people'));
 let requestedBackup: BackupKind;
 
 function backupActions(kind: BackupKind): HTMLElement[] {
@@ -2264,16 +2271,18 @@ async function downloadBackup(kind: BackupKind): Promise<void> {
 }
 
 function confirmBackup(
-  kind: BackupKind,
+  kind: BackupKind | 'recovery',
   summary: string,
   items: { name: string; look: Look }[],
-  commit: () => void,
+  commit?: () => void,
 ): void {
   backupDialog.dataset.kind = kind;
-  const title = t(kind === 'looks' ? 'lookBackup.import' : 'backup.import');
+  const recovery = kind === 'recovery';
+  const title = recovery ? t('ui.reviewSave') : t(kind === 'looks' ? 'lookBackup.import' : 'backup.import');
   document.getElementById('backup-title')!.textContent = title;
   document.getElementById('backup-summary')!.textContent = summary.replace('{n}', String(items.length));
   const list = document.getElementById('backup-items')!;
+  list.hidden = items.length === 0;
   list.replaceChildren(...items.map(({ name, look }) => {
     const row = el('li');
     row.append(el('bdi', '', name || t('ui.unnamed')), lookSummary(look));
@@ -2281,14 +2290,46 @@ function confirmBackup(
   }));
   list.scrollTop = 0;
   backupCancel.textContent = t('calib.cancel');
-  backupConfirm.textContent = title;
+  recoveryExport.hidden = !recovery;
+  recoveryExport.textContent = t('backup.export') + ' (JSON)';
+  backupConfirm.hidden = !commit;
+  backupConfirm.textContent = recovery ? t('ui.saveBoth') : title;
   backupConfirm.onclick = () => {
-    if (!backupDialog.open) return;
+    if (!backupDialog.open || !commit) return;
     backupDialog.close();
     commit();
-    document.getElementById(kind === 'looks' ? 'looks-import' : 'roster-import')?.focus();
+    if (!recovery) document.getElementById(kind === 'looks' ? 'looks-import' : 'roster-import')?.focus();
   };
   backupDialog.showModal();
+}
+
+function describePerson(entry: RosterEntry) {
+  const person = decodeSeed(entry.seed)!;
+  return { name: `${person.name || t('ui.unnamed')} · ${personHeight(person)}`, look: lookOf(person) };
+}
+
+function previewRecovery(): void {
+  flushPendingEdits();
+  if (rosterStore.status !== 'conflict') return;
+  const local = roster;
+  const plan = rosterStore.planRecovery(local);
+  if (plan.status !== 'ready') {
+    const full = plan.status === 'full' ? t('backup.full').replace('{n}', String(plan.needed)) + ' ' : '';
+    return confirmBackup('recovery', full + t('ui.recoveryBackup'), []);
+  }
+  confirmBackup('recovery', t('ui.recoveryNote'), plan.additions.map(describePerson), () => {
+    if (local !== roster || persistTimer !== null) return showToast(t('ui.reviewAgain'), 5000);
+    const status = plan.commit();
+    if (status === 'conflict') return showToast(t('ui.reviewAgain'), 5000);
+    if (status === 'blocked') return confirmBackup('recovery', t('ui.recoveryBackup'), []);
+    roster = plan.next;
+    renamingId = null;
+    rosterQuery = '';
+    afterRosterSave();
+    renderSaveWarning();
+    renderOptions();
+    showToast(t('ui.saveRecovered'));
+  });
 }
 
 async function previewBackup(file: File, kind?: BackupKind): Promise<void> {
@@ -2330,10 +2371,7 @@ async function previewBackup(file: File, kind?: BackupKind): Promise<void> {
     return showToast(t(plan.status === 'invalid' ? 'backup.invalid' : 'backup.unchanged'), 5000);
   }
 
-  const items = plan.additions.map(entry => {
-    const person = decodeSeed(entry.seed)!;
-    return { name: `${person.name || t('ui.unnamed')} · ${personHeight(person)}`, look: lookOf(person) };
-  });
+  const items = plan.additions.map(describePerson);
   confirmBackup('people', t(plan.replacesStarter ? 'backup.starter' : 'backup.merge'), items, () => {
     if (snapshot !== roster || persistTimer !== null) return showToast(t('backup.changed'), 5000);
     rosterQuery = '';
@@ -2904,7 +2942,7 @@ window.addEventListener('storage', (event) => {
   const previewKey = backupDialog.dataset.kind === 'looks' ? LOOKS_STORAGE_KEY : ROSTER_STORAGE_KEY;
   if (backupDialog.open && (event.key === previewKey || event.key === null)) {
     backupDialog.close();
-    showToast(t('backup.changed'), 5000);
+    showToast(t(backupDialog.dataset.kind === 'recovery' ? 'ui.reviewAgain' : 'backup.changed'), 5000);
   }
   if (event.key === LOOKS_STORAGE_KEY || event.key === null) {
     cancelLookReplacement();
@@ -2916,7 +2954,10 @@ window.addEventListener('storage', (event) => {
   }
   if (event.key !== ROSTER_STORAGE_KEY || !event.newValue) return;
   if (deleteDialog.dataset.kind === 'roster') deleteDialog.close();
-  if (persistTimer !== null || rosterStore.status !== 'saved') {
+  // A rename is still a draft until blur, even when the tab is in the background.
+  const names = document.querySelectorAll<HTMLInputElement>('#person-name, .roster-row input');
+  const draftName = Array.from(names).some(input => input.value !== input.defaultValue);
+  if (persistTimer !== null || rosterStore.status !== 'saved' || draftName) {
     persist();
     return;
   }
