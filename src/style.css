@@ -629,7 +629,7 @@ button:focus-visible, a:focus-visible, select:focus-visible {
   text-align: center;
 }
 
-/* Full version of the short principle in the header. */
+#offline-note,
 #footer-principle {
   margin: 10px 2px 0;
   font-size: 12px;
