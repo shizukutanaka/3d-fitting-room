@@ -76,6 +76,7 @@ import {
   upsertCurrent,
   type Roster,
 } from './roster';
+import { exportPeople, MAX_BACKUP_BYTES, planRestore } from './peopleBackup';
 import {
   loadLineage,
   recordLineage,
@@ -1558,7 +1559,14 @@ function renderOptions(): void {
     // recognition loop runs on (PERSPECTIVES-2.md R2-1) is
     // only as real as this list makes it. Most recently
     // updated first; the person on stage is marked.
-    nodes.push(el('span', 'group-label', t('ui.roster')));
+    nodes.push(el('span', 'group-label', t('ui.roster') + ' (' + roster.entries.length + ')'));
+    const backup = el('button', 'chip', t('backup.export'));
+    backup.id = 'roster-export';
+    backup.addEventListener('click', downloadPeople);
+    const restore = el('button', 'chip', t('backup.import'));
+    restore.id = 'roster-import';
+    restore.addEventListener('click', () => backupFile.click());
+    nodes.push(backup, restore, el('p', 'llm-note', t('backup.note')));
     const byRecent = [...roster.entries].sort((a, b) => b.updatedAt - a.updatedAt);
     for (const entry of byRecent) {
       const row = el('div', 'seed-row');
@@ -2051,6 +2059,76 @@ function showToast(message: string, duration = 2000): void {
   }, duration);
 }
 
+// ---- portable people backups ----
+const backupDialog = document.getElementById('backup-dialog') as HTMLDialogElement;
+const backupFile = document.getElementById('backup-file') as HTMLInputElement;
+const backupCancel = document.getElementById('backup-cancel')!;
+const backupConfirm = document.getElementById('backup-confirm')!;
+backupCancel.addEventListener('click', () => backupDialog.close());
+backupFile.addEventListener('change', () => {
+  const file = backupFile.files?.[0];
+  backupFile.value = '';
+  if (file) void previewBackup(file);
+});
+
+async function downloadPeople(): Promise<void> {
+  flushPendingEdits();
+  const blob = new Blob([exportPeople(roster)], { type: 'application/json' });
+  try {
+    const { downloadBlob } = await import('./share');
+    downloadBlob(blob, `3d-fitting-room-people-${new Date().toISOString().slice(0, 10)}.json`);
+  } catch {
+    showToast(t('backup.failed'), 5000);
+  }
+}
+
+async function previewBackup(file: File): Promise<void> {
+  if (file.size > MAX_BACKUP_BYTES) return showToast(t('backup.invalid'), 5000);
+  let text: string;
+  try {
+    text = await file.text();
+  } catch {
+    return showToast(t('backup.invalid'), 5000);
+  }
+  if (document.querySelector('dialog[open]')) return;
+  flushPendingEdits();
+  const snapshot = roster;
+  const plan = planRestore(snapshot, text);
+  if (plan.status === 'full') return showToast(t('backup.full').replace('{n}', String(plan.needed)), 5000);
+  if (plan.status !== 'ready') {
+    return showToast(t(plan.status === 'invalid' ? 'backup.invalid' : 'backup.unchanged'), 5000);
+  }
+
+  document.getElementById('backup-title')!.textContent = t('backup.import');
+  document.getElementById('backup-summary')!.textContent =
+    t(plan.replacesStarter ? 'backup.starter' : 'backup.merge').replace('{n}', String(plan.additions.length));
+  const list = document.getElementById('backup-people')!;
+  list.replaceChildren(...plan.additions.map(entry => {
+    const person = decodeSeed(entry.seed)!;
+    const row = el('li');
+    row.append(el('bdi', '', person.name || t('ui.unnamed')), el('small', '', lookSummaryText(person)));
+    return row;
+  }));
+  list.scrollTop = 0;
+  backupCancel.textContent = t('calib.cancel');
+  backupConfirm.textContent = t('backup.import');
+  backupConfirm.onclick = () => {
+    if (!backupDialog.open) return;
+    backupDialog.close();
+    if (snapshot !== roster || persistTimer !== null) return showToast(t('backup.changed'), 5000);
+    if (plan.next.currentId !== roster.currentId) {
+      switchPerson(plan.next, decodeSeed(currentEntry(plan.next).seed)!);
+    } else {
+      roster = plan.next;
+      writeRoster();
+      renderOptions();
+    }
+    if (rosterStore.status === 'saved') showToast(t('ui.saveRecovered'));
+    document.getElementById('roster-import')?.focus();
+  };
+  backupDialog.showModal();
+}
+
 // ---- restoring a person from a share-card image ----
 // The card PNG carries the seed in a chunk (cardseed.ts). Dropping
 // the file anywhere on the window, or picking it through the file
@@ -2085,9 +2163,11 @@ async function applyCardFile(file: File): Promise<void> {
 window.addEventListener('dragover', (e) => e.preventDefault());
 window.addEventListener('drop', (e) => {
   e.preventDefault();
-  if (deleteDialog.open) return;
+  if (document.querySelector('dialog[open]')) return;
   const file = e.dataTransfer?.files?.[0];
-  if (file) void applyCardFile(file);
+  if (!file) return;
+  if (file.name.toLowerCase().endsWith('.json')) void previewBackup(file);
+  else void applyCardFile(file);
 });
 
 function renderSoundButton(): void {
@@ -2408,7 +2488,7 @@ document.addEventListener('change', (event) => {
   if (event.target instanceof HTMLInputElement && event.target.classList.contains('slider')) endCharacterGesture();
 }, true);
 document.addEventListener('keydown', (event) => {
-  if (photoDialog.open || deleteDialog.open) return;
+  if (document.querySelector('dialog[open]')) return;
   if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
   const target = event.target instanceof Element ? event.target : null;
   if (target?.closest('input, textarea, [contenteditable]')) return;
@@ -2491,6 +2571,10 @@ window.addEventListener('storage', (event) => {
     if (activeTab === 'looks' && document.activeElement?.id !== 'look-name') renderOptions();
     vrRig?.refreshPanel();
     return;
+  }
+  if (backupDialog.open && (event.key === ROSTER_STORAGE_KEY || event.key === null)) {
+    backupDialog.close();
+    showToast(t('backup.changed'), 5000);
   }
   if (event.key !== ROSTER_STORAGE_KEY || !event.newValue) return;
   if (deleteDialog.dataset.kind === 'roster') deleteDialog.close();
