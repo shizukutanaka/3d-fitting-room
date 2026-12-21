@@ -272,8 +272,15 @@ async function main() {
     await sleep(400);
   }
   results.checks.uiChildSeed = uiChildSeed;
+  const previewCard = await win.webContents.executeJavaScript('window.__fittingRoom.cardDataURL()');
+  const previewBytes = Buffer.from(previewCard.split(',')[1], 'base64');
+  results.checks.uiCardMatchesPreview =
+    Boolean(uiChildSeed) && previewBytes.includes(uiChildSeed) && !previewBytes.includes(defaultSeed);
   results.checks.uiPreviewNotCommitted =
     (await win.webContents.executeJavaScript(`window.__fittingRoom.getSeed()`)) === defaultSeed;
+  if (!results.checks.uiCardMatchesPreview || !results.checks.uiPreviewNotCommitted) {
+    results.errors.push('Sharing a blend preview must capture the new person without adopting them');
+  }
   await win.webContents.executeJavaScript(`document.getElementById('blend-apply').click()`);
   results.checks.uiAppliedSeedMatches =
     uiChildSeed !== null && (await waitForSeed(win, uiChildSeed));

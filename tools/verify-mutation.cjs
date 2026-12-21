@@ -83,6 +83,7 @@ async function resetToDefault(win) {
 // A distinctive template person: deep skin, tall, blond long
 // hair, blue eyes — a variation of them is easy to spot.
 const TEMPLATE = {
+  name: 'Mirai',
   topStyle: 'tee',
   topColor: '#7cc7ff',
   bottomStyle: 'pants',
@@ -210,9 +211,25 @@ async function main() {
   );
   results.checks.pickedSeed = pickedSeed;
   results.checks.pickedMatchesShelf = pickedSeed === shelf.candidateSeeds[1];
+  const previewCard = await win.webContents.executeJavaScript('window.__fittingRoom.cardDataURL()');
+  const previewBytes = Buffer.from(previewCard.split(',')[1], 'base64');
+  results.checks.previewCardMatches = previewBytes.includes(pickedSeed) && !previewBytes.includes(templateSeed);
+  await win.webContents.executeJavaScript("document.getElementById('btn-qr-link').click()");
+  const shareUrl = await poll(win, "document.getElementById('qr-url').textContent", 10000, 'preview QR link');
+  results.checks.previewQrMatches = new URL(shareUrl).hash === '#seed=' + encodeURIComponent(pickedSeed);
+  await win.webContents.executeJavaScript(`
+    document.getElementById('btn-qr-close').click();
+    document.getElementById('mutation-cancel').click();
+  `);
+  const cancelledCard = await win.webContents.executeJavaScript('window.__fittingRoom.cardDataURL()');
+  results.checks.cancelRestoresTemplate = Buffer.from(cancelledCard.split(',')[1], 'base64').includes(templateSeed);
+  await win.webContents.executeJavaScript("document.getElementById('mutation-candidate-1').click()");
   results.checks.previewNotCommitted =
     (await win.webContents.executeJavaScript(`window.__fittingRoom.getSeed()`)) ===
     templateSeed;
+  for (const key of ['previewCardMatches', 'previewQrMatches', 'cancelRestoresTemplate', 'previewNotCommitted']) {
+    if (!results.checks[key]) results.errors.push(key);
+  }
   await win.webContents.executeJavaScript(
     `document.getElementById('mutation-candidate-1').scrollIntoView({ block: 'center' })`,
   );
@@ -247,7 +264,7 @@ async function main() {
   // a person whose re-encoded seed is the seed (nothing extra
   // rides along — the seed format has no lineage field at all).
   results.checks.adoptedSeedIsOrdinary =
-    typeof pickedSeed === 'string' && pickedSeed.startsWith('FR5-');
+    typeof pickedSeed === 'string' && pickedSeed.startsWith('FR6-');
 
   // 6. the adopted person cards and restores like any other
   const adoptedCard = await win.webContents.executeJavaScript(

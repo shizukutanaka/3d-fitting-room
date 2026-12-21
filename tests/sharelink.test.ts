@@ -15,4 +15,8 @@ describe('share links', () => {
     expect(seedFromShareUrl(url)).toBe('a+b c');
     expect(seedFromShareUrl('https://example.com/#other')).toBeNull();
   });
+
+  it.each(['%', 'FR6-abc%2', '%E3%81', '%FF'])('ignores an invalid fragment without blocking launch: %s', (seed) => {
+    expect(seedFromShareUrl('https://example.com/#seed=' + seed)).toBeNull();
+  });
 });
