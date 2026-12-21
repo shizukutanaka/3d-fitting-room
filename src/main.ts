@@ -757,7 +757,8 @@ function commitName(raw: string): void {
 function switchPerson(next: Roster, person: Outfit, received = false): void {
   // An undo from the previous slot would overwrite the newly selected one.
   if (next.currentId !== roster.currentId) editHistory = new EditHistory();
-  previousPersonId = roster.currentId;
+  // Receiving the same seed again must not replace the return target with itself.
+  if (!restoredNotice || next.currentId !== roster.currentId) previousPersonId = roster.currentId;
   roster = next;
   renamingId = null;
   update(person, received ? 'receive' : 'switch');
@@ -1697,11 +1698,14 @@ function renderOptions(): void {
     });
     applyRow.append(seedInput, applyBtn);
     nodes.push(applyRow);
-    // …or bring a person back from a share-card image file: the
-    // card carries its seed inside the PNG (see cardseed.ts).
-    const cardRow = el('div', 'seed-row');
-    cardRow.append(chip(t('ui.cardLoad'), false, () => cardFileInput.click()));
-    nodes.push(cardRow);
+    const restoreFiles = el('div', 'seed-row restore-files');
+    const modelLoad = el('button', 'chip', t('ui.modelLoad'));
+    modelLoad.setAttribute('aria-describedby', 'model-restore-note');
+    modelLoad.addEventListener('click', () => modelFileInput.click());
+    const modelNote = el('p', 'llm-note', t('ui.modelNote'));
+    modelNote.id = 'model-restore-note';
+    restoreFiles.append(chip(t('ui.cardLoad'), false, () => cardFileInput.click()), modelLoad);
+    nodes.push(restoreFiles, modelNote);
     // roster: every person kept on this device (roster.ts).
     // One tap calls a person back — the reappearance the
     // recognition loop runs on (PERSPECTIVES-2.md R2-1) is
@@ -2287,35 +2291,44 @@ async function previewBackup(file: File, kind?: BackupKind): Promise<void> {
   });
 }
 
-// ---- restoring a person from a share-card image ----
-// The card PNG carries the seed in a chunk (cardseed.ts). Dropping
-// the file anywhere on the window, or picking it through the file
-// input in the character tab, rebuilds the person it shows. The
-// file is read on-device only — nothing is uploaded anywhere.
+// Restore only the embedded seed, never the file's geometry or external resources.
+const modelFileInput = document.getElementById('model-file') as HTMLInputElement;
 const cardFileInput = document.createElement('input');
 cardFileInput.type = 'file';
 cardFileInput.accept = 'image/png';
 cardFileInput.hidden = true;
 document.body.appendChild(cardFileInput);
-cardFileInput.addEventListener('change', () => {
-  const file = cardFileInput.files?.[0];
-  cardFileInput.value = '';
-  if (file) void applyCardFile(file);
-});
+for (const input of [cardFileInput, modelFileInput]) {
+  input.addEventListener('change', () => {
+    const file = input.files?.[0];
+    input.value = '';
+    if (file) void applyPersonFile(file, input === modelFileInput);
+  });
+}
 
 async function readCard(bytes: Uint8Array): Promise<Outfit | null> {
   const { extractSeedFromPng } = await import('./cardseed');
   return decodeSeed(extractSeedFromPng(bytes));
 }
 
-async function applyCardFile(file: File): Promise<void> {
+let personFileRequest = 0;
+async function applyPersonFile(file: File, model: boolean): Promise<void> {
+  const request = ++personFileRequest;
+  const original = outfitOnStage();
+  let person: Outfit | null = null;
   try {
-    const person = await readCard(new Uint8Array(await file.arrayBuffer()));
-    if (!person) showToast(t('ui.cardInvalid'));
-    else if (openPerson(person, 'receive')) showToast(t('ui.cardRestored'));
+    if (model) {
+      const { readModelSeed } = await import('./glb');
+      person = decodeSeed(await readModelSeed(file));
+    } else {
+      person = await readCard(new Uint8Array(await file.arrayBuffer()));
+    }
   } catch {
-    showToast(t('ui.cardInvalid'));
+    // Treat unreadable files the same as missing or invalid seeds.
   }
+  if (request !== personFileRequest || original !== outfitOnStage() || document.querySelector('dialog[open]')) return;
+  if (!person) showToast(t(model ? 'ui.modelInvalid' : 'ui.cardInvalid'), 5000);
+  else if (openPerson(person, 'receive')) showToast(t(model ? 'ui.modelRestored' : 'ui.cardRestored'));
 }
 
 window.addEventListener('dragover', (e) => e.preventDefault());
@@ -2325,7 +2338,7 @@ window.addEventListener('drop', (e) => {
   const file = e.dataTransfer?.files?.[0];
   if (!file) return;
   if (file.name.toLowerCase().endsWith('.json')) void previewBackup(file);
-  else void applyCardFile(file);
+  else void applyPersonFile(file, /\.(glb|vrm)$/i.test(file.name) || file.type === 'model/gltf-binary');
 });
 
 function renderSoundButton(): void {
