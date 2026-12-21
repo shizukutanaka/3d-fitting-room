@@ -499,6 +499,9 @@ function loadFigure(id: FigureId): Promise<FigureAsset> {
     ]).then(([gltf, normal, ao]) => {
       const fitOffsets = keepGarmentsOutside(gltf.scene);
       return { scene: gltf.scene, normal, ao, cover: coveredByGarments(gltf.scene), fitOffsets };
+    }).catch(error => {
+      assetCache.delete(id);
+      throw error;
     });
     assetCache.set(id, p);
   }
@@ -1405,12 +1408,14 @@ export function buildAvatar(
     },
     setBody(fig, nextLeg) {
       leg = nextLeg;
+      // Re-selecting the displayed figure also cancels a pending switch.
+      figure = fig;
       if (current && current.id === fig) {
         applyCharacter();
-        return Promise.resolve();
+        rig.ready = Promise.resolve();
+      } else {
+        rig.ready = mount(fig);
       }
-      figure = fig;
-      rig.ready = mount(fig);
       return rig.ready;
     },
     setGarments(next) {

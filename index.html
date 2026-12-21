@@ -9,6 +9,7 @@
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" href="./icons/icon-192.png">
 <link rel="apple-touch-icon" href="./icons/icon-192.png">
+<link rel="stylesheet" href="/src/style.css">
 <link rel="preload" href="./models/mannequin-a.glb" as="fetch" crossorigin="anonymous">
 <link rel="preload" href="./models/mannequin-a-normal.webp" as="image" crossorigin="anonymous">
 <link rel="preload" href="./models/mannequin-a-ao.webp" as="image" crossorigin="anonymous">
@@ -16,9 +17,25 @@
 <body>
 <canvas id="gl" aria-label="3D avatar stage"></canvas>
 
-<div id="loading" role="status" aria-live="polite"><div class="spinner" aria-hidden="true"></div><p id="loading-text"></p></div>
+<div id="loading">
+  <div class="spinner" aria-hidden="true"></div>
+  <p id="loading-text" role="status">3D Fitting Room</p>
+  <button type="button" class="chip primary" id="loading-reload" hidden>再読み込み / Reload</button>
+  <button type="button" class="chip" id="loading-other" hidden></button>
+</div>
+<script>
+  // Keep a way back even if the application bundle never arrives.
+  setTimeout(() => {
+    const loading = document.getElementById('loading');
+    if (loading && !loading.dataset.state) {
+      const button = document.getElementById('loading-reload');
+      button.onclick = () => location.reload();
+      button.hidden = false;
+    }
+  }, 15000);
+</script>
 
-<header id="hud-top">
+<header id="hud-top" inert>
   <div class="brand">
     <h1 id="app-title">3D試着室</h1>
     <p id="stage-note"></p>
@@ -33,7 +50,7 @@
 
 <div id="toast" role="status" hidden></div>
 
-<main id="panel">
+<main id="panel" inert>
   <div id="categories">
     <button type="button" id="prev-category">‹</button>
     <nav id="tabs" aria-label="Categories"></nav>

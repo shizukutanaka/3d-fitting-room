@@ -122,6 +122,28 @@ globalThis.fetch = (async (input: RequestInfo | URL) => {
 }) as typeof fetch;
 
 describe('wardrobe on the skinned mannequin (GLB garments, bone calibration)', { timeout: 60000 }, () => {
+  it('retries a failed GLB request and ignores a late switch after reselecting the original', async () => {
+    // Use an isolated asset cache even when another test loaded both models.
+    vi.resetModules();
+    const { buildAvatar } = await import('../src/avatar');
+    const rig = buildAvatar(DEFAULT_CHARACTER);
+    await rig.ready;
+    const request = vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(new Error('offline'));
+    try {
+      await expect(rig.setBody('b', 'standard')).rejects.toThrow('offline');
+      expect(rig.figure()).toBe('a');
+      const pending = rig.setBody('b', 'standard');
+      await rig.setBody('a', 'standard');
+      await pending;
+      expect(rig.figure()).toBe('a');
+      await rig.setBody('b', 'standard');
+      expect(rig.figure()).toBe('b');
+      expect(request).toHaveBeenCalledTimes(2);
+    } finally {
+      request.mockRestore();
+    }
+  });
+
   async function dressed(outfit: Outfit) {
     const rig = buildAvatar(outfit.character);
     applyOutfit(rig, outfit);
