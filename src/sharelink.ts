@@ -18,3 +18,19 @@ export function seedFromShareUrl(href: string): string | null {
     return null;
   }
 }
+
+/** Read only the fragment of a pasted link. Never navigate to its host. */
+export function seedFromInput(input: string): string | null {
+  const value = input.trim();
+  return /^https?:\/\//i.test(value) ? seedFromShareUrl(value) : value;
+}
+
+/** Clipboard access can be absent, throw synchronously, or reject after a prompt. */
+export async function copyShareText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
+}

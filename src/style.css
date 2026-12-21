@@ -51,7 +51,7 @@ body {
   min-width: 0;
 }
 
-button:focus-visible, a:focus-visible, select:focus-visible {
+button:focus-visible, a:focus-visible, select:focus-visible, textarea:focus-visible {
   outline: 3px solid #226587;
   outline-offset: -3px;
 }
@@ -987,30 +987,32 @@ button:focus-visible, a:focus-visible, select:focus-visible {
   cursor: pointer;
 }
 
-/* Share-link QR: scan access for a second device without typing
-   the seed. Generated locally in the browser; no image asset. */
 #qr-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 60;
-  display: grid;
-  place-items: center;
-  background: rgba(55, 49, 43, 0.26);
-}
-#qr-overlay[hidden] { display: none; }
-.qr-card {
-  box-sizing: border-box;
-  max-height: 95dvh;
-  overflow-y: auto;
-  width: min(360px, calc(100vw - 32px));
-  padding: 18px;
-  border: 2px solid var(--accent-soft);
-  border-radius: var(--radius);
-  background: var(--panel);
+  padding: 0;
   text-align: center;
-  box-shadow: 0 16px 44px rgba(55, 49, 43, 0.25);
 }
-.qr-card h2 { margin: 0 0 12px; font-size: 18px; }
-.qr-card img { width: 260px; height: auto; max-width: 100%; image-rendering: pixelated; }
-.qr-card p { overflow-wrap: anywhere; font-size: 11px; color: var(--ink-soft); }
-.qr-card button { border: 2px solid var(--accent); border-radius: 999px; padding: 8px 16px; background: var(--accent); color: #fff; font-weight: 700; }
+
+#qr-overlay form { padding: 18px; }
+#qr-hint:empty { display: none; }
+
+#qr-image {
+  width: min(260px, 45dvh);
+  max-width: 100%;
+  image-rendering: pixelated;
+}
+
+#qr-url {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  field-sizing: content;
+  max-height: min(9lh, 32dvh);
+  word-break: break-all;
+  margin: 12px 0;
+  padding: 8px;
+  border: 2px solid var(--accent-soft);
+  border-radius: 8px;
+  font-size: 16px;
+  color: var(--ink);
+  resize: vertical;
+}

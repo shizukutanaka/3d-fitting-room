@@ -125,7 +125,7 @@ import {
 import { FrameDiagnostics, diagLogJson, formatDiagLines, type DiagEntry } from './diagnostics';
 import { FittingRoomSound } from './sound';
 import { EditHistory } from './editundo';
-import { buildShareUrl, seedFromShareUrl } from './sharelink';
+import { buildShareUrl, copyShareText, seedFromInput, seedFromShareUrl } from './sharelink';
 import { pickVideoMimeType, recordVideo, videoExtension } from './videoexport';
 import { createGpuTimer, type GpuTimer } from './gputimer';
 
@@ -1675,28 +1675,24 @@ function renderOptions(): void {
     const seedRow = el('div', 'seed-row');
     const seedVal = el('code', 'seed-value', encodeSeed(outfitOnStage()));
     seedVal.id = 'seed-value';
-    const copyBtn = chip(t('ui.copy'), false, () => {
-      try {
-        void navigator.clipboard
-          ?.writeText(encodeSeed(outfitOnStage()))
-          .then(() => showToast(t('ui.seedCopied')))
-          .catch(() => undefined);
-      } catch {
-        // Clipboard unavailable (permissions/context): the seed is
-        // still visible to copy by hand.
-      }
-    });
+    const copyBtn = chip(t('ui.copy'), false, () => void copyFromStage('seed'));
     seedRow.append(seedVal, copyBtn);
     nodes.push(seedRow);
-    const applyRow = el('div', 'seed-row');
+    const applyRow = el('form', 'seed-row');
     const seedInput = el('input', 'seed-input');
     seedInput.type = 'text';
-    seedInput.placeholder = 'FR1-…';
-    seedInput.setAttribute('aria-label', t('ui.seed'));
-    const applyBtn = chip(t('ui.seedApply'), false, () => {
-      const decoded = decodeSeed(seedInput.value);
+    seedInput.placeholder = t('ui.seedOrLink');
+    seedInput.setAttribute('aria-label', seedInput.placeholder);
+    seedInput.autocapitalize = 'off';
+    seedInput.spellcheck = false;
+    seedInput.autocomplete = 'off';
+    const applyBtn = el('button', 'chip', t('ui.seedApply'));
+    applyBtn.type = 'submit';
+    applyRow.addEventListener('submit', event => {
+      event.preventDefault();
+      const decoded = decodeSeed(seedFromInput(seedInput.value));
       if (decoded) openPerson(decoded, 'receive');
-      else showToast(t('ui.seedInvalid'));
+      else showToast(t('ui.seedOrLinkInvalid'));
     });
     applyRow.append(seedInput, applyBtn);
     nodes.push(applyRow);
@@ -2396,7 +2392,6 @@ function applyStaticTexts(): void {
   document.getElementById('btn-video')!.textContent = t('ui.video');
   document.getElementById('btn-copy-link')!.textContent = t('ui.copyLink');
   document.getElementById('btn-qr-link')!.textContent = t('ui.qrLink');
-  document.getElementById('qr-title')!.textContent = t('qr.title');
   document.getElementById('qr-image')!.setAttribute('alt', t('qr.alt'));
   document.getElementById('btn-qr-close')!.textContent = t('ui.close');
   document.getElementById('btn-random')!.textContent = t('ui.random');
@@ -2616,31 +2611,55 @@ async function downloadExport(format: 'glb' | 'vrm'): Promise<void> {
   );
   showToast(t('ui.exported'));
 }
-document.getElementById('btn-copy-link')!.addEventListener('click', () => {
+const shareDialog = document.getElementById('qr-overlay') as HTMLDialogElement;
+const shareText = document.getElementById('qr-url') as HTMLTextAreaElement;
+const shareHint = document.getElementById('qr-hint')!;
+const qrImage = document.getElementById('qr-image') as HTMLImageElement;
+let shareRequest = 0;
+
+function selectForCopy(): void {
+  shareText.focus();
+  shareText.select();
+}
+
+function showShareText(title: I18nKey, text: string, hint = ''): void {
+  document.getElementById('qr-title')!.textContent = t(title);
+  shareHint.textContent = hint;
+  shareText.defaultValue = text;
+  qrImage.hidden = true;
+  shareDialog.showModal();
+  if (hint) selectForCopy();
+}
+
+async function copyFromStage(kind: 'link' | 'seed'): Promise<void> {
+  const request = ++shareRequest;
+  const link = kind === 'link';
+  const text = link ? shareUrlForStage() : encodeSeed(outfitOnStage());
+  const copied = await copyShareText(text);
+  if (request !== shareRequest) return;
+  if (copied) showToast(t(link ? 'ui.linkCopied' : 'ui.seedCopied'));
+  else showShareText(link ? 'ui.copyLink' : 'ui.seed', text, t('ui.copyManual'));
+}
+
+document.getElementById('btn-copy-link')!.addEventListener('click', () => void copyFromStage('link'));
+document.getElementById('btn-qr-link')!.addEventListener('click', async () => {
+  const request = ++shareRequest;
   const url = shareUrlForStage();
+  showShareText('qr.title', url);
   try {
-    void navigator.clipboard?.writeText(url)
-      .then(() => showToast(t('ui.linkCopied')))
-      .catch(() => showToast(t('ui.seedInvalid')));
+    const qr = await import('qrcode');
+    const dataUrl = await qr.toDataURL(url, { errorCorrectionLevel: 'M', margin: 4, width: 320 });
+    if (!shareDialog.open || request !== shareRequest) return;
+    qrImage.src = dataUrl;
+    qrImage.hidden = false;
   } catch {
-    showToast(t('ui.seedInvalid'));
+    if (!shareDialog.open || request !== shareRequest) return;
+    shareHint.textContent = t('qr.unavailable');
+    selectForCopy();
   }
 });
-document.getElementById('btn-qr-link')!.addEventListener('click', () => {
-  void (async () => {
-    const url = shareUrlForStage();
-    const qr = await import('qrcode');
-    const dataUrl = await qr.toDataURL(url, { errorCorrectionLevel: 'M', margin: 1, width: 320 });
-    (document.getElementById('qr-image') as HTMLImageElement).src = dataUrl;
-    document.getElementById('qr-url')!.textContent = url;
-    document.getElementById('qr-overlay')!.hidden = false;
-  })().catch(() => showToast(t('ui.seedInvalid')));
-});
-document.getElementById('btn-qr-close')!.addEventListener('click', () => {
-  document.getElementById('qr-overlay')!.hidden = true;
-});
-document.getElementById('qr-overlay')!.addEventListener('click', (event) => {
-  if (event.target === event.currentTarget) document.getElementById('qr-overlay')!.hidden = true;
+shareDialog.addEventListener('click', event => {
+  if (event.target === shareDialog) shareDialog.close();
 });
 document.getElementById('btn-random')!.addEventListener('click', () => {
   // Randomize the outfit, not the person — name included.
