@@ -511,6 +511,7 @@ const PUMP_FLEX = 0.3;
 const FOOT_BONES = ['leftFoot', 'rightFoot', 'leftToes', 'rightToes'];
 const TOP_IDS = new Set(['tee', 'blouse', 'hoodie', 'dress', 'dressLong']);
 const OUTER_IDS = new Set(['jacket', 'cardigan', 'coat']);
+const BASE_COLOR = '#2f2b29';
 /** Gaps (m) above the base layer: legwear keeps at least
  *  UNDER_OVER_BASE over the legs, and a top worn under an outer layer
  *  is drawn in to it; the outer layer keeps at least OUTER_OVER_BASE. */
@@ -635,6 +636,8 @@ export function keepGarmentsOutside(scene: THREE.Object3D): Map<string, GarmentF
     if (!/^(shoes|sneakers|boots)/.test(id)) collapseSpikes(m.geometry);
     inv.copy(m.matrixWorld).invert();
     const layered = TOP_IDS.has(id);
+    const dress = layered && isDress(id as TopStyle) && m instanceof THREE.SkinnedMesh;
+    const spine = dress ? m.skeleton.bones.findIndex((b) => b.name === 'spine') : -1;
     const under = layered ? new Float32Array(pos.count * 3) : null;
     const fitRest = clothes ? new Float32Array(pos.count * 3) : null;
     const fitNorm = clothes ? new Float32Array(pos.count * 3) : null;
@@ -643,6 +646,11 @@ export function keepGarmentsOutside(scene: THREE.Object3D): Map<string, GarmentF
     const invLin = new THREE.Matrix3().setFromMatrix4(inv);
     for (let i = 0; i < pos.count; i++) {
       v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld);
+      if (dress) {
+        fitDressSeams(v, maxY, m.geometry, i, spine);
+        w.copy(v).applyMatrix4(inv);
+        pos.setXYZ(i, w.x, w.y, w.z);
+      }
       const [cx, cy, cz] = cellOf(v.x, v.y, v.z);
       let bi = -1;
       let nx = 0;
@@ -738,9 +746,40 @@ export function keepGarmentsOutside(scene: THREE.Object3D): Map<string, GarmentF
         maxInward: fitInward,
       });
     }
+    if (dress) m.geometry.computeBoundingBox();
     m.geometry.computeBoundingSphere();
   }
   return fitFields;
+}
+
+// The pipeline cuts dresses at 78% of stature in front, below the
+// opaque lining (79%), and overlaps two separate surfaces at 58–60%.
+// Shape both joins before computing clearance, fit fields and masks.
+function fitDressSeams(v: THREE.Vector3, height: number, geo: THREE.BufferGeometry, i: number, spine: number): void {
+  const h = v.y / height;
+  const { smoothstep } = THREE.MathUtils;
+  if (h > 0.73 && v.z > 0) {
+    const lift = 0.017 * height * smoothstep(h, 0.73, 0.78)
+      * (1 - smoothstep(Math.abs(v.x), 0.11, 0.21)) * smoothstep(v.z, 0.02, 0.09);
+    v.y += lift;
+    v.z -= lift * 0.3 * (1 - smoothstep(Math.abs(v.x), 0.06, 0.13));
+  }
+  // Give the armholes room over the side edges of the lining.
+  const side = smoothstep(Math.abs(v.x), 0.125, 0.17) * (1 - smoothstep(Math.abs(v.x), 0.18, 0.23))
+    * smoothstep(h, 0.64, 0.73) * (1 - smoothstep(h, 0.77, 0.805));
+  v.x += Math.sign(v.x) * side * 0.02;
+  if (h <= 0.5 || h > 0.605 || spine < 0) return;
+  // Only the bodice follows the spine. Ease the skirt over it and
+  // taper the extra radius to zero before the free-moving hem.
+  const { skinIndex, skinWeight } = geo.attributes;
+  for (let k = 0; k < 4; k++) {
+    if (skinIndex.getComponent(i, k) === spine && skinWeight.getComponent(i, k) > 0) return;
+  }
+  const radius = Math.hypot(v.x, v.z);
+  if (!radius) return;
+  const ease = 0.012 * smoothstep(h, 0.5, 0.58);
+  v.x += ease * v.x / radius;
+  v.z += ease * v.z / radius;
 }
 
 /** How far (m) out along its normal a body vertex looks for the
@@ -1818,6 +1857,8 @@ export function buildAvatar(
       mat.sheenColor.set(c).lerp(new THREE.Color('#ffffff'), 0.35);
     };
     color(worn.top, worn.topColor);
+    // The open armholes reveal the opaque lining when the arms lift.
+    current.materials.get('base')?.color.set(isDress(worn.top) ? worn.topColor : BASE_COLOR);
     if (worn.outer !== 'none') color(worn.outer, worn.outerColor);
     if (worn.bottom !== 'none') color(worn.bottom, worn.bottomColor);
     color(shoe, worn.shoeColor);
@@ -1901,7 +1942,7 @@ function baseMaterial(): THREE.MeshPhysicalMaterial {
   const maps = fabricMaps({ roughness: 0.8, sheen: 0, sheenRoughness: 0.5, repeat: 16, bump: 0.2 });
   return new THREE.MeshPhysicalMaterial({
     name: 'base',
-    color: '#2f2b29',
+    color: BASE_COLOR,
     bumpMap: maps.bump,
     bumpScale: 0.2,
     roughness: 0.78,

@@ -272,6 +272,63 @@ describe('wardrobe on the skinned mannequin (GLB garments, bone calibration)', {
     }
   });
 
+  it.each(['a', 'b'] as const)('both dresses cover the front base edge and keep the skirt outside the bodice on %s', async (figure) => {
+    const rig = buildAvatar(DEFAULT_CHARACTER, figure);
+    await rig.ready;
+    const base = rig.root.getObjectByName('G_base') as THREE.SkinnedMesh;
+    const liningMaterial = base.material as THREE.MeshPhysicalMaterial;
+    const original = liningMaterial.color.clone();
+    base.geometry.computeBoundingBox();
+    const baseTop = base.geometry.boundingBox!.max.y;
+    const height = baseTop / 0.79;
+    for (const topStyle of ['dress', 'dressLong'] as const) {
+      const topColor = topStyle === 'dress' ? '#efa7c2' : '#5585a8';
+      applyOutfit(rig, { ...DEFAULT_OUTFIT, topStyle, topColor, outerStyle: 'none' });
+      expect(base.visible).toBe(true);
+      expect(liningMaterial.transparent).toBe(false);
+      expect(liningMaterial.color.equals(new THREE.Color(topColor))).toBe(true);
+      const dress = rig.root.getObjectByName('G_' + topStyle) as THREE.SkinnedMesh;
+      // Work in bind space so both garments share the same reference frame.
+      const cloth = new THREE.Mesh(dress.geometry, dress.material);
+      const lining = new THREE.Mesh(base.geometry, base.material);
+      const ray = new THREE.Raycaster();
+      ray.ray.direction.set(0, 0, -1);
+      let minNeckGap = Infinity;
+      for (let s = -29; s <= 29; s++) {
+        ray.ray.origin.set(s * 0.005, baseTop - 0.003, 1);
+        const front = ray.intersectObject(cloth, false)[0].point.z;
+        const inner = ray.intersectObject(lining, false)[0].point.z;
+        expect(inner).toBeGreaterThan(0);
+        minNeckGap = Math.min(minNeckGap, front - inner);
+      }
+      // The lathed skirt is skinned to hips and legs only, unlike the
+      // bodice. Measure the two surfaces independently across their join.
+      const { skinIndex, skinWeight } = dress.geometry.attributes;
+      const spine = dress.skeleton.bones.findIndex((b) => b.name === 'spine');
+      const onBodice = (i: number) => [0, 1, 2, 3].some((k) =>
+        skinIndex.getComponent(i, k) === spine && skinWeight.getComponent(i, k) > 0);
+      let minWaistGap = Infinity;
+      let samples = 0;
+      for (const fraction of [0.584, 0.591, 0.597]) {
+        for (let s = -20; s <= 20; s++) {
+          ray.ray.origin.set(s * 0.005, height * fraction, 1);
+          const hits = ray.intersectObject(cloth, false).filter((hit) => hit.point.z > 0);
+          const bodice = hits.find((hit) => onBodice(hit.face!.a));
+          const skirt = hits.find((hit) => !onBodice(hit.face!.a));
+          if (bodice && skirt) {
+            minWaistGap = Math.min(minWaistGap, skirt.point.z - bodice.point.z);
+            samples++;
+          }
+        }
+      }
+      expect(samples, topStyle).toBe(123);
+      expect(minNeckGap, topStyle).toBeGreaterThan(0.001);
+      expect(minWaistGap, topStyle).toBeGreaterThan(0.002);
+    }
+    applyOutfit(rig, { ...DEFAULT_OUTFIT, topStyle: 'tee' });
+    expect(liningMaterial.color.equals(original)).toBe(true);
+  });
+
   it('under an outer layer the top is drawn in to the body so the cloth layers cannot cross', async () => {
     const { rig } = await dressed({ ...DEFAULT_OUTFIT, topStyle: 'hoodie', outerStyle: 'coat' });
     const meshes = new Map<string, THREE.SkinnedMesh>();
