@@ -67,6 +67,7 @@ import {
   type LookResult,
   type SavedLook,
 } from './looks';
+import { colorName, lookSegments, lookSummaryText, segmentText } from './lookSummary';
 import {
   addEntry,
   currentEntry,
@@ -419,28 +420,20 @@ let characterGestureBase: string | null = null;
  *  state so panel re-renders never eat it (the sdExtra pattern). */
 let lookNameDraft = '';
 
-/** The current outfit's items as labeled segments — the text
- *  form of a look, shared by the looks tab summary and the share
- *  card face (share.ts draws them with color dots). */
-function lookSegments(o: Outfit): Array<{ label: string; color?: string }> {
-  const segs: Array<{ label: string; color?: string }> = [
-    { label: t(`top.${o.topStyle}` as I18nKey), color: o.topColor },
-  ];
-  if (o.outerStyle !== 'none') {
-    segs.push({ label: t(`outer.${o.outerStyle}` as I18nKey), color: o.outerColor });
+function lookSummary(look: Look): HTMLElement {
+  const summary = el('span', 'look-summary');
+  for (const segment of lookSegments(look)) {
+    const item = el('span', 'look-item');
+    if (segment.color) {
+      const dot = el('span', 'look-color');
+      dot.style.backgroundColor = segment.color;
+      dot.setAttribute('aria-hidden', 'true');
+      item.append(dot);
+    }
+    item.append(segmentText(segment));
+    summary.append(item);
   }
-  if (o.bottomStyle !== 'none' && !isDress(o.topStyle)) {
-    segs.push({ label: t(`bottom.${o.bottomStyle}` as I18nKey), color: o.bottomColor });
-  }
-  segs.push({ label: t(`shoe.${o.shoeStyle}` as I18nKey), color: o.shoeColor });
-  if (o.hat !== 'none') segs.push({ label: t(`hat.${o.hat}` as I18nKey) });
-  if (o.glasses !== 'none') segs.push({ label: t(`glasses.${o.glasses}` as I18nKey) });
-  if (o.accessory !== 'none') segs.push({ label: t(`accessory.${o.accessory}` as I18nKey) });
-  return segs;
-}
-
-function lookSummaryText(o: Outfit): string {
-  return lookSegments(o).map((s) => s.label).join(' ・ ');
+  return summary;
 }
 
 function commitLookChange(change: LookChange): LookResult['status'] {
@@ -1182,12 +1175,37 @@ function chip(label: string, selected: boolean, onClick: () => void): HTMLButton
   return b;
 }
 
+function colorChoices(
+  field: 'topColor' | 'outerColor' | 'bottomColor' | 'shoeColor',
+  palette: readonly string[],
+): HTMLElement[] {
+  const selected = outfit[field];
+  const label = el('span', 'group-label', `${t('ui.color')}: ${colorName(selected)}`);
+  const buttons = palette.map(color => {
+    const button = el('button', 'swatch');
+    button.type = 'button';
+    button.style.backgroundColor = color;
+    button.title = colorName(color);
+    button.setAttribute('aria-label', `${t('ui.color')}: ${button.title}`);
+    button.setAttribute('aria-pressed', String(selected === color));
+    button.addEventListener('click', () => {
+      const keyboardFocus = button.matches(':focus-visible');
+      update({ ...outfit, [field]: color });
+      if (keyboardFocus) {
+        document.querySelector<HTMLButtonElement>('.swatch[aria-pressed="true"]')?.focus();
+      }
+    });
+    return button;
+  });
+  return [label, ...buttons];
+}
+
 const deleteDialog = document.getElementById('delete-dialog') as HTMLDialogElement;
 const cancelDelete = document.getElementById('delete-cancel')!;
 const confirmDelete = document.getElementById('delete-confirm')!;
 cancelDelete.addEventListener('click', () => deleteDialog.close());
 
-function deleteButton(kind: 'look' | 'roster', id: string, label: string, summary: string): HTMLButtonElement {
+function deleteButton(kind: 'look' | 'roster', id: string, label: string, look: Look | null): HTMLButtonElement {
   const button = el('button', `chip ${kind}-delete`, t('ui.delete'));
   button.type = 'button';
   button.setAttribute('aria-label', `${t('ui.delete')}: ${label}`);
@@ -1196,7 +1214,7 @@ function deleteButton(kind: 'look' | 'roster', id: string, label: string, summar
     deleteDialog.dataset.kind = kind;
     document.getElementById('delete-title')!.textContent = t(kind === 'look' ? 'ui.deleteLook' : 'ui.deletePerson');
     document.getElementById('delete-target')!.textContent = label;
-    document.getElementById('delete-summary')!.textContent = summary;
+    document.getElementById('delete-summary')!.replaceChildren(look ? lookSummary(look) : '');
     document.getElementById('delete-warning')!.textContent = t('ui.cannotUndo');
     cancelDelete.textContent = t('calib.cancel');
     confirmDelete.textContent = t('ui.delete');
@@ -1314,7 +1332,7 @@ function renderOptions(): void {
     // took off. Everything here is clothing — the person is
     // never part of a look.
     nodes.push(el('span', 'group-label', t('ui.currentLook')));
-    nodes.push(el('p', 'llm-note', lookSummaryText(outfit)));
+    nodes.push(lookSummary(outfit));
     const saveRow = el('div', 'seed-row');
     const nameInput = el('input', 'seed-input');
     nameInput.id = 'look-name';
@@ -1336,20 +1354,21 @@ function renderOptions(): void {
     if (savedLooks.length === 0) {
       nodes.push(el('p', 'llm-note', t('ui.looksEmpty')));
     }
-    for (const entry of savedLooks) {
+    for (const [index, entry] of savedLooks.entries()) {
       const row = el('div', 'seed-row');
       const applyBtn = chip(entry.name, false, () => onApplyLook(entry.id));
       applyBtn.classList.add('look-apply');
-      const summary = lookSummaryText({ ...outfit, ...entry.look });
-      row.append(applyBtn, deleteButton('look', entry.id, entry.name, summary));
-      nodes.push(row);
-      nodes.push(el('p', 'llm-note', summary));
+      const remove = deleteButton('look', entry.id, entry.name, entry.look);
+      const summary = lookSummary(entry.look);
+      summary.id = `look-summary-${index}`;
+      applyBtn.setAttribute('aria-describedby', summary.id);
+      remove.setAttribute('aria-describedby', summary.id);
+      row.append(applyBtn, remove);
+      nodes.push(row, summary);
     }
     if (prevLook) {
       nodes.push(el('span', 'group-label', t('ui.prevLook')));
-      nodes.push(
-        el('p', 'llm-note', lookSegments({ ...outfit, ...prevLook }).map((s) => s.label).join(' ・ ')),
-      );
+      nodes.push(lookSummary(prevLook));
       const swapRow = el('div', 'seed-row');
       const swapBtn = chip(t('ui.swapLook'), false, onSwapLook);
       swapBtn.id = 'look-swap';
@@ -1596,8 +1615,7 @@ function renderOptions(): void {
           renderOptions();
         });
         renameBtn.classList.add('roster-rename');
-        const summary = person ? lookSummaryText(person) : '';
-        row.append(renameBtn, deleteButton('roster', entry.id, loadBtn.textContent!, summary));
+        row.append(renameBtn, deleteButton('roster', entry.id, loadBtn.textContent!, person));
       }
       nodes.push(row);
     }
@@ -1803,16 +1821,7 @@ function renderOptions(): void {
         ),
       );
     }
-    nodes.push(el('span', 'group-label', t('ui.color')));
-    for (const color of TOP_COLORS) {
-      const s = el('button', 'swatch') as HTMLButtonElement;
-      s.type = 'button';
-      s.style.background = color;
-      s.setAttribute('aria-pressed', String(outfit.topColor === color));
-      s.setAttribute('aria-label', `${t('ui.color')} ${color}`);
-      s.addEventListener('click', () => update({ ...outfit, topColor: color }));
-      nodes.push(s);
-    }
+    nodes.push(...colorChoices('topColor', TOP_COLORS));
   } else if (activeTab === 'outer') {
     for (const style of OUTER_STYLES) {
       nodes.push(
@@ -1821,16 +1830,7 @@ function renderOptions(): void {
         ),
       );
     }
-    nodes.push(el('span', 'group-label', t('ui.color')));
-    for (const color of OUTER_COLORS) {
-      const s = el('button', 'swatch') as HTMLButtonElement;
-      s.type = 'button';
-      s.style.background = color;
-      s.setAttribute('aria-pressed', String(outfit.outerColor === color));
-      s.setAttribute('aria-label', `${t('ui.color')} ${color}`);
-      s.addEventListener('click', () => update({ ...outfit, outerColor: color }));
-      nodes.push(s);
-    }
+    nodes.push(...colorChoices('outerColor', OUTER_COLORS));
   } else if (activeTab === 'bottoms') {
     for (const style of BOTTOM_STYLES) {
       nodes.push(
@@ -1843,16 +1843,7 @@ function renderOptions(): void {
       // The dress rule (items.ts): a one-piece hides bottoms.
       nodes.push(el('span', 'group-label', t('ui.dressHidesBottom')));
     }
-    nodes.push(el('span', 'group-label', t('ui.color')));
-    for (const color of BOTTOM_COLORS) {
-      const s = el('button', 'swatch') as HTMLButtonElement;
-      s.type = 'button';
-      s.style.background = color;
-      s.setAttribute('aria-pressed', String(outfit.bottomColor === color));
-      s.setAttribute('aria-label', `${t('ui.color')} ${color}`);
-      s.addEventListener('click', () => update({ ...outfit, bottomColor: color }));
-      nodes.push(s);
-    }
+    nodes.push(...colorChoices('bottomColor', BOTTOM_COLORS));
   } else if (activeTab === 'shoes') {
     for (const style of SHOE_STYLES) {
       nodes.push(
@@ -1861,16 +1852,7 @@ function renderOptions(): void {
         ),
       );
     }
-    nodes.push(el('span', 'group-label', t('ui.color')));
-    for (const color of SHOE_COLORS) {
-      const s = el('button', 'swatch') as HTMLButtonElement;
-      s.type = 'button';
-      s.style.background = color;
-      s.setAttribute('aria-pressed', String(outfit.shoeColor === color));
-      s.setAttribute('aria-label', `${t('ui.color')} ${color}`);
-      s.addEventListener('click', () => update({ ...outfit, shoeColor: color }));
-      nodes.push(s);
-    }
+    nodes.push(...colorChoices('shoeColor', SHOE_COLORS));
   } else if (activeTab === 'hat') {
     for (const id of HATS) {
       nodes.push(
@@ -2113,8 +2095,7 @@ function confirmBackup(
   const list = document.getElementById('backup-items')!;
   list.replaceChildren(...items.map(({ name, look }) => {
     const row = el('li');
-    const summary = lookSummaryText({ ...DEFAULT_OUTFIT, ...look });
-    row.append(el('bdi', '', name || t('ui.unnamed')), el('small', '', summary));
+    row.append(el('bdi', '', name || t('ui.unnamed')), lookSummary(look));
     return row;
   }));
   list.scrollTop = 0;
