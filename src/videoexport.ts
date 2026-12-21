@@ -28,6 +28,14 @@ export function videoExtension(mimeType: string): 'mp4' | 'webm' {
   return mimeType.startsWith('video/mp4') ? 'mp4' : 'webm';
 }
 
+/** Playback and both download attempts share one URL, valid until the next complete take. */
+export function keepVideo(link: Pick<HTMLAnchorElement, 'href' | 'download'>, clip: Blob): void {
+  const previous = link.href;
+  link.href = URL.createObjectURL(clip);
+  link.download = `3d-fitting-room.${videoExtension(clip.type)}`;
+  if (previous) URL.revokeObjectURL(previous);
+}
+
 const DURATION_MS = 4200;
 
 /** A false draw result invalidates the whole clip, including buffered frames. */

@@ -494,7 +494,7 @@ button:focus-visible, a:focus-visible, select:focus-visible, textarea:focus-visi
   overflow: hidden;
 }
 
-#photo-preview {
+.media-preview {
   box-sizing: border-box;
   width: min(100% - 24px, 100dvh - 122px, 760px);
   min-width: min(260px, 100% - 24px);
@@ -540,7 +540,7 @@ button:focus-visible, a:focus-visible, select:focus-visible, textarea:focus-visi
 }
 
 .confirmation-dialog::backdrop,
-#photo-preview::backdrop {
+.media-preview::backdrop {
   background: rgba(30, 24, 18, 0.65);
 }
 
@@ -598,19 +598,20 @@ button:focus-visible, a:focus-visible, select:focus-visible, textarea:focus-visi
   color: white;
 }
 
-#photo-preview form {
+.media-preview form {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
 }
 
-#photo-title {
+.media-preview h2 {
   font-size: 17px;
   margin: 0;
 }
 
-#photo-image {
+.media-preview img,
+.media-preview video:not([hidden]) {
   display: block;
   width: 100%;
   aspect-ratio: 1;
@@ -618,14 +619,14 @@ button:focus-visible, a:focus-visible, select:focus-visible, textarea:focus-visi
   margin: 10px 0;
 }
 
-#photo-download {
+.media-preview a {
   display: block;
   text-align: center;
   text-decoration: none;
 }
 
 @media (max-height: 440px) and (min-width: 520px) {
-  #photo-preview[open] {
+  .media-preview[open] {
     display: grid;
     width: min(100% - 24px, 100dvh + 210px);
     grid-template-columns: minmax(0, 1fr) 180px;
@@ -633,18 +634,18 @@ button:focus-visible, a:focus-visible, select:focus-visible, textarea:focus-visi
     gap: 12px;
   }
 
-  #photo-image {
+  .media-preview[open] :is(img, video, p) {
     grid-area: 1 / 1 / 3 / 2;
     max-width: calc(100dvh - 48px);
     margin: 0 auto;
   }
 
-  #photo-preview form {
+  .media-preview form {
     align-self: end;
     flex-direction: column;
   }
 
-  #photo-download {
+  .media-preview a {
     align-self: start;
   }
 }
