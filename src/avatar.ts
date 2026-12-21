@@ -511,6 +511,7 @@ const PUMP_FLEX = 0.3;
 const FOOT_BONES = ['leftFoot', 'rightFoot', 'leftToes', 'rightToes'];
 const TOP_IDS = new Set(['tee', 'blouse', 'hoodie', 'dress', 'dressLong']);
 const OUTER_IDS = new Set(['jacket', 'cardigan', 'coat']);
+const BASE_COLOR = '#2f2b29';
 /** Gaps (m) above the base layer: legwear keeps at least
  *  UNDER_OVER_BASE over the legs, and a top worn under an outer layer
  *  is drawn in to it; the outer layer keeps at least OUTER_OVER_BASE. */
@@ -758,11 +759,15 @@ function fitDressSeams(v: THREE.Vector3, height: number, geo: THREE.BufferGeomet
   const h = v.y / height;
   const { smoothstep } = THREE.MathUtils;
   if (h > 0.73 && v.z > 0) {
-    const lift = 0.021 * height * smoothstep(h, 0.73, 0.78)
-      * (1 - smoothstep(Math.abs(v.x), 0.055, 0.14)) * smoothstep(v.z, 0.02, 0.09);
+    const lift = 0.017 * height * smoothstep(h, 0.73, 0.78)
+      * (1 - smoothstep(Math.abs(v.x), 0.11, 0.21)) * smoothstep(v.z, 0.02, 0.09);
     v.y += lift;
-    v.z -= lift * 0.35;
+    v.z -= lift * 0.3 * (1 - smoothstep(Math.abs(v.x), 0.06, 0.13));
   }
+  // Give the armholes room over the side edges of the lining.
+  const side = smoothstep(Math.abs(v.x), 0.125, 0.17) * (1 - smoothstep(Math.abs(v.x), 0.18, 0.23))
+    * smoothstep(h, 0.64, 0.73) * (1 - smoothstep(h, 0.77, 0.805));
+  v.x += Math.sign(v.x) * side * 0.02;
   if (h <= 0.5 || h > 0.605 || spine < 0) return;
   // Only the bodice follows the spine. Ease the skirt over it and
   // taper the extra radius to zero before the free-moving hem.
@@ -1852,6 +1857,8 @@ export function buildAvatar(
       mat.sheenColor.set(c).lerp(new THREE.Color('#ffffff'), 0.35);
     };
     color(worn.top, worn.topColor);
+    // The open armholes reveal the opaque lining when the arms lift.
+    current.materials.get('base')?.color.set(isDress(worn.top) ? worn.topColor : BASE_COLOR);
     if (worn.outer !== 'none') color(worn.outer, worn.outerColor);
     if (worn.bottom !== 'none') color(worn.bottom, worn.bottomColor);
     color(shoe, worn.shoeColor);
@@ -1935,7 +1942,7 @@ function baseMaterial(): THREE.MeshPhysicalMaterial {
   const maps = fabricMaps({ roughness: 0.8, sheen: 0, sheenRoughness: 0.5, repeat: 16, bump: 0.2 });
   return new THREE.MeshPhysicalMaterial({
     name: 'base',
-    color: '#2f2b29',
+    color: BASE_COLOR,
     bumpMap: maps.bump,
     bumpScale: 0.2,
     roughness: 0.78,

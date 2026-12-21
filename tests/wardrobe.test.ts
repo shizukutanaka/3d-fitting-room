@@ -276,12 +276,17 @@ describe('wardrobe on the skinned mannequin (GLB garments, bone calibration)', {
     const rig = buildAvatar(DEFAULT_CHARACTER, figure);
     await rig.ready;
     const base = rig.root.getObjectByName('G_base') as THREE.SkinnedMesh;
+    const liningMaterial = base.material as THREE.MeshPhysicalMaterial;
+    const original = liningMaterial.color.clone();
     base.geometry.computeBoundingBox();
     const baseTop = base.geometry.boundingBox!.max.y;
     const height = baseTop / 0.79;
     for (const topStyle of ['dress', 'dressLong'] as const) {
-      applyOutfit(rig, { ...DEFAULT_OUTFIT, topStyle, outerStyle: 'none' });
+      const topColor = topStyle === 'dress' ? '#efa7c2' : '#5585a8';
+      applyOutfit(rig, { ...DEFAULT_OUTFIT, topStyle, topColor, outerStyle: 'none' });
       expect(base.visible).toBe(true);
+      expect(liningMaterial.transparent).toBe(false);
+      expect(liningMaterial.color.equals(new THREE.Color(topColor))).toBe(true);
       const dress = rig.root.getObjectByName('G_' + topStyle) as THREE.SkinnedMesh;
       // Work in bind space so both garments share the same reference frame.
       const cloth = new THREE.Mesh(dress.geometry, dress.material);
@@ -289,7 +294,7 @@ describe('wardrobe on the skinned mannequin (GLB garments, bone calibration)', {
       const ray = new THREE.Raycaster();
       ray.ray.direction.set(0, 0, -1);
       let minNeckGap = Infinity;
-      for (let s = -16; s <= 16; s++) {
+      for (let s = -29; s <= 29; s++) {
         ray.ray.origin.set(s * 0.005, baseTop - 0.003, 1);
         const front = ray.intersectObject(cloth, false)[0].point.z;
         const inner = ray.intersectObject(lining, false)[0].point.z;
@@ -320,6 +325,8 @@ describe('wardrobe on the skinned mannequin (GLB garments, bone calibration)', {
       expect(minNeckGap, topStyle).toBeGreaterThan(0.001);
       expect(minWaistGap, topStyle).toBeGreaterThan(0.002);
     }
+    applyOutfit(rig, { ...DEFAULT_OUTFIT, topStyle: 'tee' });
+    expect(liningMaterial.color.equals(original)).toBe(true);
   });
 
   it('under an outer layer the top is drawn in to the body so the cloth layers cannot cross', async () => {
