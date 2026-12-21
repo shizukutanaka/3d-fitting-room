@@ -3,14 +3,17 @@ import {
   LOOKS_MAX,
   LOOKS_STORAGE_KEY,
   changeLooks,
+  exportLooks,
   loadLooks,
   lookOf,
+  planLookRestore,
   sameLook,
   sanitizeLook,
   sanitizeLooks,
   type Look,
 } from '../src/looks';
 import { DEFAULT_OUTFIT, type Outfit } from '../src/outfit';
+import { MAX_BACKUP_BYTES } from '../src/peopleBackup';
 
 class FakeStorage implements Storage {
   private map = new Map<string, string>();
@@ -50,6 +53,88 @@ const dressed: Outfit = {
   accessory: 'bag',
   pose: 'wave',
 };
+
+describe('named look backups', () => {
+  const save = (storage: Storage, name: string, person = dressed) =>
+    changeLooks({ type: 'save', name, look: lookOf(person) }, storage);
+  function backup(...names: string[]): string {
+    const storage = new FakeStorage();
+    for (const name of names) save(storage, name);
+    return exportLooks(storage)!;
+  }
+
+  it('writes only labels and clothing, and restores a full shelf in order with fresh IDs', () => {
+    const from = new FakeStorage();
+    const to = new FakeStorage();
+    expect(exportLooks(from)).toBeNull();
+    for (let i = 0; i < LOOKS_MAX; i++) save(from, String(i) + '秋'.repeat(20));
+    const file = exportLooks(from)!;
+    expect(new Blob([file]).size).toBeLessThan(MAX_BACKUP_BYTES);
+    expect(JSON.parse(file).looks).toEqual(loadLooks(from).map(({ name, look }) => ({ name, look })));
+    const plan = planLookRestore(file, to);
+    expect(plan.status).toBe('ready');
+    if (plan.status !== 'ready') return;
+    expect(to.length).toBe(0);
+    expect(plan.commit().status).toBe('saved');
+    expect(exportLooks(to)).toBe(file);
+    const ids = new Set(loadLooks(from).map(e => e.id));
+    expect(loadLooks(to).every(e => !ids.has(e.id))).toBe(true);
+    expect(planLookRestore(file, to)).toEqual({ status: 'unchanged' });
+  });
+
+  it('keeps same-name variants and intentional copies without duplicating them on repeat', () => {
+    const to = new FakeStorage();
+    save(to, 'Autumn', DEFAULT_OUTFIT);
+    save(to, 'Autumn');
+    const before = loadLooks(to);
+    const file = backup('Autumn', 'Autumn', 'Winter');
+    const plan = planLookRestore(file, to);
+    expect(plan.status).toBe('ready');
+    if (plan.status !== 'ready') return;
+    expect(plan.additions.map(e => e.name)).toEqual(['Winter', 'Autumn']);
+    expect(plan.commit().status).toBe('saved');
+    expect(loadLooks(to).slice(2)).toEqual(before);
+    expect(planLookRestore(file, to).status).toBe('unchanged');
+  });
+
+  it('rejects the whole backup if any garment, name, format or count is invalid', () => {
+    const to = new FakeStorage();
+    const good = { name: 'A', look: lookOf(dressed) };
+    for (const file of [
+      '{', 'null', '{"format":"fitting-room.people.v1"}',
+      ...[[], Array(LOOKS_MAX + 1).fill(good), [good, null], [good, { ...good, name: ' ' }],
+        [good, { ...good, look: {} }], [good, { ...good, look: { ...good.look, hat: 'unknown' } }],
+      ].map(looks => JSON.stringify({ format: LOOKS_STORAGE_KEY, looks })),
+    ]) expect(planLookRestore(file, to).status).toBe('invalid');
+    expect(to.length).toBe(0);
+  });
+
+  it('reports missing slots after matching and never partially imports', () => {
+    const to = new FakeStorage();
+    for (let i = 0; i < LOOKS_MAX - 1; i++) save(to, String(i));
+    const before = to.getItem(LOOKS_STORAGE_KEY);
+    expect(planLookRestore(backup('0', 'A', 'B', 'C'), to)).toEqual({ status: 'full', needed: 2 });
+    expect(to.getItem(LOOKS_STORAGE_KEY)).toBe(before);
+  });
+
+  it('preserves other tab changes, unreadable storage and prior looks on write failure', () => {
+    const file = backup('A');
+    const to = new FakeStorage();
+    const stale = planLookRestore(file, to);
+    save(to, 'B');
+    const before = to.getItem(LOOKS_STORAGE_KEY);
+    expect(stale.status === 'ready' && stale.commit().status).toBe('changed');
+    expect(to.getItem(LOOKS_STORAGE_KEY)).toBe(before);
+    const retry = planLookRestore(file, to);
+    to.setItem = () => { throw new Error('quota'); };
+    expect(retry.status === 'ready' && retry.commit().status).toBe('error');
+    expect(to.getItem(LOOKS_STORAGE_KEY)).toBe(before);
+    const broken = new FakeStorage();
+    broken.setItem(LOOKS_STORAGE_KEY, '[null]');
+    expect(planLookRestore(file, broken).status).toBe('error');
+    expect(broken.getItem(LOOKS_STORAGE_KEY)).toBe('[null]');
+  });
+});
 
 describe('looks (saved clothing combinations)', () => {
   it('lookOf carries only the clothing — never the person, name or pose', () => {

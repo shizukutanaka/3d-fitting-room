@@ -56,9 +56,11 @@ import {
 } from './outfit';
 import {
   changeLooks,
+  exportLooks,
   LOOKS_STORAGE_KEY,
   loadLooks,
   lookOf,
+  planLookRestore,
   sameLook,
   type Look,
   type LookChange,
@@ -1330,6 +1332,7 @@ function renderOptions(): void {
     saveBtn.id = 'look-save';
     saveRow.append(nameInput, saveBtn);
     nodes.push(saveRow);
+    nodes.push(...backupActions('looks'));
     if (savedLooks.length === 0) {
       nodes.push(el('p', 'llm-note', t('ui.looksEmpty')));
     }
@@ -1560,13 +1563,7 @@ function renderOptions(): void {
     // only as real as this list makes it. Most recently
     // updated first; the person on stage is marked.
     nodes.push(el('span', 'group-label', t('ui.roster') + ' (' + roster.entries.length + ')'));
-    const backup = el('button', 'chip', t('backup.export'));
-    backup.id = 'roster-export';
-    backup.addEventListener('click', downloadPeople);
-    const restore = el('button', 'chip', t('backup.import'));
-    restore.id = 'roster-import';
-    restore.addEventListener('click', () => backupFile.click());
-    nodes.push(backup, restore, el('p', 'llm-note', t('backup.note')));
+    nodes.push(...backupActions('people'));
     const byRecent = [...roster.entries].sort((a, b) => b.updatedAt - a.updatedAt);
     for (const entry of byRecent) {
       const row = el('div', 'seed-row');
@@ -2059,38 +2056,110 @@ function showToast(message: string, duration = 2000): void {
   }, duration);
 }
 
-// ---- portable people backups ----
+// ---- portable backups: independent lists, shared confirmation UI ----
+type BackupKind = 'looks' | 'people';
 const backupDialog = document.getElementById('backup-dialog') as HTMLDialogElement;
 const backupFile = document.getElementById('backup-file') as HTMLInputElement;
 const backupCancel = document.getElementById('backup-cancel')!;
 const backupConfirm = document.getElementById('backup-confirm')!;
+let requestedBackup: BackupKind;
+
+function backupActions(kind: BackupKind): HTMLElement[] {
+  const isLooks = kind === 'looks';
+  const prefix = isLooks ? 'looks' : 'roster';
+  const backup = el('button', 'chip', t(isLooks ? 'lookBackup.export' : 'backup.export'));
+  backup.id = prefix + '-export';
+  backup.addEventListener('click', () => void downloadBackup(kind));
+  const restore = el('button', 'chip', t(isLooks ? 'lookBackup.import' : 'backup.import'));
+  restore.id = prefix + '-import';
+  restore.addEventListener('click', () => {
+    requestedBackup = kind;
+    backupFile.click();
+  });
+  if (isLooks && !savedLooks.length) return [restore];
+  return [backup, restore, el('p', 'llm-note', t(isLooks ? 'lookBackup.note' : 'backup.note'))];
+}
+
 backupCancel.addEventListener('click', () => backupDialog.close());
 backupFile.addEventListener('change', () => {
   const file = backupFile.files?.[0];
   backupFile.value = '';
-  if (file) void previewBackup(file);
+  if (file) void previewBackup(file, requestedBackup);
 });
 
-async function downloadPeople(): Promise<void> {
-  flushPendingEdits();
-  const blob = new Blob([exportPeople(roster)], { type: 'application/json' });
+async function downloadBackup(kind: BackupKind): Promise<void> {
+  if (kind === 'people') flushPendingEdits();
   try {
+    const text = kind === 'people' ? exportPeople(roster) : exportLooks(deviceStorage);
+    if (!text) return showToast(t('ui.looksEmpty'));
+    const blob = new Blob([text], { type: 'application/json' });
     const { downloadBlob } = await import('./share');
-    downloadBlob(blob, `3d-fitting-room-people-${new Date().toISOString().slice(0, 10)}.json`);
+    downloadBlob(blob, `3d-fitting-room-${kind}-${new Date().toISOString().slice(0, 10)}.json`);
   } catch {
-    showToast(t('backup.failed'), 5000);
+    showToast(t(kind === 'looks' ? 'lookBackup.failed' : 'backup.failed'), 5000);
   }
 }
 
-async function previewBackup(file: File): Promise<void> {
-  if (file.size > MAX_BACKUP_BYTES) return showToast(t('backup.invalid'), 5000);
+function confirmBackup(
+  kind: BackupKind,
+  summary: string,
+  items: { name: string; look: Look }[],
+  commit: () => void,
+): void {
+  backupDialog.dataset.kind = kind;
+  const title = t(kind === 'looks' ? 'lookBackup.import' : 'backup.import');
+  document.getElementById('backup-title')!.textContent = title;
+  document.getElementById('backup-summary')!.textContent = summary.replace('{n}', String(items.length));
+  const list = document.getElementById('backup-items')!;
+  list.replaceChildren(...items.map(({ name, look }) => {
+    const row = el('li');
+    const summary = lookSummaryText({ ...DEFAULT_OUTFIT, ...look });
+    row.append(el('bdi', '', name || t('ui.unnamed')), el('small', '', summary));
+    return row;
+  }));
+  list.scrollTop = 0;
+  backupCancel.textContent = t('calib.cancel');
+  backupConfirm.textContent = title;
+  backupConfirm.onclick = () => {
+    if (!backupDialog.open) return;
+    backupDialog.close();
+    commit();
+    document.getElementById(kind === 'looks' ? 'looks-import' : 'roster-import')?.focus();
+  };
+  backupDialog.showModal();
+}
+
+async function previewBackup(file: File, kind?: BackupKind): Promise<void> {
+  const invalid = t(kind === 'looks' ? 'lookBackup.invalid' : 'backup.invalid');
+  if (file.size > MAX_BACKUP_BYTES) return showToast(invalid, 5000);
   let text: string;
   try {
     text = await file.text();
   } catch {
-    return showToast(t('backup.invalid'), 5000);
+    return showToast(invalid, 5000);
   }
   if (document.querySelector('dialog[open]')) return;
+  // A drop has no originating tab; accept either format there.
+  if (kind !== 'people') {
+    const plan = planLookRestore(text, deviceStorage);
+    if (plan.status === 'error') return showToast(t('ui.lookStorageError'), 5000);
+    if (plan.status === 'unchanged') return showToast(t('lookBackup.unchanged'), 5000);
+    if (plan.status === 'full') return showToast(t('lookBackup.full').replace('{n}', String(plan.needed)), 5000);
+    if (plan.status === 'ready') {
+      return confirmBackup('looks', t('lookBackup.merge'), plan.additions, () => {
+        const result = plan.commit();
+        if (result.status !== 'saved') {
+          return showToast(t(result.status === 'changed' ? 'backup.changed' : 'ui.lookStorageError'), 5000);
+        }
+        savedLooks = result.looks;
+        renderOptions();
+        vrRig?.refreshPanel();
+        showToast(t('lookBackup.saved'));
+      });
+    }
+    if (kind === 'looks') return showToast(invalid, 5000);
+  }
+
   flushPendingEdits();
   const snapshot = roster;
   const plan = planRestore(snapshot, text);
@@ -2099,22 +2168,11 @@ async function previewBackup(file: File): Promise<void> {
     return showToast(t(plan.status === 'invalid' ? 'backup.invalid' : 'backup.unchanged'), 5000);
   }
 
-  document.getElementById('backup-title')!.textContent = t('backup.import');
-  document.getElementById('backup-summary')!.textContent =
-    t(plan.replacesStarter ? 'backup.starter' : 'backup.merge').replace('{n}', String(plan.additions.length));
-  const list = document.getElementById('backup-people')!;
-  list.replaceChildren(...plan.additions.map(entry => {
+  const items = plan.additions.map(entry => {
     const person = decodeSeed(entry.seed)!;
-    const row = el('li');
-    row.append(el('bdi', '', person.name || t('ui.unnamed')), el('small', '', lookSummaryText(person)));
-    return row;
-  }));
-  list.scrollTop = 0;
-  backupCancel.textContent = t('calib.cancel');
-  backupConfirm.textContent = t('backup.import');
-  backupConfirm.onclick = () => {
-    if (!backupDialog.open) return;
-    backupDialog.close();
+    return { name: person.name, look: lookOf(person) };
+  });
+  confirmBackup('people', t(plan.replacesStarter ? 'backup.starter' : 'backup.merge'), items, () => {
     if (snapshot !== roster || persistTimer !== null) return showToast(t('backup.changed'), 5000);
     if (plan.next.currentId !== roster.currentId) {
       switchPerson(plan.next, decodeSeed(currentEntry(plan.next).seed)!);
@@ -2124,9 +2182,7 @@ async function previewBackup(file: File): Promise<void> {
       renderOptions();
     }
     if (rosterStore.status === 'saved') showToast(t('ui.saveRecovered'));
-    document.getElementById('roster-import')?.focus();
-  };
-  backupDialog.showModal();
+  });
 }
 
 // ---- restoring a person from a share-card image ----
@@ -2565,16 +2621,17 @@ window.addEventListener('hashchange', () => {
 // A link opened in another tab adds a person there. Keep this tab's
 // selection, but don't drop the new entry on the next autosave.
 window.addEventListener('storage', (event) => {
+  const previewKey = backupDialog.dataset.kind === 'looks' ? LOOKS_STORAGE_KEY : ROSTER_STORAGE_KEY;
+  if (backupDialog.open && (event.key === previewKey || event.key === null)) {
+    backupDialog.close();
+    showToast(t('backup.changed'), 5000);
+  }
   if (event.key === LOOKS_STORAGE_KEY) {
     if (deleteDialog.dataset.kind === 'look') deleteDialog.close();
     savedLooks = loadLooks(deviceStorage);
     if (activeTab === 'looks' && document.activeElement?.id !== 'look-name') renderOptions();
     vrRig?.refreshPanel();
     return;
-  }
-  if (backupDialog.open && (event.key === ROSTER_STORAGE_KEY || event.key === null)) {
-    backupDialog.close();
-    showToast(t('backup.changed'), 5000);
   }
   if (event.key !== ROSTER_STORAGE_KEY || !event.newValue) return;
   if (deleteDialog.dataset.kind === 'roster') deleteDialog.close();
