@@ -74,7 +74,18 @@
   </div>
 </main>
 
-<dialog id="delete-dialog" aria-labelledby="delete-title" aria-describedby="delete-target delete-summary delete-warning">
+<input type="file" id="backup-file" accept=".json,application/json" hidden>
+<dialog id="backup-dialog" class="confirmation-dialog" aria-labelledby="backup-title" aria-describedby="backup-summary">
+  <h2 id="backup-title"></h2>
+  <p id="backup-summary"></p>
+  <ol id="backup-people" tabindex="0"></ol>
+  <div>
+    <button type="button" class="chip" id="backup-cancel" autofocus></button>
+    <button type="button" class="chip primary" id="backup-confirm"></button>
+  </div>
+</dialog>
+
+<dialog id="delete-dialog" class="confirmation-dialog" aria-labelledby="delete-title" aria-describedby="delete-target delete-summary delete-warning">
   <h2 id="delete-title"></h2>
   <bdi id="delete-target"></bdi>
   <p id="delete-summary"></p>
