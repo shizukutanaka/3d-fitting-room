@@ -95,10 +95,24 @@ button:focus-visible, a:focus-visible, select:focus-visible {
   align-items: center;
   justify-content: center;
   gap: 14px;
+  padding: 16px;
+  text-align: center;
+  overflow-y: auto;
   background: #efe9df;
   color: #6b6258;
   font-size: 14px;
   transition: opacity 0.25s ease;
+}
+#loading-text {
+  max-width: 32em;
+  line-height: 1.6;
+  margin: 0;
+}
+#loading[data-state="failed"] .spinner {
+  display: none;
+}
+#loading button {
+  min-height: 44px;
 }
 #loading.done {
   opacity: 0;

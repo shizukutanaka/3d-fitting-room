@@ -1,7 +1,7 @@
 // App bootstrap and UI wiring. All state lives in one Outfit object;
 // every change flows through update() -> applyOutfit + save (local only).
 
-import './style.css';
+import { loadingScreen } from './loading';
 import { deviceStorage } from './storage';
 import * as THREE from 'three';
 import { buildAvatar, FIGURES, type FigureId } from './avatar';
@@ -141,7 +141,16 @@ try {
 setLang(detectLang(savedLanguage));
 document.documentElement.lang = getLang();
 
-const stage = createStage(canvas);
+const loading = loadingScreen();
+function openStage() {
+  try {
+    return createStage(canvas);
+  } catch (error) {
+    loading.fail('ui.graphicsError');
+    throw error;
+  }
+}
+const stage = openStage();
 // The VR rig (vr.ts) is created near the bottom, once every
 // host function it calls exists; outfit changes reach it
 // through update() below, null-safely until then.
@@ -246,6 +255,25 @@ stage.player.scale.setScalar(1 / calibration.worldScale);
 stage.setSubjectHeight(outfit.character.height);
 applyOutfit(rig, outfit);
 stage.invalidateShadows();
+
+async function changeBody(figure: FigureId, remember = false): Promise<void> {
+  const request = rig.setBody(figure, calibration.legRatio);
+  try {
+    await request;
+  } catch {
+    if (request === rig.ready) showToast(t('ui.figureSwitchError'), 5000);
+    return;
+  }
+  if (request !== rig.ready) return;
+  if (remember) {
+    try {
+      deviceStorage.setItem(FIGURE_KEY, figure);
+    } catch {
+      // Storage disabled: keep the choice for this visit.
+    }
+  }
+  renderOptions();
+}
 
 type TabId =
   | 'looks'
@@ -1584,14 +1612,7 @@ function renderOptions(): void {
     nodes.push(el('span', 'group-label', t('calib.figure')));
     for (const f of FIGURES) {
       nodes.push(
-        chip(t(f === 'a' ? 'calib.figureA' : 'calib.figureB'), rig.figure() === f, () => {
-          try {
-            localStorage.setItem(FIGURE_KEY, f);
-          } catch {
-            // storage disabled: the choice lasts for this visit
-          }
-          void rig.setBody(f, calibration.legRatio).then(() => renderOptions());
-        }),
+        chip(t(f === 'a' ? 'calib.figureA' : 'calib.figureB'), rig.figure() === f, () => void changeBody(f, true)),
       );
     }
     nodes.push(el('span', 'group-label', t('calib.leg')));
@@ -1599,7 +1620,7 @@ function renderOptions(): void {
       nodes.push(
         chip(t(`calib.leg.${l}`), calibration.legRatio === l, () => {
           setCalibration({ legRatio: l });
-          void rig.setBody(rig.figure(), l).then(() => renderOptions());
+          void changeBody(rig.figure());
         }),
       );
     }
@@ -3456,17 +3477,22 @@ stage.watchShadowCasters(rig.root);
 // accessory has its shader programs compiled and its textures
 // uploaded behind the loading screen, so the first change of
 // clothes does not hitch. A failed warm-up never blocks entry.
-const loadingEl = document.getElementById('loading');
-const loadingText = document.getElementById('loading-text');
-if (loadingText) loadingText.textContent = t('ui.loading');
-function hideLoading(): void {
-  if (sharedPerson && !sharedRoster) showToast(t('ui.rosterFull'), 5000);
-  if (!loadingEl) return;
-  loadingEl.classList.add('done');
-  window.setTimeout(() => loadingEl.remove(), 400);
-}
-void rig.ready
-  .then(async () => {
+async function startRoom(ready: Promise<void>): Promise<void> {
+  try {
+    await ready;
+  } catch (error) {
+    console.warn('Figure load failed', error);
+    const other = rig.figure() === 'a' ? 'b' : 'a';
+    loading.fail('ui.figureError', {
+      label: t('ui.tryFigure').replace('{figure}', t(other === 'a' ? 'calib.figureA' : 'calib.figureB')),
+      run: () => {
+        loading.begin();
+        void startRoom(rig.setBody(other, calibration.legRatio));
+      },
+    });
+    return;
+  }
+  try {
     try {
       const garments: THREE.Object3D[] = [];
       rig.root.traverse((obj) => {
@@ -3495,10 +3521,16 @@ void rig.ready
     applyOutfit(rig, outfit);
     // The warm frames drew the shadow map from partial scenes.
     stage.invalidateShadows();
-    bridge.ready = true;
     renderOptions();
-  })
-  .finally(hideLoading);
+    bridge.ready = true;
+    loading.finish();
+    if (sharedPerson && !sharedRoster) showToast(t('ui.rosterFull'), 5000);
+  } catch (error) {
+    console.warn('Stage setup failed', error);
+    loading.fail('ui.graphicsError');
+  }
+}
+void startRoom(rig.ready);
 
 // ---- Body Scale Calibration dialog (optional, from the character tab) ----
 // Every field is optional; an empty height keeps the current one.
@@ -3560,7 +3592,7 @@ function openCalibrationDialog(): void {
     const h = hInput.value.trim() === '' ? calibration.heightM : Number(hInput.value) / 100;
     setCalibration({ heightM: h, legRatio: leg, worldScale: Number(ws.value) });
     patchCharacter({ height: h });
-    void rig.setBody(rig.figure(), calibration.legRatio).then(() => renderOptions());
+    void changeBody(rig.figure());
     overlay.remove();
   });
   box.append(form);
