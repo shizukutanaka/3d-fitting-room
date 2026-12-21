@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { getLang, LANGS, setLang, t } from '../src/i18n';
-import { colorName, lookSegments, lookSummaryText, personFilter, personHeight, personSearchText } from '../src/lookSummary';
+import { colorName, lookSearchText, lookSegments, lookSummaryText, personHeight, personSearchText, summaryFilter } from '../src/lookSummary';
 import { BOTTOM_COLORS, DEFAULT_OUTFIT, OUTER_COLORS, SHOE_COLORS, TOP_COLORS } from '../src/outfit';
 
 const original = getLang();
@@ -16,24 +16,47 @@ describe('people list', () => {
     setLang('ja');
     const text = personSearchText(person);
     expect(personHeight(person)).toBe('身長 168 cm');
-    expect(personFilter('  黄　ﾐﾅ  ａ  １６８cm ワンピ  ')(text)).toBe(true);
-    expect(personFilter('ミナ 167')(text)).toBe(false);
-    expect(personFilter('   ')(text)).toBe(true);
-    expect(personFilter('ミナ 黄')(personSearchText({ ...person, topColor: '#ff8fab' }))).toBe(false);
+    expect(summaryFilter('  黄　ﾐﾅ  ａ  １６８cm ワンピ  ')(text)).toBe(true);
+    expect(summaryFilter('ミナ 167')(text)).toBe(false);
+    expect(summaryFilter('   ')(text)).toBe(true);
+    expect(summaryFilter('ミナ 黄')(personSearchText({ ...person, topColor: '#ff8fab' }))).toBe(false);
   });
 
   it('excludes hidden garments and their colors', () => {
     setLang('en');
     const text = personSearchText(person);
-    expect(personFilter('YELLOW dress')(text)).toBe(true);
-    expect(personFilter('pants')(text)).toBe(false);
-    expect(personFilter('mint')(text)).toBe(false);
+    expect(summaryFilter('YELLOW dress')(text)).toBe(true);
+    expect(summaryFilter('pants')(text)).toBe(false);
+    expect(summaryFilter('mint')(text)).toBe(false);
   });
 
   it.each(LANGS)('matches the visible unnamed label and localized outfit in %s', lang => {
     setLang(lang);
     const text = personSearchText({ ...person, name: '' });
-    expect(personFilter(`${t('ui.unnamed')} ${t('top.dress')} ${t('color.yellow')}`)(text)).toBe(true);
+    expect(summaryFilter(`${t('ui.unnamed')} ${t('top.dress')} ${t('color.yellow')}`)(text)).toBe(true);
+  });
+});
+
+describe('saved look search', () => {
+  const dress = {
+    ...DEFAULT_OUTFIT, name: 'Private', topStyle: 'dress', topColor: '#ffd166',
+    bottomStyle: 'pants', bottomColor: '#8fe3c0', hat: 'cap',
+  } as const;
+
+  it.each(LANGS)('finds a named look by the visible clothes, accessories and colors in %s', lang => {
+    setLang(lang);
+    const filter = summaryFilter(`ＲＡＩＮ　${t('color.yellow')} ${t('top.dress')} ${t('hat.cap')}`);
+    expect(filter(lookSearchText('Rain A', dress))).toBe(true);
+    expect(filter(lookSearchText('Winter', dress))).toBe(false);
+    expect(filter(lookSearchText('Rain A', { ...dress, topColor: '#ff8fab' }))).toBe(false);
+  });
+
+  it('ignores the wearer, hidden items, palette codes and non-visible colors', () => {
+    setLang('en');
+    const text = lookSearchText('Summer', dress);
+    for (const term of ['private', 'height', 'pants', 'mint', '#ffd166']) {
+      expect(summaryFilter(term)(text)).toBe(false);
+    }
   });
 });
 
