@@ -208,7 +208,7 @@ function applyViewpoint(headsetYM: number): ViewpointAlignment {
   const next = v.source === 'estimated' ? v.heightM : null;
   if (next !== sessionHeight) {
     sessionHeight = next;
-    showCharacter(outfit.character);
+    showCharacter(outfitOnStage().character);
   }
   return v;
 }
@@ -217,7 +217,7 @@ function endViewpoint(): void {
   viewpoint = null;
   if (sessionHeight !== null) {
     sessionHeight = null;
-    showCharacter(outfit.character);
+    showCharacter(outfitOnStage().character);
   }
 }
 function setCalibration(next: Partial<BodyCalibration>): void {
@@ -494,9 +494,8 @@ function update(next: Outfit, recordEdit = true): void {
   // for a mutation preview, and for the restored-person notice:
   // once the state moves on, the "you just received this person"
   // moment is over.
-  blendChild = null;
+  personPreview = null;
   mutationCands = null;
-  mutationSelected = null;
   restoredNotice = false;
   const sanitized = sanitizeOutfit(next);
   // Before/after: when the clothing actually changes, what was
@@ -534,13 +533,12 @@ function patchCharacter(patch: Partial<CharacterParams>): void {
   // A slider edit likewise ends a genetics preview (the rig is
   // re-rendered from the current person below). The preview block
   // disappears at the next panel render; its apply button checks
-  // blendChild before doing anything. Mutation previews and the
+  // personPreview before doing anything. Mutation previews and the
   // restored-person notice end the same way: a hand on a slider
   // means the person is being edited now, not received or
   // previewed.
-  blendChild = null;
+  personPreview = null;
   mutationCands = null;
-  mutationSelected = null;
   restoredNotice = false;
   if (characterGestureBase === null) characterGestureBase = encodeSeed(outfit);
   outfit = {
@@ -616,7 +614,22 @@ async function ensureImagingMod(): Promise<typeof import('./imaging')> {
 // survives panel re-renders.
 let blendSeedA = '';
 let blendSeedB = '';
-let blendChild: CharacterParams | null = null;
+// Only one candidate can be on stage. Neither preview changes the saved
+// person until adoption; the source seeds never enter the shared outfit.
+type PersonPreview =
+  | { kind: 'blend'; person: Outfit; parents: [string, string] }
+  | { kind: 'mutation'; person: Outfit; index: number };
+let personPreview: PersonPreview | null = null;
+
+function outfitOnStage(): Outfit {
+  return personPreview?.person ?? outfit;
+}
+
+function setPersonPreview(next: PersonPreview | null): void {
+  personPreview = next;
+  showCharacterPreview(outfitOnStage().character);
+  renderOptions();
+}
 
 /** Show a person on the rig without committing it: the preview
  *  path for a synthesized person (and, with the current person,
@@ -638,10 +651,12 @@ function onBlendGenerate(): void {
   // result is fully captured by the child's own seed, so nothing
   // about the roll needs to be kept.
   const mixSeed = Math.floor(Math.random() * 0x100000000) >>> 0;
-  blendChild = synthesizeCharacter(pa.character, pb.character, mixSeed);
-  showCharacterPreview(blendChild);
+  setPersonPreview({
+    kind: 'blend',
+    person: candidateOutfit(synthesizeCharacter(pa.character, pb.character, mixSeed)),
+    parents: [blendSeedA.trim(), blendSeedB.trim()],
+  });
   showToast(t('genetics.created'));
-  renderOptions();
 }
 
 // ---- identity: name, roster, history (the character tab) ----
@@ -742,7 +757,6 @@ let mutationCands: {
    *  not the picker). */
   strength: MutationStrength;
 } | null = null;
-let mutationSelected: number | null = null;
 
 /** A candidate as an outfit of their own: the current outfit's
  *  clothes on the candidate's person, and no name — a
@@ -791,46 +805,41 @@ function onMutationGenerate(): void {
   // adopted candidate is fully captured by their own seed.
   const baseSeed = Math.floor(Math.random() * 0x100000000) >>> 0;
   const list = mutationCandidates(outfit.character, baseSeed, mutationStrength);
-  const thumbs = list.map((c) => captureStill(c));
+  let thumbs: string[];
+  try {
+    thumbs = list.map(captureStill);
+  } catch {
+    // A failed readback must not leave a temporary candidate on stage.
+    showCharacterPreview(outfitOnStage().character);
+    showToast(t('ui.photoError'));
+    return;
+  }
   mutationCands = { list, thumbs, strength: mutationStrength };
-  mutationSelected = null;
-  // Capturing walked the rig through the candidates; put the
-  // current person back on stage.
-  showCharacterPreview(outfit.character);
+  setPersonPreview(null);
   stage.renderer.render(stage.scene, stage.camera);
   showToast(t('mutation.created'));
-  renderOptions();
 }
 
 function onMutationSelect(index: number): void {
   if (!mutationCands || !mutationCands.list[index]) return;
-  mutationSelected = index;
-  showCharacterPreview(mutationCands.list[index]);
-  renderOptions();
+  setPersonPreview({ kind: 'mutation', index, person: candidateOutfit(mutationCands.list[index]) });
 }
 
 function onMutationApply(): void {
-  if (!mutationCands || mutationSelected === null) return;
-  const candidate = mutationCands.list[mutationSelected];
+  if (!mutationCands || personPreview?.kind !== 'mutation') return;
   // Record the lineage before the state moves: the source is
-  // the person on stage now, the result is the adopted
+  // the saved person, the result is the adopted
   // candidate — who starts unnamed (candidateOutfit): a new
   // person, whose name is theirs to earn. The record stays on
   // this device (lineage.ts) — the candidate's own seed
   // carries nothing about where they came from.
-  const next = candidateOutfit(candidate);
+  const next = personPreview.person;
   recordEvent('mutate', encodeSeed(next), {
     source: encodeSeed(outfit),
     strength: mutationCands.strength,
   });
   update(next);
   showToast(t('mutation.applied'));
-}
-
-function onMutationCancel(): void {
-  mutationSelected = null;
-  showCharacterPreview(outfit.character);
-  renderOptions();
 }
 
 // ---- the receiver's first action (PERSPECTIVES-2.md R2-4) ----
@@ -1029,22 +1038,22 @@ async function onGenerateSd(mode: 'txt2img' | 'img2img'): Promise<void> {
   renderOptions();
   try {
     const imaging = await ensureImagingMod();
+    // The user may change or dismiss a preview while the request is running.
+    const depicted = outfitOnStage();
+    const seed = encodeSeed(depicted);
     let generated: GeneratedImage;
     if (mode === 'img2img') {
       const shot = captureStageImage();
-      const built = imaging.buildImagePrompt(outfit, { extra: sdExtra, forImg2Img: true });
+      const built = imaging.buildImagePrompt(depicted, { extra: sdExtra, forImg2Img: true });
       generated = await imaging.generateImg2Img(sdSettings, built, shot.dataUrl, {
         width: shot.width,
         height: shot.height,
       });
     } else {
-      const built = imaging.buildImagePrompt(outfit, { extra: sdExtra });
+      const built = imaging.buildImagePrompt(depicted, { extra: sdExtra });
       generated = await imaging.generateTxt2Img(sdSettings, built);
     }
-    // The seed is captured now, with the image: the person this
-    // picture depicts is the person as they are at generation
-    // time, whatever the user changes afterwards.
-    sdResult = { dataUrl: generated.dataUrl, seed: encodeSeed(outfit) };
+    sdResult = { dataUrl: generated.dataUrl, seed };
     sdStatus = { kind: 'ok', text: t('sd.resultTitle') };
   } catch (err) {
     sdStatus = {
@@ -1083,16 +1092,9 @@ async function composeSdCard(): Promise<Blob | null> {
     img.src = result.dataUrl;
   });
   const depicted = decodeSeed(result.seed);
+  if (!depicted) return null;
   const { composeShareCardFromImage } = await import('./share');
-  return composeShareCardFromImage(img, {
-    appName: t('app.title'),
-    workingTitleNote: t('app.workingTitle'),
-    tagline: t('app.tagline'),
-    seed: result.seed,
-    restoreUrl: buildShareUrl(location.href, result.seed),
-    look: depicted ? lookSegments(depicted) : [],
-    name: depicted?.name ?? '',
-  });
+  return composeShareCardFromImage(img, cardOptions(depicted, result.seed));
 }
 
 async function onSdCard(): Promise<void> {
@@ -1417,12 +1419,12 @@ function renderOptions(): void {
     // or paste someone else's in — everything resolves on-device.
     nodes.push(el('span', 'group-label', t('ui.seed')));
     const seedRow = el('div', 'seed-row');
-    const seedVal = el('code', 'seed-value', encodeSeed(outfit));
+    const seedVal = el('code', 'seed-value', encodeSeed(outfitOnStage()));
     seedVal.id = 'seed-value';
     const copyBtn = chip(t('ui.copy'), false, () => {
       try {
         void navigator.clipboard
-          ?.writeText(encodeSeed(outfit))
+          ?.writeText(encodeSeed(outfitOnStage()))
           .then(() => showToast(t('ui.seedCopied')))
           .catch(() => undefined);
       } catch {
@@ -1568,37 +1570,30 @@ function renderOptions(): void {
     genBtn.id = 'blend-generate';
     genRow.append(genBtn);
     nodes.push(genRow);
-    if (blendChild) {
+    if (personPreview?.kind === 'blend') {
       nodes.push(el('span', 'group-label', t('genetics.result')));
       const childSeedRow = el('div', 'seed-row');
       const childSeedVal = el(
         'code',
         'seed-value',
-        encodeSeed({ ...outfit, character: blendChild, name: '' }),
+        encodeSeed(personPreview.person),
       );
       childSeedVal.id = 'blend-child-seed';
       childSeedRow.append(childSeedVal);
       nodes.push(childSeedRow);
       const actRow = el('div', 'seed-row');
       const applyBtn = chip(t('genetics.apply'), false, () => {
-        if (!blendChild) return;
-        const child = blendChild;
-        const parents: [string, string] = [blendSeedA.trim(), blendSeedB.trim()];
-        blendChild = null;
+        if (personPreview?.kind !== 'blend') return;
+        const { person: next, parents } = personPreview;
         // The synthesized person is new: unnamed, and the blend
         // is recorded — parents included — in the on-device
         // history only (lineage.ts). The person's own seed is
         // an ordinary seed with no parentage in it.
-        const next = { ...outfit, character: child, name: '' };
         recordEvent('blend', encodeSeed(next), { parents });
         update(next);
       });
       applyBtn.id = 'blend-apply';
-      const cancelBtn = chip(t('genetics.cancel'), false, () => {
-        blendChild = null;
-        showCharacterPreview(outfit.character);
-        renderOptions();
-      });
+      const cancelBtn = chip(t('genetics.cancel'), false, () => setPersonPreview(null));
       cancelBtn.id = 'blend-cancel';
       actRow.append(applyBtn, cancelBtn);
       nodes.push(actRow);
@@ -1677,7 +1672,7 @@ function renderOptions(): void {
         const b = el('button', 'mutation-thumb') as HTMLButtonElement;
         b.type = 'button';
         b.id = `mutation-candidate-${i}`;
-        b.setAttribute('aria-pressed', String(mutationSelected === i));
+        b.setAttribute('aria-pressed', String(personPreview?.kind === 'mutation' && personPreview.index === i));
         b.setAttribute('aria-label', `${t('mutation.candidates')} ${i + 1}`);
         const img = el('img');
         img.src = mutationCands!.thumbs[i];
@@ -1687,12 +1682,12 @@ function renderOptions(): void {
         thumbsRow.append(b);
       });
       nodes.push(thumbsRow);
-      if (mutationSelected !== null) {
+      if (personPreview?.kind === 'mutation') {
         const candSeedRow = el('div', 'seed-row');
         const candSeedVal = el(
           'code',
           'seed-value',
-          encodeSeed(candidateOutfit(mutationCands.list[mutationSelected])),
+          encodeSeed(personPreview.person),
         );
         candSeedVal.id = 'mutation-candidate-seed';
         candSeedRow.append(candSeedVal);
@@ -1700,7 +1695,7 @@ function renderOptions(): void {
         const actRow = el('div', 'seed-row');
         const applyBtn = chip(t('mutation.apply'), false, onMutationApply);
         applyBtn.id = 'mutation-apply';
-        const cancelBtn = chip(t('mutation.cancel'), false, onMutationCancel);
+        const cancelBtn = chip(t('mutation.cancel'), false, () => setPersonPreview(null));
         cancelBtn.id = 'mutation-cancel';
         actRow.append(applyBtn, cancelBtn);
         nodes.push(actRow);
@@ -1905,7 +1900,7 @@ function renderOptions(): void {
     const promptPreview = el('textarea', 'sd-prompt');
     promptPreview.id = 'sd-prompt-preview';
     promptPreview.readOnly = true;
-    promptPreview.value = imagingMod ? imagingMod.buildImagePrompt(outfit, { extra: sdExtra }).prompt : '';
+    promptPreview.value = imagingMod ? imagingMod.buildImagePrompt(outfitOnStage(), { extra: sdExtra }).prompt : '';
     promptPreview.setAttribute('aria-label', t('sd.promptTitle'));
     block.append(promptPreview);
     const extraRow = el('div', 'form-row');
@@ -1921,7 +1916,7 @@ function renderOptions(): void {
       // Keep the module state (and the prompt preview) current
       // without a panel re-render, so typing never loses focus.
       sdExtra = extraInput.value;
-      if (imagingMod) promptPreview.value = imagingMod.buildImagePrompt(outfit, { extra: sdExtra }).prompt;
+      if (imagingMod) promptPreview.value = imagingMod.buildImagePrompt(outfitOnStage(), { extra: sdExtra }).prompt;
     });
     extraRow.append(extraLabel, extraInput);
     block.append(extraRow);
@@ -2096,8 +2091,20 @@ function applyStaticTexts(): void {
   document.title = `${t('app.title')}（${t('app.workingTitle')}）`;
 }
 
-function shareUrlForCurrentPerson(): string {
-  return buildShareUrl(location.href, encodeSeed(outfit));
+function shareUrlForStage(): string {
+  return buildShareUrl(location.href, encodeSeed(outfitOnStage()));
+}
+
+function cardOptions(depicted: Outfit, seed = encodeSeed(depicted)) {
+  return {
+    appName: t('app.title'),
+    workingTitleNote: t('app.workingTitle'),
+    tagline: t('app.tagline'),
+    seed,
+    restoreUrl: buildShareUrl(location.href, seed),
+    look: lookSegments(depicted),
+    name: depicted.name,
+  };
 }
 
 const photoButton = document.getElementById('btn-photo') as HTMLButtonElement;
@@ -2111,16 +2118,9 @@ const preview = new PhotoPreview();
 async function composeFlatPhoto(): Promise<{ blob: Blob; description: string }> {
   const { composeShareCard } = await import('./share');
   stage.renderer.render(stage.scene, stage.camera);
-  const description = lookSummaryText(outfit);
-  const blob = await composeShareCard(canvas, {
-    appName: t('app.title'),
-    workingTitleNote: t('app.workingTitle'),
-    tagline: t('app.tagline'),
-    seed: encodeSeed(outfit),
-    restoreUrl: shareUrlForCurrentPerson(),
-    look: lookSegments(outfit),
-    name: outfit.name,
-  });
+  const depicted = outfitOnStage();
+  const description = lookSummaryText(depicted);
+  const blob = await composeShareCard(canvas, cardOptions(depicted));
   return { blob, description };
 }
 
@@ -2205,7 +2205,7 @@ async function exportMotionVideo(): Promise<void> {
   try {
     const qrCanvas = document.createElement('canvas');
     const qr = await import('qrcode');
-    await qr.toCanvas(qrCanvas, shareUrlForCurrentPerson(), {
+    await qr.toCanvas(qrCanvas, shareUrlForStage(), {
       errorCorrectionLevel: 'M',
       margin: 1,
       width: 128,
@@ -2268,9 +2268,11 @@ document.getElementById('btn-video')!.addEventListener('click', () => {
 // T-posed rig, with the seed and the named-parameter JSON inside
 // the file, so the file describes itself wherever it travels.
 async function export3dFile(format: 'glb' | 'vrm'): Promise<ExportedFile> {
+  const depicted = outfitOnStage();
   const fig = rig.figure();
+  const { legRatio } = calibration;
   const { exportGlb, exportVrm } = await import('./export3d');
-  return format === 'vrm' ? exportVrm(outfit, fig, calibration.legRatio) : exportGlb(outfit, fig, calibration.legRatio);
+  return format === 'vrm' ? exportVrm(depicted, fig, legRatio) : exportGlb(depicted, fig, legRatio);
 }
 
 async function downloadExport(format: 'glb' | 'vrm'): Promise<void> {
@@ -2282,7 +2284,7 @@ async function downloadExport(format: 'glb' | 'vrm'): Promise<void> {
   showToast(t('ui.exported'));
 }
 document.getElementById('btn-copy-link')!.addEventListener('click', () => {
-  const url = buildShareUrl(location.href, encodeSeed(outfit));
+  const url = shareUrlForStage();
   try {
     void navigator.clipboard?.writeText(url)
       .then(() => showToast(t('ui.linkCopied')))
@@ -2293,7 +2295,7 @@ document.getElementById('btn-copy-link')!.addEventListener('click', () => {
 });
 document.getElementById('btn-qr-link')!.addEventListener('click', () => {
   void (async () => {
-    const url = buildShareUrl(location.href, encodeSeed(outfit));
+    const url = shareUrlForStage();
     const qr = await import('qrcode');
     const dataUrl = await qr.toDataURL(url, { errorCorrectionLevel: 'M', margin: 1, width: 320 });
     (document.getElementById('qr-image') as HTMLImageElement).src = dataUrl;
@@ -2475,7 +2477,8 @@ vrPhotoCam.layers.mask = stage.camera.layers.mask;
 let vrPhotoRequested = false;
 
 async function composeVrPhotoCard(): Promise<Blob> {
-  const h = outfit.character.height;
+  const depicted = outfitOnStage();
+  const h = depicted.character.height;
   vrPhotoCam.position.set(0, h * 0.76, 3.9);
   vrPhotoCam.lookAt(0, h * 0.54, 0);
   vrPhotoCam.updateMatrixWorld();
@@ -2512,15 +2515,7 @@ async function composeVrPhotoCard(): Promise<Blob> {
     img.src = c2.toDataURL('image/png');
   });
   const { composeShareCardFromImage } = await import('./share');
-  return composeShareCardFromImage(img, {
-    appName: t('app.title'),
-    workingTitleNote: t('app.workingTitle'),
-    tagline: t('app.tagline'),
-    seed: encodeSeed(outfit),
-    restoreUrl: shareUrlForCurrentPerson(),
-    look: lookSegments(outfit),
-    name: outfit.name,
-  });
+  return composeShareCardFromImage(img, cardOptions(depicted));
 }
 
 async function deliverVrPhoto(): Promise<void> {
@@ -3015,16 +3010,13 @@ const bridge: FittingRoomBridge = {
     candidateSeeds: mutationCands
       ? mutationCands.list.map((c) => encodeSeed(candidateOutfit(c)))
       : [],
-    selectedSeed:
-      mutationCands && mutationSelected !== null
-        ? encodeSeed(candidateOutfit(mutationCands.list[mutationSelected]))
-        : null,
+    selectedSeed: personPreview?.kind === 'mutation' ? encodeSeed(personPreview.person) : null,
     restoredNotice,
     history: lineageEvents.filter((e) => e.kind === 'mutate'),
   }),
   getSdState: () => ({
     configured: Boolean(sdSettings.endpoint),
-    prompt: imagingMod ? imagingMod.buildImagePrompt(outfit, { extra: sdExtra }).prompt : '',
+    prompt: imagingMod ? imagingMod.buildImagePrompt(outfitOnStage(), { extra: sdExtra }).prompt : '',
     hasResult: sdResult !== null,
     resultSeed: sdResult?.seed ?? null,
   }),
@@ -3124,7 +3116,7 @@ const bridge: FittingRoomBridge = {
     renderer.render(stage.scene, camera);
     return out;
   },
-  getViewpoint: () => ({ entered: heightEntered, shownHeightM: sessionHeight ?? outfit.character.height, playerY: stage.player.position.y, alignment: viewpoint }),
+  getViewpoint: () => ({ entered: heightEntered, shownHeightM: sessionHeight ?? outfitOnStage().character.height, playerY: stage.player.position.y, alignment: viewpoint }),
   simulateHeadsetHeight: (y) => applyViewpoint(y),
   endViewpoint: () => {
     endViewpoint();
