@@ -9,6 +9,7 @@ import {
   lookOf,
   planLookRestore,
   sameLook,
+  sameVisibleLook,
   sanitizeLook,
   sanitizeLooks,
   type Look,
@@ -248,11 +249,49 @@ describe('looks (saved clothing combinations)', () => {
     const raw = storage.getItem(LOOKS_STORAGE_KEY);
     expect(save().status).toBe('full');
     expect(storage.getItem(LOOKS_STORAGE_KEY)).toBe(raw);
-    const id = before[1].id;
-    expect(changeLooks({ type: 'delete', id }, storage).status).toBe('deleted');
-    expect(loadLooks(storage)).toEqual(before.filter(l => l.id !== id));
+    const entry = before[1];
+    expect(changeLooks({ type: 'delete', entry }, storage).status).toBe('deleted');
+    expect(loadLooks(storage)).toEqual(before.filter(l => l.id !== entry.id));
     expect(save().status).toBe('saved');
     expect(loadLooks(storage)).toHaveLength(LOOKS_MAX);
+  });
+
+  it('replaces just the confirmed same-name look at capacity and keeps its identity', () => {
+    const storage = new FakeStorage();
+    for (let i = 0; i < LOOKS_MAX; i++) {
+      changeLooks({ type: 'save', name: 'Weekend', look: lookOf(dressed) }, storage);
+    }
+    const before = loadLooks(storage);
+    const entry = before[12];
+    const look = lookOf(DEFAULT_OUTFIT);
+    expect(changeLooks({ type: 'replace', entry, look }, storage).status).toBe('saved');
+    const [updated, ...others] = loadLooks(storage);
+    expect(updated).toMatchObject({ id: entry.id, name: entry.name, look });
+    expect(others).toEqual(before.filter(item => item.id !== entry.id));
+  });
+
+  it('refuses stale replacement or deletion after another tab updates or removes the target', () => {
+    const storage = new FakeStorage();
+    const look = lookOf(DEFAULT_OUTFIT);
+    changeLooks({ type: 'save', name: 'Original', look }, storage);
+    const [entry] = loadLooks(storage);
+    changeLooks({ type: 'save', name: 'Other', look }, storage);
+    changeLooks({ type: 'replace', entry, look: lookOf(dressed) }, storage);
+    const before = storage.getItem(LOOKS_STORAGE_KEY);
+    expect(changeLooks({ type: 'replace', entry, look }, storage).status).toBe('changed');
+    expect(changeLooks({ type: 'delete', entry }, storage).status).toBe('changed');
+    expect(storage.getItem(LOOKS_STORAGE_KEY)).toBe(before);
+    const [updated, other] = loadLooks(storage);
+    expect(other.name).toBe('Other');
+    changeLooks({ type: 'delete', entry: updated }, storage);
+    expect(changeLooks({ type: 'replace', entry: updated, look }, storage).status).toBe('changed');
+    expect(loadLooks(storage)).toEqual([other]);
+  });
+
+  it('does not offer replacement for changes missing from the visual summary', () => {
+    const look = lookOf(DEFAULT_OUTFIT);
+    expect(sameVisibleLook(look, { ...look, outerColor: '#26262b', bottomColor: '#ffd166' })).toBe(true);
+    expect(sameVisibleLook(look, { ...look, shoeColor: '#ffffff' })).toBe(false);
   });
 
   it('does not report success on storage failure or overwrite unreadable data', () => {
@@ -266,7 +305,8 @@ describe('looks (saved clothing combinations)', () => {
     const before = loadLooks(storage);
     storage.setItem = () => { throw new Error('Quota exceeded'); };
     expect(save().status).toBe('error');
-    expect(changeLooks({ type: 'delete', id: before[0].id }, storage).status).toBe('error');
+    expect(changeLooks({ type: 'delete', entry: before[0] }, storage).status).toBe('error');
+    expect(changeLooks({ type: 'replace', entry: before[0], look: lookOf(DEFAULT_OUTFIT) }, storage).status).toBe('error');
     expect(loadLooks(storage)).toEqual(before);
   });
 

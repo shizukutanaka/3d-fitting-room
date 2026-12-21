@@ -265,6 +265,21 @@ button:focus-visible, a:focus-visible, select:focus-visible {
   outline-offset: 4px;
 }
 
+.saved-look .chip {
+  min-height: 42px;
+  padding-inline: 10px;
+}
+
+.saved-look .look-apply {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.look-replace:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
 .look-header {
   justify-content: space-between;
   flex-wrap: wrap;

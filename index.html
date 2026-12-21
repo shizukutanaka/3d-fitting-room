@@ -85,6 +85,19 @@
   </div>
 </dialog>
 
+<dialog id="replace-dialog" class="confirmation-dialog" aria-labelledby="replace-title" aria-describedby="replace-target replace-before replace-current replace-after replace-warning">
+  <h2 id="replace-title"></h2>
+  <strong><bdi id="replace-target"></bdi></strong>
+  <p id="replace-before"></p>
+  <strong id="replace-current"></strong>
+  <p id="replace-after"></p>
+  <p id="replace-warning"></p>
+  <div>
+    <button type="button" class="chip" id="replace-cancel" autofocus></button>
+    <button type="button" class="chip primary" id="replace-confirm"></button>
+  </div>
+</dialog>
+
 <dialog id="delete-dialog" class="confirmation-dialog" aria-labelledby="delete-title" aria-describedby="delete-target delete-summary delete-warning">
   <h2 id="delete-title"></h2>
   <bdi id="delete-target"></bdi>

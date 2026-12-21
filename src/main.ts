@@ -63,6 +63,7 @@ import {
   lookOf,
   planLookRestore,
   sameLook,
+  sameVisibleLook,
   type Look,
   type LookChange,
   type LookResult,
@@ -446,6 +447,7 @@ function commitLookChange(change: LookChange): LookResult['status'] {
   }
   savedLooks = result.looks;
   if (result.status === 'full') showToast(t('ui.looksFull'), 5000);
+  if (result.status === 'changed') showToast(t('ui.lookChanged'), 5000);
   if (result.status === 'saved') showToast(t('ui.lookSaved'));
   return result.status;
 }
@@ -468,8 +470,8 @@ function onApplyLook(id: string): void {
   showToast(t('ui.lookApplied'));
 }
 
-function onDeleteLook(id: string): void {
-  if (commitLookChange({ type: 'delete', id }) !== 'deleted') return;
+function onDeleteLook(entry: SavedLook): void {
+  if (commitLookChange({ type: 'delete', entry }) === 'error') return;
   renderOptions();
   vrRig?.refreshPanel();
 }
@@ -527,6 +529,7 @@ function redoEdit(): void {
 }
 
 function update(next: Outfit, mode: 'edit' | 'history' | 'switch' | 'receive' | 'sync' = 'edit'): void {
+  cancelLookReplacement();
   // Every state that lands in the app passes the sanitize gate —
   // including the ones arriving through the verification/agent
   // bridge — so the parameter ranges and the adult safety
@@ -1206,12 +1209,54 @@ function colorChoices(
   return [label, ...buttons];
 }
 
+const replaceDialog = document.getElementById('replace-dialog') as HTMLDialogElement;
+const cancelReplace = document.getElementById('replace-cancel')!;
+const confirmReplace = document.getElementById('replace-confirm')!;
+cancelReplace.addEventListener('click', () => replaceDialog.close());
+
+function cancelLookReplacement(): void {
+  if (!replaceDialog.open) return;
+  replaceDialog.close();
+  showToast(t('ui.lookChanged'), 5000);
+}
+
+function replaceLookButton(entry: SavedLook): HTMLButtonElement {
+  const button = el('button', 'chip look-replace', t('ui.replace'));
+  button.type = 'button';
+  button.disabled = sameVisibleLook(entry.look, outfit);
+  button.setAttribute('aria-label', `${t('ui.replace')}: ${entry.name}`);
+  button.setAttribute('aria-haspopup', 'dialog');
+  button.addEventListener('click', () => {
+    const look = lookOf(outfit);
+    document.getElementById('replace-title')!.textContent = t('ui.replaceLook');
+    document.getElementById('replace-target')!.textContent = entry.name;
+    document.getElementById('replace-before')!.replaceChildren(lookSummary(entry.look));
+    document.getElementById('replace-current')!.textContent = t('ui.currentLook');
+    document.getElementById('replace-after')!.replaceChildren(lookSummary(look));
+    document.getElementById('replace-warning')!.textContent = t('ui.cannotUndo');
+    cancelReplace.textContent = t('calib.cancel');
+    confirmReplace.textContent = t('ui.replace');
+    confirmReplace.onclick = () => {
+      if (!replaceDialog.open) return;
+      replaceDialog.close();
+      if (commitLookChange({ type: 'replace', entry, look }) === 'error') return;
+      renderOptions();
+      vrRig?.refreshPanel();
+      const index = savedLooks.findIndex(item => item.id === entry.id);
+      const rows = document.querySelectorAll<HTMLButtonElement>('.look-apply');
+      (rows[index] ?? document.getElementById('look-name'))?.focus();
+    };
+    replaceDialog.showModal();
+  });
+  return button;
+}
+
 const deleteDialog = document.getElementById('delete-dialog') as HTMLDialogElement;
 const cancelDelete = document.getElementById('delete-cancel')!;
 const confirmDelete = document.getElementById('delete-confirm')!;
 cancelDelete.addEventListener('click', () => deleteDialog.close());
 
-function deleteButton(kind: 'look' | 'roster', id: string, label: string, look: Look | null): HTMLButtonElement {
+function deleteButton(kind: 'look' | 'roster', label: string, look: Look | null, onDelete: () => void): HTMLButtonElement {
   const button = el('button', `chip ${kind}-delete`, t('ui.delete'));
   button.type = 'button';
   button.setAttribute('aria-label', `${t('ui.delete')}: ${label}`);
@@ -1229,8 +1274,7 @@ function deleteButton(kind: 'look' | 'roster', id: string, label: string, look: 
       const index = Array.from(document.querySelectorAll(`.${kind}-delete`)).indexOf(button);
       deleteDialog.close();
       if (index < 0) return;
-      if (kind === 'look') onDeleteLook(id);
-      else onDeletePerson(id);
+      onDelete();
       // The original trigger is gone. Focus a non-destructive action nearby.
       const rows = document.querySelectorAll<HTMLButtonElement>(kind === 'look' ? '.look-apply' : '.roster-load');
       (rows[Math.min(index, rows.length - 1)] ?? document.getElementById('look-name'))?.focus();
@@ -1415,15 +1459,17 @@ function renderOptions(): void {
       nodes.push(el('p', 'llm-note', t('ui.looksEmpty')));
     }
     for (const [index, entry] of savedLooks.entries()) {
-      const row = el('div', 'seed-row');
+      const row = el('div', 'seed-row saved-look');
       const applyBtn = chip(entry.name, false, () => onApplyLook(entry.id));
       applyBtn.classList.add('look-apply');
-      const remove = deleteButton('look', entry.id, entry.name, entry.look);
+      const replace = replaceLookButton(entry);
+      const remove = deleteButton('look', entry.name, entry.look, () => onDeleteLook(entry));
       const summary = lookSummary(entry.look);
       summary.id = `look-summary-${index}`;
       applyBtn.setAttribute('aria-describedby', summary.id);
+      replace.setAttribute('aria-describedby', summary.id);
       remove.setAttribute('aria-describedby', summary.id);
-      row.append(applyBtn, remove);
+      row.append(applyBtn, replace, remove);
       nodes.push(row, summary);
     }
     if (prevLook && !comparison) {
@@ -1675,7 +1721,7 @@ function renderOptions(): void {
           renderOptions();
         });
         renameBtn.classList.add('roster-rename');
-        row.append(renameBtn, deleteButton('roster', entry.id, loadBtn.textContent!, person));
+        row.append(renameBtn, deleteButton('roster', loadBtn.textContent!, person, () => onDeletePerson(entry.id)));
       }
       nodes.push(row);
     }
@@ -2667,7 +2713,8 @@ window.addEventListener('storage', (event) => {
     backupDialog.close();
     showToast(t('backup.changed'), 5000);
   }
-  if (event.key === LOOKS_STORAGE_KEY) {
+  if (event.key === LOOKS_STORAGE_KEY || event.key === null) {
+    cancelLookReplacement();
     if (deleteDialog.dataset.kind === 'look') deleteDialog.close();
     savedLooks = loadLooks(deviceStorage);
     if (activeTab === 'looks' && document.activeElement?.id !== 'look-name') renderOptions();
