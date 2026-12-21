@@ -108,9 +108,16 @@ export function sameLook(a: Look, b: Look): boolean {
   );
 }
 
-/** An optional fitting session, independent of the saved shelf and undo.
- *  Ignore hidden layers when deciding which side is on stage, but keep
- *  their choices in each snapshot for the next garment change. */
+/** Ignore hidden layers for comparisons, not for storage or backups. */
+export function sameVisibleLook(a: Look, b: Look): boolean {
+  const visible = { ...b };
+  if (b.outerStyle === 'none') visible.outerColor = a.outerColor;
+  if (isDress(b.topStyle)) visible.bottomStyle = a.bottomStyle;
+  if (isDress(b.topStyle) || b.bottomStyle === 'none') visible.bottomColor = a.bottomColor;
+  return sameLook(a, visible);
+}
+
+/** An optional fitting session, independent of the saved shelf and undo. */
 export class LookComparison {
   private readonly original: Look;
   private trial: Look | null = null;
@@ -119,22 +126,12 @@ export class LookComparison {
     this.original = lookOf(outfit);
   }
 
-  private wearingOriginal(current: Look): boolean {
-    const visible = { ...current };
-    if (current.outerStyle === 'none') visible.outerColor = this.original.outerColor;
-    if (isDress(current.topStyle)) visible.bottomStyle = this.original.bottomStyle;
-    if (isDress(current.topStyle) || current.bottomStyle === 'none') {
-      visible.bottomColor = this.original.bottomColor;
-    }
-    return sameLook(this.original, visible);
-  }
-
   record(outfit: Outfit): void {
-    if (!this.wearingOriginal(outfit)) this.trial = lookOf(outfit);
+    if (!sameVisibleLook(this.original, outfit)) this.trial = lookOf(outfit);
   }
 
   target(current: Outfit): { side: 'original' | 'trial'; look: Look } | null {
-    if (!this.wearingOriginal(current)) return { side: 'original', look: this.original };
+    if (!sameVisibleLook(this.original, current)) return { side: 'original', look: this.original };
     return this.trial && { side: 'trial', look: this.trial };
   }
 }
@@ -181,20 +178,36 @@ export function loadLooks(storage: Storage = localStorage): SavedLook[] {
   }
 }
 
-export type LookChange = { type: 'save'; name: string; look: Look } | { type: 'delete'; id: string };
-export type LookResult = { status: 'saved' | 'deleted' | 'full'; looks: SavedLook[] } | { status: 'error' };
+export type LookChange =
+  | { type: 'save'; name: string; look: Look }
+  | { type: 'replace'; entry: SavedLook; look: Look }
+  | { type: 'delete'; entry: SavedLook };
+export type LookResult =
+  | { status: 'saved' | 'deleted' | 'full' | 'changed'; looks: SavedLook[] }
+  | { status: 'error' };
 
 /** Read again before writing: a different tab may have saved a look
  *  while this tab was open. Never treat a read failure as an empty list. */
 export function changeLooks(change: LookChange, storage: Storage = localStorage): LookResult {
   try {
-    const looks = parseLooks(storage.getItem(LOOKS_STORAGE_KEY));
-    if (change.type === 'save' && looks.length >= LOOKS_MAX) return { status: 'full', looks };
-    const next = change.type === 'save'
-      ? [{ id: makeLookId(), name: change.name, look: change.look, updatedAt: Date.now() }, ...looks]
-      : looks.filter(l => l.id !== change.id);
-    storage.setItem(LOOKS_STORAGE_KEY, JSON.stringify(next));
-    return { status: change.type === 'save' ? 'saved' : 'deleted', looks: next };
+    const looks = parseLooks(storage.getItem(LOOKS_STORAGE_KEY), true);
+    if (change.type === 'save') {
+      if (looks.length >= LOOKS_MAX) return { status: 'full', looks };
+      looks.unshift({ id: makeLookId(), name: change.name, look: change.look, updatedAt: Date.now() });
+    } else {
+      // An ID can survive a replacement. Only change the version the user saw.
+      const { entry } = change;
+      const index = looks.findIndex(l => l.id === entry.id);
+      const stored = looks[index];
+      if (!stored || stored.name !== entry.name || stored.updatedAt !== entry.updatedAt ||
+          !sameLook(stored.look, entry.look)) return { status: 'changed', looks };
+      looks.splice(index, 1);
+      if (change.type === 'replace') {
+        looks.unshift({ ...stored, look: change.look, updatedAt: Date.now() });
+      }
+    }
+    storage.setItem(LOOKS_STORAGE_KEY, JSON.stringify(looks));
+    return { status: change.type === 'delete' ? 'deleted' : 'saved', looks };
   } catch {
     return { status: 'error' };
   }
