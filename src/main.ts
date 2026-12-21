@@ -89,6 +89,7 @@ import {
   type LineageKind,
 } from './lineage';
 import type { ExportedFile } from './export3d';
+import { ModelDownload, type ModelFormat } from './modelDownload';
 import {
   BODY_PARAM_KEYS,
   CHARACTER_PARAM_SPECS,
@@ -1756,13 +1757,8 @@ function renderOptions(): void {
     // note (docs/DESIGN.md §17).
     nodes.push(el('span', 'group-label', t('ui.export3d')));
     nodes.push(el('p', 'llm-note', t('export.note')));
-    const exportRow = el('div', 'seed-row');
-    const glbBtn = chip(t('ui.exportGlb'), false, () => void downloadExport('glb'));
-    glbBtn.id = 'btn-export-glb';
-    const vrmBtn = chip(t('ui.exportVrm'), false, () => void downloadExport('vrm'));
-    vrmBtn.id = 'btn-export-vrm';
-    exportRow.append(glbBtn, vrmBtn);
-    nodes.push(exportRow);
+    renderModelExport();
+    nodes.push(exportRow, exportStatus, modelLink, modelDescription);
 
     // genetics: synthesize a new person from two people's seeds
     // (see the module-state block above). The result is presented
@@ -2628,7 +2624,45 @@ document.getElementById('btn-video')!.addEventListener('click', () => {
 // app (export3d.ts): built entirely on-device from a throwaway
 // T-posed rig, with the seed and the named-parameter JSON inside
 // the file, so the file describes itself wherever it travels.
-async function export3dFile(format: 'glb' | 'vrm'): Promise<ExportedFile> {
+const modelDownload = new ModelDownload();
+const exportRow = el('div', 'seed-row');
+const exportStatus = el('p', 'llm-status');
+exportStatus.setAttribute('role', 'status');
+const modelLink = el('a', 'chip primary');
+const modelDescription = el('p', 'llm-note');
+modelLink.id = 'model-download';
+modelDescription.id = 'model-description';
+modelLink.setAttribute('aria-describedby', modelDescription.id);
+function exportButton(format: ModelFormat): HTMLButtonElement {
+  const button = el('button', 'chip');
+  button.type = 'button';
+  button.id = 'btn-export-' + format;
+  button.addEventListener('click', () => void downloadExport(format));
+  return button;
+}
+const glbButton = exportButton('glb');
+const vrmButton = exportButton('vrm');
+exportRow.append(glbButton, vrmButton);
+
+function renderModelExport(): void {
+  const { status, latest } = modelDownload;
+  glbButton.textContent = t('ui.exportGlb');
+  vrmButton.textContent = t('ui.exportVrm');
+  for (const button of [glbButton, vrmButton]) {
+    button.setAttribute('aria-disabled', String(status === 'building'));
+  }
+  exportStatus.hidden = status !== 'building' && status !== 'failed';
+  exportStatus.textContent = exportStatus.hidden ? '' : t(status === 'building' ? 'export.building' : 'export.failed');
+  modelLink.hidden = modelDescription.hidden = !latest;
+  if (!latest) return;
+  modelLink.href = latest.url;
+  modelLink.download = latest.filename;
+  modelLink.textContent = `${t('export.saveLatest')} (${latest.format.toUpperCase()})`;
+  const person = decodeSeed(latest.seed);
+  modelDescription.textContent = person ? `${person.name || t('ui.unnamed')} · ${lookSummaryText(person)}` : '';
+}
+
+async function export3dFile(format: ModelFormat): Promise<ExportedFile> {
   const depicted = outfitOnStage();
   const fig = rig.figure();
   const { legRatio } = calibration;
@@ -2636,13 +2670,20 @@ async function export3dFile(format: 'glb' | 'vrm'): Promise<ExportedFile> {
   return format === 'vrm' ? exportVrm(depicted, fig, legRatio) : exportGlb(depicted, fig, legRatio);
 }
 
-async function downloadExport(format: 'glb' | 'vrm'): Promise<void> {
-  const [{ bytes }, { downloadBlob }] = await Promise.all([export3dFile(format), import('./share')]);
-  downloadBlob(
-    new Blob([bytes.buffer as ArrayBuffer], { type: 'model/gltf-binary' }),
-    `fitting-room-character.${format}`,
-  );
-  showToast(t('ui.exported'));
+async function downloadExport(format: ModelFormat): Promise<void> {
+  if (modelDownload.status === 'building') return;
+  const pending = modelDownload.prepare(format, () => export3dFile(format));
+  renderModelExport();
+  const ready = await pending;
+  renderModelExport();
+  if (ready) {
+    try {
+      modelLink.click();
+    } catch {
+      // The user can still save the same file with a direct click.
+    }
+  }
+  if (ready || !exportStatus.isConnected) showToast(t(ready ? 'export.ready' : 'export.failed'), 5000);
 }
 const shareDialog = document.getElementById('qr-overlay') as HTMLDialogElement;
 const shareText = document.getElementById('qr-url') as HTMLTextAreaElement;
