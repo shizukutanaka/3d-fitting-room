@@ -507,6 +507,38 @@ button:focus-visible, a:focus-visible, select:focus-visible {
   overflow-wrap: anywhere;
 }
 
+#video-dialog {
+  margin: auto auto max(16px, env(safe-area-inset-bottom));
+  padding: 12px 18px;
+  border: 0;
+  border-radius: var(--radius);
+  color: var(--ink);
+  background: var(--panel);
+  box-shadow: 0 4px 24px #241f1c40;
+}
+
+#video-dialog[open] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 16px;
+  align-items: center;
+}
+
+#video-dialog::backdrop {
+  background: transparent;
+}
+
+#video-progress {
+  grid-column: 1;
+  width: min(38vw, 200px);
+  accent-color: var(--accent);
+}
+
+#video-cancel {
+  grid-area: 1 / 2 / 3;
+  min-height: 44px;
+}
+
 .confirmation-dialog::backdrop,
 #photo-preview::backdrop {
   background: rgba(30, 24, 18, 0.65);

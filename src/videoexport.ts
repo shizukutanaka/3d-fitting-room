@@ -1,6 +1,4 @@
-// Motion export support. The recorder itself is wired in main.ts
-// because it needs the live canvas; this module keeps the browser
-// capability decisions small and testable.
+// Motion export support for a locally composited canvas.
 
 export const VIDEO_MIME_CANDIDATES: readonly string[] = [
   // H.264 MP4 travels farthest when the browser exposes it. Chrome's
@@ -28,4 +26,71 @@ export function pickVideoMimeType(
 
 export function videoExtension(mimeType: string): 'mp4' | 'webm' {
   return mimeType.startsWith('video/mp4') ? 'mp4' : 'webm';
+}
+
+const DURATION_MS = 4200;
+
+/** A false draw result invalidates the whole clip, including buffered frames. */
+export async function recordVideo(
+  canvas: HTMLCanvasElement,
+  mimeType: string,
+  signal: AbortSignal,
+  draw: (progress: number) => boolean,
+): Promise<Blob | null> {
+  if (signal.aborted) return null;
+  const stream = canvas.captureStream(30);
+  let recorder: MediaRecorder | undefined;
+  let frame = 0;
+  let timer = 0;
+  try {
+    const media = new MediaRecorder(stream, { mimeType });
+    recorder = media;
+    const chunks: Blob[] = [];
+    return await new Promise<Blob | null>((resolve, reject) => {
+      let complete = false;
+      media.ondataavailable = event => {
+        if (event.data.size) chunks.push(event.data);
+      };
+      media.onerror = () => reject(new Error('Video recorder failed'));
+      media.onstop = () => {
+        if (!complete || signal.aborted) resolve(null);
+        else if (!chunks.length) reject(new Error('Video recorder produced no data'));
+        else resolve(new Blob(chunks, { type: mimeType }));
+      };
+      signal.addEventListener('abort', () => resolve(null), { once: true });
+      const start = performance.now();
+      const copy = () => {
+        try {
+          if (!draw(Math.min(1, (performance.now() - start) / DURATION_MS))) {
+            resolve(null);
+            return;
+          }
+          frame = requestAnimationFrame(copy);
+        } catch (error) {
+          reject(error);
+        }
+      };
+      media.start(250);
+      copy();
+      timer = window.setTimeout(() => {
+        cancelAnimationFrame(frame);
+        if (media.state === 'inactive') return resolve(null);
+        try {
+          complete = true;
+          media.stop();
+          timer = window.setTimeout(() => reject(new Error('Video encoding timed out')), 10000);
+        } catch (error) {
+          reject(error);
+        }
+      }, DURATION_MS);
+    });
+  } finally {
+    window.clearTimeout(timer);
+    cancelAnimationFrame(frame);
+    try {
+      if (recorder && recorder.state !== 'inactive') recorder.stop();
+    } finally {
+      for (const track of stream.getTracks()) track.stop();
+    }
+  }
 }
