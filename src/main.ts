@@ -69,7 +69,7 @@ import {
   type LookResult,
   type SavedLook,
 } from './looks';
-import { colorName, lookSegments, lookSummaryText, personFilter, personHeight, personSearchText, segmentText } from './lookSummary';
+import { colorName, lookSearchText, lookSegments, lookSummaryText, personHeight, personSearchText, segmentText, summaryFilter } from './lookSummary';
 import {
   addEntry,
   currentEntry,
@@ -482,7 +482,10 @@ function commitLookChange(change: LookChange): LookResult['status'] {
   savedLooks = result.looks;
   if (result.status === 'full') showToast(t('ui.looksFull'), 5000);
   if (result.status === 'changed') showToast(t('ui.lookChanged'), 5000);
-  if (result.status === 'saved') showToast(t('ui.lookSaved'));
+  if (result.status === 'saved') {
+    if (change.type === 'save') listQueries.look = '';
+    showToast(t('ui.lookSaved'));
+  }
   return result.status;
 }
 
@@ -501,7 +504,14 @@ function onApplyLook(id: string): void {
   const entry = savedLooks.find((l) => l.id === id);
   if (!entry) return;
   update({ ...outfit, ...entry.look });
+  focusSavedLook(id);
   showToast(t('ui.lookApplied'));
+}
+
+function focusSavedLook(id: string): void {
+  const buttons = document.querySelectorAll<HTMLButtonElement>('.look-apply');
+  const target = Array.from(buttons).find(button => button.dataset.lookId === id);
+  (target ?? document.getElementById('look-search') ?? document.getElementById('look-name'))?.focus();
 }
 
 function onDeleteLook(entry: SavedLook): void {
@@ -783,7 +793,7 @@ function openPerson(
     return false;
   }
   recordEvent(kind === 'receive' ? 'restore' : kind, seed, extra);
-  rosterQuery = '';
+  listQueries.roster = '';
   switchPerson(next, person, kind === 'receive');
   return true;
 }
@@ -830,7 +840,7 @@ function commitEntryRename(id: string, raw: string): void {
     return;
   }
   roster = next;
-  rosterQuery = '';
+  listQueries.roster = '';
   const entry = roster.entries.find((e) => e.id === id);
   if (entry) recordEvent('rename', entry.seed);
   if (id === roster.currentId && entry) {
@@ -845,7 +855,7 @@ function commitEntryRename(id: string, raw: string): void {
 
 /** Which roster row is currently showing its rename input. */
 let renamingId: string | null = null;
-let rosterQuery = '';
+const listQueries = { roster: '', look: '' };
 // ---- mutation: one-parent variation, offered as candidates ----
 // (docs/PERSPECTIVES.md viewpoint 3, in the corrected form of
 // docs/PERSPECTIVES-2.md R2-2/R2-4.) The current person is
@@ -968,6 +978,7 @@ let restoredNotice = sharedRoster !== null;
 
 function onMakeMine(): void {
   restoredNotice = false;
+  listQueries.look = '';
   activeTab = 'character';
   renderTabs();
   // The restored person stays on stage as the template, name
@@ -1282,9 +1293,7 @@ function replaceLookButton(entry: SavedLook): HTMLButtonElement {
       if (commitLookChange({ type: 'replace', entry, look }) === 'error') return;
       renderOptions();
       vrRig?.refreshPanel();
-      const index = savedLooks.findIndex(item => item.id === entry.id);
-      const rows = document.querySelectorAll<HTMLButtonElement>('.look-apply');
-      (rows[index] ?? document.getElementById('look-name'))?.focus();
+      focusSavedLook(entry.id);
     };
     replaceDialog.showModal();
   });
@@ -1317,7 +1326,7 @@ function deleteButton(kind: 'look' | 'roster', label: string, look: Look, onDele
       onDelete();
       // The original trigger is gone. Focus a non-destructive action nearby.
       const rows = document.querySelectorAll<HTMLButtonElement>(kind === 'look' ? '.look-apply' : '.roster-load');
-      const fallback = document.getElementById(kind === 'look' ? 'look-name' : 'roster-search');
+      const fallback = document.getElementById(`${kind}-search`) ?? document.getElementById('look-name');
       (rows[Math.min(index, rows.length - 1)] ?? fallback)?.focus();
     };
     deleteDialog.showModal();
@@ -1343,7 +1352,8 @@ function adjacentTab(step: number) {
 
 function selectCategory(id: TabId): void {
   if (!document.getElementById('onboarding')!.hidden) dismissOnboarding();
-  if (id !== 'character') rosterQuery = '';
+  if (id !== 'character') listQueries.roster = '';
+  if (id !== 'looks') listQueries.look = '';
   activeTab = id;
   renderTabs();
   renderOptions();
@@ -1421,33 +1431,33 @@ function comparisonControls(session: LookComparison): HTMLElement {
   return row;
 }
 
-function rosterResults(rows: { row: HTMLElement; text: string }[]): HTMLElement {
-  const results = el('div', 'roster-results');
-  if (rows.length === 1) {
-    rosterQuery = '';
-    results.append(rows[0].row);
+function searchResults(kind: keyof typeof listQueries, rows: { row: HTMLElement; text: string }[]): HTMLElement {
+  const results = el('div', 'search-results');
+  if (rows.length < 2) {
+    listQueries[kind] = '';
+    results.append(rows[0]?.row ?? el('p', 'llm-note', t('ui.looksEmpty')));
     return results;
   }
   const controls = el('div', 'seed-row');
   const search = el('input', 'seed-input');
-  search.id = 'roster-search';
+  search.id = `${kind}-search`;
   search.type = 'search';
   search.autocomplete = 'off';
-  search.placeholder = t('ui.rosterSearch');
+  search.placeholder = t(kind === 'look' ? 'ui.lookSearch' : 'ui.rosterSearch');
   search.setAttribute('aria-label', search.placeholder);
-  search.value = rosterQuery;
+  search.value = listQueries[kind];
   const count = el('span', 'group-label');
   count.setAttribute('role', 'status');
   controls.append(search, count);
-  const list = el('div', 'roster-list');
+  const list = el('div', 'search-list');
   results.append(controls, list);
   const filter = () => {
-    rosterQuery = search.value;
-    const matches = personFilter(rosterQuery);
+    listQueries[kind] = search.value;
+    const matches = summaryFilter(search.value);
     const visible = rows.filter(({ text }) => matches(text));
     count.textContent = `${visible.length} / ${rows.length}`;
     list.replaceChildren(...visible.map(({ row }) => row));
-    if (!visible.length) list.append(el('p', 'llm-note', t('ui.rosterEmpty')));
+    if (!visible.length) list.append(el('p', 'llm-note', t(kind === 'look' ? 'ui.lookNoMatches' : 'ui.rosterEmpty')));
   };
   search.addEventListener('input', filter);
   filter();
@@ -1456,8 +1466,9 @@ function rosterResults(rows: { row: HTMLElement; text: string }[]): HTMLElement 
 
 function renderOptions(): void {
   const box = document.getElementById('options')!;
-  const search = document.activeElement instanceof HTMLInputElement && document.activeElement.id === 'roster-search'
-    ? document.activeElement : null;
+  const active = document.activeElement;
+  const field = active instanceof HTMLInputElement && active.matches('#roster-search, #look-search, #look-name')
+    ? active : null;
   const nodes: HTMLElement[] = [];
   const key = (prefix: string, id: string) => `${prefix}.${id}` as I18nKey;
 
@@ -1532,23 +1543,20 @@ function renderOptions(): void {
     saveRow.append(nameInput, saveBtn);
     nodes.push(saveRow);
     nodes.push(...backupActions('looks'));
-    if (savedLooks.length === 0) {
-      nodes.push(el('p', 'llm-note', t('ui.looksEmpty')));
-    }
-    for (const [index, entry] of savedLooks.entries()) {
+    const rows = savedLooks.map((entry, index) => {
       const row = el('div', 'seed-row saved-look');
       const applyBtn = chip(entry.name, false, () => onApplyLook(entry.id));
       applyBtn.classList.add('look-apply');
+      applyBtn.dataset.lookId = entry.id;
       const replace = replaceLookButton(entry);
       const remove = deleteButton('look', entry.name, entry.look, () => onDeleteLook(entry));
       const summary = lookSummary(entry.look);
       summary.id = `look-summary-${index}`;
-      applyBtn.setAttribute('aria-describedby', summary.id);
-      replace.setAttribute('aria-describedby', summary.id);
-      remove.setAttribute('aria-describedby', summary.id);
-      row.append(applyBtn, replace, remove);
-      nodes.push(row, summary);
-    }
+      for (const button of [applyBtn, replace, remove]) button.setAttribute('aria-describedby', summary.id);
+      row.append(applyBtn, replace, remove, summary);
+      return { row, text: lookSearchText(entry.name, entry.look) };
+    });
+    nodes.push(searchResults('look', rows));
     if (prevLook && !comparison) {
       nodes.push(el('span', 'group-label', t('ui.prevLook')));
       nodes.push(lookSummary(prevLook));
@@ -1804,7 +1812,7 @@ function renderOptions(): void {
       row.append(summary);
       rows.push({ row, text: personSearchText(person) });
     }
-    nodes.push(rosterResults(rows));
+    nodes.push(searchResults('roster', rows));
     const newRow = el('div', 'seed-row');
     const newBtn = chip(t('ui.newPerson'), false, onNewPerson);
     newBtn.id = 'roster-new';
@@ -2205,10 +2213,10 @@ function renderOptions(): void {
     nodes.push(block);
   }
   box.replaceChildren(...nodes);
-  if (search) {
-    const next = document.querySelector<HTMLInputElement>('#roster-search');
+  if (field) {
+    const next = document.querySelector<HTMLInputElement>(`#${field.id}`);
     next?.focus({ preventScroll: true });
-    next?.setSelectionRange(search.selectionStart, search.selectionEnd);
+    next?.setSelectionRange(field.selectionStart, field.selectionEnd);
   }
   renderUndoButtons();
 }
@@ -2374,7 +2382,7 @@ function previewRecovery(): void {
     if (status === 'blocked') return confirmBackup('recovery', t('ui.recoveryBackup'), []);
     roster = plan.next;
     renamingId = null;
-    rosterQuery = '';
+    listQueries.roster = '';
     afterRosterSave();
     renderSaveWarning();
     renderOptions();
@@ -2405,6 +2413,7 @@ async function previewBackup(file: File, kind?: BackupKind): Promise<void> {
           return showToast(t(result.status === 'changed' ? 'backup.changed' : 'ui.lookStorageError'), 5000);
         }
         savedLooks = result.looks;
+        listQueries.look = '';
         renderOptions();
         vrRig?.refreshPanel();
         showToast(t('lookBackup.saved'));
@@ -2426,7 +2435,7 @@ async function previewBackup(file: File, kind?: BackupKind): Promise<void> {
     if (snapshot !== roster || persistTimer !== null) return showToast(t('backup.changed'), 5000);
     const next = plan.apply(selected);
     if (!next) return showToast(t('backup.changed'), 5000);
-    rosterQuery = '';
+    listQueries.roster = '';
     if (next.currentId !== roster.currentId) {
       switchPerson(next, decodeSeed(currentEntry(next).seed)!);
     } else {
@@ -2943,7 +2952,7 @@ document.addEventListener('click', (event) => {
 (document.getElementById('lang-select') as HTMLSelectElement).addEventListener('change', (e) => {
   const next = (e.target as HTMLSelectElement).value as Lang;
   setLang(next);
-  rosterQuery = '';
+  listQueries.roster = listQueries.look = '';
   document.documentElement.lang = next;
   try {
     localStorage.setItem(LANG_KEY, next);
@@ -3000,7 +3009,7 @@ window.addEventListener('storage', (event) => {
     cancelLookReplacement();
     if (deleteDialog.dataset.kind === 'look') deleteDialog.close();
     savedLooks = loadLooks(deviceStorage);
-    if (activeTab === 'looks' && document.activeElement?.id !== 'look-name') renderOptions();
+    if (activeTab === 'looks') renderOptions();
     vrRig?.refreshPanel();
     return;
   }

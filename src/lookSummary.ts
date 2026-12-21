@@ -75,11 +75,15 @@ function normalizeSearch(text: string): string {
 }
 
 /** Index only what the row displays, not the seed or hidden layers. */
-export function personSearchText(person: Outfit): string {
-  return normalizeSearch(`${person.name || t('ui.unnamed')} ${personHeight(person)} ${lookSummaryText(person)}`);
+export function lookSearchText(name: string, look: Look): string {
+  return normalizeSearch(`${name} ${lookSummaryText(look)}`);
 }
 
-export function personFilter(query: string): (text: string) => boolean {
+export function personSearchText(person: Outfit): string {
+  return lookSearchText(`${person.name || t('ui.unnamed')} ${personHeight(person)}`, person);
+}
+
+export function summaryFilter(query: string): (text: string) => boolean {
   const terms = normalizeSearch(query).split(/\s+/);
   return text => terms.every(term => text.includes(term));
 }

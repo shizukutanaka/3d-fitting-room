@@ -292,17 +292,18 @@ button:focus-visible, a:focus-visible, select:focus-visible, textarea:focus-visi
   outline-offset: 4px;
 }
 
-.roster-results, .roster-list {
+.search-results, .search-list {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 8px;
 }
 
-.roster-results {
+.search-results {
   flex: 1 1 100%;
 }
 
-.roster-row {
+.roster-row,
+.saved-look {
   flex-wrap: wrap;
   padding-bottom: 8px;
   border-bottom: 1px solid var(--accent-soft);
@@ -316,12 +317,9 @@ button:focus-visible, a:focus-visible, select:focus-visible, textarea:focus-visi
 
 .roster-row .roster-load,
 .saved-look .look-apply {
+  flex-basis: 115px;
   white-space: normal;
   overflow-wrap: anywhere;
-}
-
-.roster-row .roster-load {
-  flex-basis: 115px;
 }
 
 .look-replace:disabled,
