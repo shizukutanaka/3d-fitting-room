@@ -56,6 +56,7 @@ export interface Stage {
    *  a shadow changed in a way the motion watch cannot see: a
    *  garment shown or hidden, an accessory swapped). */
   invalidateShadows(): void;
+  restoreLighting(): void;
   /** Watch this subtree's bones: the shadow map is redrawn when
    *  they move (pose change, sway, spin, rescale). */
   watchShadowCasters(root: THREE.Object3D): void;
@@ -262,17 +263,23 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
   // Image-based lighting from a procedural boutique room environment
   // (warm sconces + cool rim + ceiling bounce baked into PMREM):
   // carries ambient/room light without dynamic Point/Hemisphere lights.
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const envScene = createBoutiqueEnvironment();
-  scene.environment = pmrem.fromScene(envScene, 0.04).texture;
-  envScene.traverse((o) => {
-    const m = o as THREE.Mesh;
-    if (m.isMesh) {
-      m.geometry.dispose();
-      (m.material as THREE.Material).dispose();
+  function bakeEnvironment(): THREE.Texture {
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const envScene = createBoutiqueEnvironment();
+    try {
+      return pmrem.fromScene(envScene, 0.04).texture;
+    } finally {
+      envScene.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (m.isMesh) {
+          m.geometry.dispose();
+          (m.material as THREE.Material).dispose();
+        }
+      });
+      pmrem.dispose();
     }
-  });
-  pmrem.dispose();
+  }
+  scene.environment = bakeEnvironment();
   scene.environmentIntensity = 0.55;
 
   // The framing is expressed relative to the subject's height so a
@@ -943,6 +950,11 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
     setSubjectHeight,
     measureDrawCalls,
     invalidateShadows,
+    restoreLighting() {
+      // Render targets have no CPU pixels for Three.js to re-upload.
+      scene.environment = bakeEnvironment();
+      invalidateShadows();
+    },
     watchShadowCasters,
     shadowStats,
   };

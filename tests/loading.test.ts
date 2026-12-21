@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { t } from '../src/i18n';
-import { loadingScreen } from '../src/loading';
+import { graphicsRecovery, loadingScreen } from '../src/loading';
 
 function openScreen() {
   vi.useFakeTimers();
@@ -21,7 +21,84 @@ function openScreen() {
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
+});
+
+function interruptibleStage() {
+  const canvas = new EventTarget() as HTMLCanvasElement;
+  const dialog = {
+    open: false,
+    oncancel: null as ((event: Event) => void) | null,
+    showModal() { this.open = true; },
+    close() { this.open = false; },
+  };
+  const reload = { textContent: '', onclick: null as (() => void) | null };
+  const title = { textContent: '' };
+  const nodes: Record<string, unknown> = {
+    'graphics-recovery': dialog, 'graphics-title': title, 'graphics-hint': {}, 'graphics-reload': reload,
+  };
+  const refresh = vi.fn();
+  vi.stubGlobal('location', { reload: refresh });
+  vi.stubGlobal('document', { getElementById: (id: string) => nodes[id] });
+  const pause = vi.fn();
+  const rebuild = vi.fn();
+  const recovery = graphicsRecovery(canvas, pause, rebuild);
+  const lose = () => canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+  const restore = () => canvas.dispatchEvent(new Event('webglcontextrestored'));
+  return { lose, restore, recovery, dialog, title, reload, refresh, pause, rebuild };
+}
+
+describe('graphics recovery', () => {
+  it('opts in to restoration, pauses once and waits for the first new frame', () => {
+    const { lose, restore, recovery, dialog, title, pause, rebuild, refresh } = interruptibleStage();
+    expect(lose()).toBe(false);
+    lose();
+    expect(pause).toHaveBeenCalledOnce();
+    expect(recovery.paused).toBe(true);
+    expect(title.textContent).toBe(t('ui.graphicsPaused'));
+    const escape = new Event('cancel', { cancelable: true });
+    dialog.oncancel!(escape);
+    expect(escape.defaultPrevented).toBe(true);
+    recovery.frameRendered();
+    expect(dialog.open).toBe(true);
+    restore();
+    expect(recovery.paused).toBe(false);
+    expect(rebuild).toHaveBeenCalledOnce();
+    expect(dialog.open).toBe(true);
+    recovery.frameRendered();
+    expect(dialog.open).toBe(false);
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it('invalidates recordings even if a second loss happens before a restored frame', () => {
+    const { lose, restore, recovery, dialog, rebuild } = interruptibleStage();
+    restore();
+    lose();
+    restore();
+    lose();
+    recovery.frameRendered();
+    expect(dialog.open).toBe(true);
+    expect(recovery.losses).toBe(2);
+    restore();
+    recovery.frameRendered();
+    expect(dialog.open).toBe(false);
+    expect(rebuild).toHaveBeenCalledTimes(2);
+  });
+
+  it('leaves an explicit reload available when graphics cannot be rebuilt', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { lose, restore, recovery, dialog, title, reload, refresh, rebuild } = interruptibleStage();
+    rebuild.mockImplementation(() => { throw new Error('No GPU'); });
+    lose();
+    restore();
+    recovery.frameRendered();
+    expect(dialog.open && recovery.paused).toBe(true);
+    expect(title.textContent).toBe(t('ui.graphicsError'));
+    expect(refresh).not.toHaveBeenCalled();
+    reload.onclick!();
+    expect(refresh).toHaveBeenCalledOnce();
+  });
 });
 
 describe('startup recovery', () => {
