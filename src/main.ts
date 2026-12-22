@@ -67,6 +67,7 @@ import {
   type Look,
   type LookChange,
   type LookResult,
+  type LookUndo,
   type SavedLook,
 } from './looks';
 import { colorName, lookSearchText, lookSegments, lookSummaryText, personHeight, personSearchText, segmentText, summaryFilter } from './lookSummary';
@@ -449,6 +450,7 @@ function recordCommandMutations(exec: ExecutionResult): void {
 // the fitting room's "how did the other one look?" — kept in
 // memory only (it is a mirror of a moment ago, not a record).
 let savedLooks: SavedLook[] = loadLooks(deviceStorage);
+let lookUndo: LookUndo | undefined;
 let prevLook: Look | null = null;
 let comparison: LookComparison | null = null;
 let editHistory = new EditHistory();
@@ -480,6 +482,7 @@ function commitLookChange(change: LookChange): LookResult['status'] {
     return result.status;
   }
   savedLooks = result.looks;
+  if (result.status !== 'full') lookUndo = result.undo;
   if (result.status === 'full') showToast(t('ui.looksFull'), 5000);
   if (result.status === 'changed') showToast(t('ui.lookChanged'), 5000);
   if (result.status === 'saved') {
@@ -487,6 +490,37 @@ function commitLookChange(change: LookChange): LookResult['status'] {
     showToast(t('ui.lookSaved'));
   }
   return result.status;
+}
+
+function lookUndoControls(undo: LookUndo): HTMLElement {
+  const row = el('div', 'seed-row look-undo');
+  const name = el('strong', 'group-label', undo.entry.name);
+  const summary = lookSummary(undo.entry.look);
+  summary.id = 'look-undo-summary';
+  const button = el('button', 'chip', t(undo.type === 'delete' ? 'ui.undoLookDelete' : 'ui.undoLookReplace'));
+  button.type = 'button';
+  button.id = 'look-undo';
+  button.setAttribute('aria-label', `${button.textContent}: ${undo.entry.name}`);
+  button.setAttribute('aria-describedby', summary.id);
+  button.addEventListener('click', () => {
+    if (undo !== lookUndo) return;
+    const result = undo.restore();
+    if (result.status === 'error') return showToast(t('ui.lookStorageError'), 5000);
+    lookUndo = undefined;
+    if (result.status === 'saved') {
+      savedLooks = result.looks;
+      if (!summaryFilter(listQueries.look)(lookSearchText(undo.entry.name, undo.entry.look))) listQueries.look = '';
+      showToast(t('ui.lookRestored'));
+    } else {
+      savedLooks = loadLooks(deviceStorage);
+      showToast(t('ui.lookChanged'), 5000);
+    }
+    renderOptions();
+    vrRig?.refreshPanel();
+    focusSavedLook(undo.entry.id);
+  });
+  row.append(name, button, summary);
+  return row;
 }
 
 function onSaveLook(): void {
@@ -1284,7 +1318,7 @@ function replaceLookButton(entry: SavedLook): HTMLButtonElement {
     document.getElementById('replace-before')!.replaceChildren(lookSummary(entry.look));
     document.getElementById('replace-current')!.textContent = t('ui.currentLook');
     document.getElementById('replace-after')!.replaceChildren(lookSummary(look));
-    document.getElementById('replace-warning')!.textContent = t('ui.cannotUndo');
+    document.getElementById('replace-warning')!.textContent = t('ui.lookUndoHint');
     cancelReplace.textContent = t('calib.cancel');
     confirmReplace.textContent = t('ui.replace');
     confirmReplace.onclick = () => {
@@ -1293,7 +1327,8 @@ function replaceLookButton(entry: SavedLook): HTMLButtonElement {
       if (commitLookChange({ type: 'replace', entry, look }) === 'error') return;
       renderOptions();
       vrRig?.refreshPanel();
-      focusSavedLook(entry.id);
+      if (lookUndo) document.getElementById('look-undo')?.focus();
+      else focusSavedLook(entry.id);
     };
     replaceDialog.showModal();
   });
@@ -1315,7 +1350,7 @@ function deleteButton(kind: 'look' | 'roster', label: string, look: Look, onDele
     document.getElementById('delete-title')!.textContent = t(kind === 'look' ? 'ui.deleteLook' : 'ui.deletePerson');
     document.getElementById('delete-target')!.textContent = label;
     document.getElementById('delete-summary')!.replaceChildren(lookSummary(look));
-    document.getElementById('delete-warning')!.textContent = t('ui.cannotUndo');
+    document.getElementById('delete-warning')!.textContent = t(kind === 'look' ? 'ui.lookUndoHint' : 'ui.cannotUndo');
     cancelDelete.textContent = t('calib.cancel');
     confirmDelete.textContent = t('ui.delete');
     confirmDelete.onclick = () => {
@@ -1324,6 +1359,11 @@ function deleteButton(kind: 'look' | 'roster', label: string, look: Look, onDele
       deleteDialog.close();
       if (index < 0) return;
       onDelete();
+      if (button.isConnected) return;
+      if (kind === 'look' && lookUndo) {
+        document.getElementById('look-undo')?.focus();
+        return;
+      }
       // The original trigger is gone. Focus a non-destructive action nearby.
       const rows = document.querySelectorAll<HTMLButtonElement>(kind === 'look' ? '.look-apply' : '.roster-load');
       const fallback = document.getElementById(`${kind}-search`) ?? document.getElementById('look-name');
@@ -1543,6 +1583,7 @@ function renderOptions(): void {
     saveRow.append(nameInput, saveBtn);
     nodes.push(saveRow);
     nodes.push(...backupActions('looks'));
+    if (lookUndo) nodes.push(lookUndoControls(lookUndo));
     const rows = savedLooks.map((entry, index) => {
       const row = el('div', 'seed-row saved-look');
       const applyBtn = chip(entry.name, false, () => onApplyLook(entry.id));
@@ -2413,6 +2454,7 @@ async function previewBackup(file: File, kind?: BackupKind): Promise<void> {
           return showToast(t(result.status === 'changed' ? 'backup.changed' : 'ui.lookStorageError'), 5000);
         }
         savedLooks = result.looks;
+        lookUndo = undefined;
         listQueries.look = '';
         renderOptions();
         vrRig?.refreshPanel();
@@ -3008,6 +3050,7 @@ window.addEventListener('storage', (event) => {
   if (event.key === LOOKS_STORAGE_KEY || event.key === null) {
     cancelLookReplacement();
     if (deleteDialog.dataset.kind === 'look') deleteDialog.close();
+    lookUndo = undefined;
     savedLooks = loadLooks(deviceStorage);
     if (activeTab === 'looks') renderOptions();
     vrRig?.refreshPanel();
