@@ -183,15 +183,33 @@ export type LookChange =
   | { type: 'save'; name: string; look: Look }
   | { type: 'replace'; entry: SavedLook; look: Look }
   | { type: 'delete'; entry: SavedLook };
+export interface LookUndo {
+  type: 'replace' | 'delete';
+  entry: SavedLook;
+  restore: () => LookRestoreResult;
+}
 export type LookResult =
-  | { status: 'saved' | 'deleted' | 'full' | 'changed'; looks: SavedLook[] }
+  | { status: 'saved' | 'deleted' | 'full' | 'changed'; looks: SavedLook[]; undo?: LookUndo }
   | { status: 'error' };
+
+/** Restore the exact prior order and timestamps only while this write is still current. */
+function undoLookWrite(storage: Storage, before: string, after: string): LookRestoreResult {
+  try {
+    const looks = parseLooks(before, true);
+    if (storage.getItem(LOOKS_STORAGE_KEY) !== after) return { status: 'changed' };
+    storage.setItem(LOOKS_STORAGE_KEY, before);
+    return { status: 'saved', looks };
+  } catch {
+    return { status: 'error' };
+  }
+}
 
 /** Read again before writing: a different tab may have saved a look
  *  while this tab was open. Never treat a read failure as an empty list. */
 export function changeLooks(change: LookChange, storage: Storage = localStorage): LookResult {
   try {
-    const looks = parseLooks(storage.getItem(LOOKS_STORAGE_KEY), true);
+    const before = storage.getItem(LOOKS_STORAGE_KEY) ?? '[]';
+    const looks = parseLooks(before, true);
     if (change.type === 'save') {
       if (looks.length >= LOOKS_MAX) return { status: 'full', looks };
       looks.unshift({ id: makeLookId(), name: change.name, look: change.look, updatedAt: Date.now() });
@@ -207,8 +225,14 @@ export function changeLooks(change: LookChange, storage: Storage = localStorage)
         looks.unshift({ ...stored, look: change.look, updatedAt: Date.now() });
       }
     }
-    storage.setItem(LOOKS_STORAGE_KEY, JSON.stringify(looks));
-    return { status: change.type === 'delete' ? 'deleted' : 'saved', looks };
+    const after = JSON.stringify(looks);
+    storage.setItem(LOOKS_STORAGE_KEY, after);
+    if (change.type === 'save') return { status: 'saved', looks };
+    return {
+      status: change.type === 'delete' ? 'deleted' : 'saved',
+      looks,
+      undo: { type: change.type, entry: change.entry, restore: () => undoLookWrite(storage, before, after) },
+    };
   } catch {
     return { status: 'error' };
   }

@@ -333,18 +333,25 @@ button:focus-visible, a:focus-visible, select:focus-visible, textarea:focus-visi
   flex-wrap: wrap;
 }
 
-.comparison {
+.comparison,
+.look-undo {
   flex-wrap: wrap;
   padding: 8px;
   background: var(--accent-soft);
   border-radius: var(--radius);
 }
 
-.comparison > :first-child {
+.comparison > :first-child,
+.look-undo > :first-child {
   flex: 1 1 120px;
 }
 
-.comparison .look-summary {
+.look-undo {
+  overflow-wrap: anywhere;
+}
+
+.comparison .look-summary,
+.look-undo .look-summary {
   order: 1;
   color: var(--ink);
 }

@@ -95,6 +95,51 @@ describe('fitting comparison', () => {
   });
 });
 
+describe('undo a saved look change', () => {
+  function setup(type: 'delete' | 'replace', size = 1) {
+    const storage = new FakeStorage();
+    for (let i = 0; i < size; i++) {
+      changeLooks({ type: 'save', name: 'Weekend', look: lookOf(dressed) }, storage);
+    }
+    const before = loadLooks(storage);
+    const entry = before[Math.floor(size / 2)];
+    const result = changeLooks(type === 'delete' ? { type, entry } : { type, entry, look: lookOf(DEFAULT_OUTFIT) }, storage);
+    if (result.status === 'error' || !result.undo) throw Error(result.status);
+    expect(result.undo).toMatchObject({ type, entry });
+    return { storage, before, undo: result.undo };
+  }
+
+  it.each(['delete', 'replace'] as const)('restores the exact same-name row and order at capacity after %s', type => {
+    const { storage, before, undo } = setup(type, LOOKS_MAX);
+    expect(undo.restore()).toEqual({ status: 'saved', looks: before });
+    expect(undo.restore().status).toBe('changed');
+    expect(loadLooks(storage)).toEqual(before);
+  });
+
+  it.each(['delete', 'replace'] as const)('does not roll back a later write or cleared storage after %s', type => {
+    const { storage, undo } = setup(type);
+    const save = changeLooks({ type: 'save', name: 'Other tab', look: lookOf(dressed) }, storage);
+    expect(save).not.toHaveProperty('undo');
+    const latest = storage.getItem(LOOKS_STORAGE_KEY);
+    expect(undo.restore().status).toBe('changed');
+    expect(storage.getItem(LOOKS_STORAGE_KEY)).toBe(latest);
+    storage.clear();
+    expect(undo.restore().status).toBe('changed');
+    expect(storage.length).toBe(0);
+  });
+
+  it('can retry restoring the only deleted look after a storage failure', () => {
+    const { storage, before, undo } = setup('delete');
+    const write = storage.setItem;
+    storage.setItem = () => { throw Error('quota'); };
+    expect(undo.restore().status).toBe('error');
+    expect(loadLooks(storage)).toEqual([]);
+    storage.setItem = write;
+    expect(undo.restore().status).toBe('saved');
+    expect(loadLooks(storage)).toEqual(before);
+  });
+});
+
 describe('named look backups', () => {
   const save = (storage: Storage, name: string, person = dressed) =>
     changeLooks({ type: 'save', name, look: lookOf(person) }, storage);
