@@ -76,11 +76,11 @@ import {
   currentEntry,
   ROSTER_STORAGE_KEY,
   RosterStore,
-  removeEntry,
   renameEntry,
   restoreEntry,
   upsertCurrent,
   type Roster,
+  type RosterDeletion,
   type RosterEntry,
 } from './roster';
 import { exportPeople, MAX_BACKUP_BYTES, planRestore } from './peopleBackup';
@@ -174,6 +174,7 @@ let diagBox: { root: HTMLElement; text: HTMLElement } | null = null;
 const rosterStore = new RosterStore();
 const { roster: initialRoster, hadSavedPerson } = rosterStore.load();
 let roster = initialRoster;
+let rosterDeletion: RosterDeletion | undefined;
 let outfit: Outfit = decodeSeed(currentEntry(roster).seed) ?? { ...DEFAULT_OUTFIT };
 const sharedPerson = decodeSeed(seedFromShareUrl(location.href));
 let previousPersonId = roster.currentId;
@@ -351,6 +352,7 @@ function afterRosterSave(): void {
 }
 
 function writeRoster(): void {
+  clearRosterUndo();
   const previous = rosterStore.status;
   const status = rosterStore.save(roster);
   if (status === 'saved') afterRosterSave();
@@ -492,17 +494,30 @@ function commitLookChange(change: LookChange): LookResult['status'] {
   return result.status;
 }
 
-function lookUndoControls(undo: LookUndo): HTMLElement {
-  const row = el('div', 'seed-row look-undo');
-  const name = el('strong', 'group-label', undo.entry.name);
-  const summary = lookSummary(undo.entry.look);
-  summary.id = 'look-undo-summary';
-  const button = el('button', 'chip', t(undo.type === 'delete' ? 'ui.undoLookDelete' : 'ui.undoLookReplace'));
+function undoControls(
+  kind: 'look' | 'roster',
+  label: string,
+  look: Look,
+  action: string,
+  onUndo: () => void,
+): HTMLElement {
+  const row = el('div', 'seed-row list-undo');
+  const name = el('strong', 'group-label', label);
+  const summary = lookSummary(look);
+  summary.id = `${kind}-undo-summary`;
+  const button = el('button', 'chip', action);
   button.type = 'button';
-  button.id = 'look-undo';
-  button.setAttribute('aria-label', `${button.textContent}: ${undo.entry.name}`);
+  button.id = `${kind}-undo`;
+  button.setAttribute('aria-label', `${action}: ${label}`);
   button.setAttribute('aria-describedby', summary.id);
-  button.addEventListener('click', () => {
+  button.addEventListener('click', onUndo);
+  row.append(name, button, summary);
+  return row;
+}
+
+function lookUndoControls(undo: LookUndo): HTMLElement {
+  const action = t(undo.type === 'delete' ? 'ui.undoDelete' : 'ui.undoLookReplace');
+  return undoControls('look', undo.entry.name, undo.entry.look, action, () => {
     if (undo !== lookUndo) return;
     const result = undo.restore();
     if (result.status === 'error') return showToast(t('ui.lookStorageError'), 5000);
@@ -519,8 +534,6 @@ function lookUndoControls(undo: LookUndo): HTMLElement {
     vrRig?.refreshPanel();
     focusSavedLook(undo.entry.id);
   });
-  row.append(name, button, summary);
-  return row;
 }
 
 function onSaveLook(): void {
@@ -847,18 +860,48 @@ function onLoadPerson(id: string): void {
   switchPerson({ ...roster, currentId: id }, decoded);
 }
 
-function onDeletePerson(id: string): void {
-  flushPendingEdits();
-  const next = removeEntry(roster, id);
-  if (id === roster.currentId) {
-    const decoded = decodeSeed(currentEntry(next).seed);
-    if (decoded) switchPerson(next, decoded);
+function clearRosterUndo(): void {
+  if (!rosterDeletion) return;
+  rosterDeletion = undefined;
+  document.getElementById('roster-undo')?.closest('.list-undo')?.remove();
+}
+
+function applySavedRoster(next: Roster): void {
+  const switched = roster.currentId !== next.currentId;
+  roster = next;
+  renamingId = null;
+  if (switched) {
+    editHistory = new EditHistory();
+    update(decodeSeed(currentEntry(next).seed)!, 'sync');
   } else {
-    roster = next;
-    writeRoster();
-    if (renamingId === id) renamingId = null;
     renderOptions();
   }
+  afterRosterSave();
+}
+
+function onDeletePerson(id: string): void {
+  flushPendingEdits();
+  const deletion = rosterStore.deletePerson(roster, id);
+  if (!deletion) return showToast(t('ui.rosterChangeFailed'), 5000);
+  rosterDeletion = deletion;
+  applySavedRoster(deletion.next);
+}
+
+function rosterUndoControls(deletion: RosterDeletion): HTMLElement {
+  const { name, look } = describePerson(deletion.entry);
+  return undoControls('roster', name, look, t('ui.undoDelete'), () => {
+    flushPendingEdits();
+    if (deletion !== rosterDeletion) return;
+    const previous = deletion.undo(roster);
+    if (!previous) return showToast(t('ui.rosterChangeFailed'), 5000);
+    rosterDeletion = undefined;
+    const person = decodeSeed(deletion.entry.seed)!;
+    if (!summaryFilter(listQueries.roster)(personSearchText(person))) listQueries.roster = '';
+    applySavedRoster(previous);
+    const rows = document.querySelectorAll<HTMLButtonElement>('.roster-load');
+    Array.from(rows).find(button => button.dataset.personId === deletion.entry.id)?.focus();
+    showToast(t('ui.personRestored'));
+  });
 }
 
 /** Rename any roster entry (not just the person on stage): the
@@ -1350,7 +1393,7 @@ function deleteButton(kind: 'look' | 'roster', label: string, look: Look, onDele
     document.getElementById('delete-title')!.textContent = t(kind === 'look' ? 'ui.deleteLook' : 'ui.deletePerson');
     document.getElementById('delete-target')!.textContent = label;
     document.getElementById('delete-summary')!.replaceChildren(lookSummary(look));
-    document.getElementById('delete-warning')!.textContent = t(kind === 'look' ? 'ui.lookUndoHint' : 'ui.cannotUndo');
+    document.getElementById('delete-warning')!.textContent = t(kind === 'look' ? 'ui.lookUndoHint' : 'ui.rosterUndoHint');
     cancelDelete.textContent = t('calib.cancel');
     confirmDelete.textContent = t('ui.delete');
     confirmDelete.onclick = () => {
@@ -1360,8 +1403,9 @@ function deleteButton(kind: 'look' | 'roster', label: string, look: Look, onDele
       if (index < 0) return;
       onDelete();
       if (button.isConnected) return;
-      if (kind === 'look' && lookUndo) {
-        document.getElementById('look-undo')?.focus();
+      const undo = document.getElementById(`${kind}-undo`);
+      if (undo) {
+        undo.focus();
         return;
       }
       // The original trigger is gone. Focus a non-destructive action nearby.
@@ -1807,6 +1851,7 @@ function renderOptions(): void {
     // updated first; the person on stage is marked.
     nodes.push(el('span', 'group-label', t('ui.roster') + ' (' + roster.entries.length + ')'));
     nodes.push(...backupActions('people'));
+    if (rosterDeletion) nodes.push(rosterUndoControls(rosterDeletion));
     const rows: { row: HTMLElement; text: string }[] = [];
     const byRecent = [...roster.entries].sort((a, b) => b.updatedAt - a.updatedAt);
     for (const [index, entry] of byRecent.entries()) {
@@ -1839,6 +1884,7 @@ function renderOptions(): void {
           () => onLoadPerson(entry.id),
         );
         loadBtn.classList.add('roster-load');
+        loadBtn.dataset.personId = entry.id;
         const renameBtn = chip(t('ui.rename'), false, () => {
           renamingId = entry.id;
           renderOptions();
@@ -2422,6 +2468,7 @@ function previewRecovery(): void {
     if (status === 'conflict') return showToast(t('ui.reviewAgain'), 5000);
     if (status === 'blocked') return confirmBackup('recovery', t('ui.recoveryBackup'), []);
     roster = plan.next;
+    clearRosterUndo();
     renamingId = null;
     listQueries.roster = '';
     afterRosterSave();
@@ -3042,6 +3089,7 @@ window.addEventListener('hashchange', () => {
 // A link opened in another tab adds a person there. Keep this tab's
 // selection, but don't drop the new entry on the next autosave.
 window.addEventListener('storage', (event) => {
+  if (event.key === ROSTER_STORAGE_KEY || event.key === null) clearRosterUndo();
   const previewKey = backupDialog.dataset.kind === 'looks' ? LOOKS_STORAGE_KEY : ROSTER_STORAGE_KEY;
   if (backupDialog.open && (event.key === previewKey || event.key === null)) {
     backupDialog.close();

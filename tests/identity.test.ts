@@ -290,6 +290,82 @@ describe('roster conflict recovery', () => {
   });
 });
 
+describe('confirmed roster deletion', () => {
+  function setup(count = 2) {
+    const storage = new FakeStorage();
+    const entries = Array.from({ length: count }, (_, i) =>
+      makeEntry(encodeSeed({ ...DEFAULT_OUTFIT, name: 'ミナ', hat: i ? 'cap' : 'none' }), i));
+    const before = { entries, currentId: entries[0].id };
+    storage.setItem(ROSTER_STORAGE_KEY, JSON.stringify(before));
+    const store = new RosterStore(storage);
+    const { roster } = store.load();
+    return { storage, store, roster, before };
+  }
+
+  it.each([0, 1])('restores same-name person %i, including the original selection and order', index => {
+    const { storage, store, roster, before } = setup(MAX_ROSTER_ENTRIES);
+    const deletion = store.deletePerson(roster, roster.entries[index].id)!;
+    expect(deletion.entry).toEqual(before.entries[index]);
+    expect(deletion.next.entries).toHaveLength(MAX_ROSTER_ENTRIES - 1);
+    expect(deletion.next.currentId).toBe(before.entries[index === 0 ? MAX_ROSTER_ENTRIES - 1 : 0].id);
+    expect(deletion.undo(deletion.next)).toEqual(before);
+    expect(deletion.undo(deletion.next)).toBeNull();
+    expect(new RosterStore(storage).load().roster).toEqual(before);
+  });
+
+  it('removes the temporary default when undoing deletion of the last person', () => {
+    const { storage, store, roster, before } = setup(1);
+    const deletion = store.deletePerson(roster, roster.currentId)!;
+    expect(currentEntry(deletion.next).seed).toBe(encodeSeed(DEFAULT_OUTFIT));
+    expect(deletion.undo(deletion.next)).toEqual(before);
+    expect(new RosterStore(storage).load().roster).toEqual(before);
+  });
+
+  it('never discards subsequent local edits or another tab’s additions', () => {
+    const { storage, store, roster } = setup();
+    const deletion = store.deletePerson(roster, roster.currentId)!;
+    expect(deletion.undo(upsertCurrent(deletion.next, encodeSeed(DEFAULT_OUTFIT)))).toBeNull();
+    const other = new RosterStore(storage);
+    const latest = addEntry(other.load().roster, encodeSeed(DEFAULT_OUTFIT))!;
+    other.save(latest);
+    expect(deletion.undo(deletion.next)).toBeNull();
+    expect(store.deletePerson(deletion.next, deletion.next.currentId)).toBeNull();
+    expect(new RosterStore(storage).load().roster).toEqual(latest);
+    store.load();
+    expect(deletion.undo(deletion.next)).toBeNull();
+  });
+
+  it('keeps the previous list on failed deletion or undo and permits a retry', () => {
+    const { storage, store, roster, before } = setup();
+    const write = storage.setItem;
+    const blocked = () => { throw Error('Quota exceeded'); };
+    storage.setItem = blocked;
+    expect(store.deletePerson(roster, roster.currentId)).toBeNull();
+    expect(new RosterStore(storage).load().roster).toEqual(before);
+    storage.setItem = write;
+    const deletion = store.deletePerson(roster, roster.currentId)!;
+    storage.setItem = blocked;
+    expect(deletion.undo(deletion.next)).toBeNull();
+    expect(new RosterStore(storage).load().roster).toEqual(deletion.next);
+    storage.setItem = write;
+    expect(deletion.undo(deletion.next)).toEqual(before);
+  });
+
+  it('does not write a salvaged or outdated list over the current snapshot', () => {
+    const { storage, store, roster } = setup();
+    const retained = roster.entries[1];
+    for (const entries of [
+      [...roster.entries, null], [null, retained], [retained, retained], [retained, makeEntry(encodeSeed(DEFAULT_OUTFIT))],
+    ]) {
+      const raw = JSON.stringify({ entries, currentId: roster.entries[1].id });
+      storage.setItem(ROSTER_STORAGE_KEY, raw);
+      store.load();
+      expect(store.deletePerson(roster, roster.entries[1].id)).toBeNull();
+      expect(storage.getItem(ROSTER_STORAGE_KEY)).toBe(raw);
+    }
+  });
+});
+
 describe('roster (multiple people, one device)', () => {
   const loadRoster = (storage: Storage) => new RosterStore(storage).load().roster;
 

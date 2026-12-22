@@ -89,6 +89,12 @@ export function sanitizeRoster(raw: unknown): Roster | null {
 
 export type SaveStatus = 'saved' | 'blocked' | 'conflict';
 
+export interface RosterDeletion {
+  entry: RosterEntry;
+  next: Roster;
+  undo: (current: Roster) => Roster | null;
+}
+
 type RecoveryPlan =
   | { status: 'blocked' }
   | { status: 'full'; needed: number }
@@ -130,17 +136,45 @@ export class RosterStore {
   }
 
   save(roster: Roster): SaveStatus {
+    this.status = this.commit(roster);
+    return this.status;
+  }
+
+  private commit(roster: Roster): SaveStatus {
     try {
       if (this.storage.getItem(ROSTER_STORAGE_KEY) !== this.snapshot ||
           (this.snapshot === null && this.storage.getItem(OUTFIT_STORAGE_KEY) !== this.legacy)) {
-        this.status = 'conflict';
-      } else {
-        this.write(roster);
+        return 'conflict';
       }
+      this.write(roster);
+      return 'saved';
     } catch {
-      this.status = 'blocked';
+      return 'blocked';
     }
-    return this.status;
+  }
+
+  /** Unlike autosave, deletion and undo only reach the stage after a successful write.
+   *  A failed attempt must not queue the deletion for the next autosave. */
+  deletePerson(roster: Roster, id: string): RosterDeletion | null {
+    const entry = roster.entries.find(item => item.id === id);
+    if (!entry || this.status !== 'saved' || !this.snapshot) return null;
+    // Loading may salvage a partial list. Never delete the unrecognized rows along with the target.
+    const saved: (RosterEntry | null)[] = JSON.parse(this.snapshot).entries;
+    if (saved.length !== roster.entries.length) return null;
+    const seeds = new Map(roster.entries.map(item => [item.id, item.seed]));
+    for (const item of saved) {
+      if (!item || seeds.get(item.id) !== item.seed || !seeds.delete(item.id)) return null;
+    }
+    const next = removeEntry(roster, id);
+    if (this.commit(next) !== 'saved') return null;
+    const deleted = this.snapshot;
+    return {
+      entry, next,
+      undo: current => {
+        if (current !== next || this.snapshot !== deleted || this.status !== 'saved') return null;
+        return this.commit(roster) === 'saved' ? roster : null;
+      },
+    };
   }
 
   private write(roster: Roster): void {
