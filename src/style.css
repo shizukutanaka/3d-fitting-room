@@ -334,7 +334,7 @@ button:focus-visible, a:focus-visible, select:focus-visible, textarea:focus-visi
 }
 
 .comparison,
-.look-undo {
+.list-undo {
   flex-wrap: wrap;
   padding: 8px;
   background: var(--accent-soft);
@@ -342,16 +342,16 @@ button:focus-visible, a:focus-visible, select:focus-visible, textarea:focus-visi
 }
 
 .comparison > :first-child,
-.look-undo > :first-child {
+.list-undo > :first-child {
   flex: 1 1 120px;
 }
 
-.look-undo {
+.list-undo {
   overflow-wrap: anywhere;
 }
 
 .comparison .look-summary,
-.look-undo .look-summary {
+.list-undo .look-summary {
   order: 1;
   color: var(--ink);
 }
