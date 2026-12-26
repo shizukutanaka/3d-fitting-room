@@ -87,7 +87,7 @@ export function sanitizeRoster(raw: unknown): Roster | null {
   return { entries: kept, currentId };
 }
 
-export type SaveStatus = 'saved' | 'blocked' | 'conflict';
+export type SaveStatus = 'saved' | 'blocked' | 'conflict' | 'partial';
 
 export interface RosterDeletion {
   entry: RosterEntry;
@@ -104,6 +104,7 @@ type RecoveryPlan =
  *  another tab while this tab had unsaved edits. */
 export class RosterStore {
   private snapshot: string | null = null;
+  private partialSnapshot = false;
   private legacy: string | null = null;
   status: SaveStatus = 'saved';
 
@@ -111,15 +112,18 @@ export class RosterStore {
 
   load(): { roster: Roster; hadSavedPerson: boolean } {
     this.snapshot = this.legacy = null;
+    this.partialSnapshot = false;
     this.status = 'saved';
     let initial = DEFAULT_OUTFIT;
     try {
       const raw = this.storage.getItem(ROSTER_STORAGE_KEY);
       if (raw !== null) {
-        const roster = sanitizeRoster(JSON.parse(raw));
+        const data = JSON.parse(raw);
+        const roster = sanitizeRoster(data);
         if (!roster) throw new Error('Unreadable roster');
         this.snapshot = raw;
-        this.status = 'saved';
+        this.partialSnapshot = roster.entries.length !== data.entries.length;
+        if (this.partialSnapshot) this.status = 'partial';
         return { roster, hadSavedPerson: true };
       }
       const legacy = this.storage.getItem(OUTFIT_STORAGE_KEY);
@@ -146,6 +150,8 @@ export class RosterStore {
           (this.snapshot === null && this.storage.getItem(OUTFIT_STORAGE_KEY) !== this.legacy)) {
         return 'conflict';
       }
+      // A retry or a temporary read failure must not turn a salvaged list into a full one.
+      if (this.partialSnapshot) return 'partial';
       this.write(roster);
       return 'saved';
     } catch {
@@ -158,7 +164,7 @@ export class RosterStore {
   deletePerson(roster: Roster, id: string): RosterDeletion | null {
     const entry = roster.entries.find(item => item.id === id);
     if (!entry || this.status !== 'saved' || !this.snapshot) return null;
-    // Loading may salvage a partial list. Never delete the unrecognized rows along with the target.
+    // Do not delete from a stale view of the roster.
     const saved: (RosterEntry | null)[] = JSON.parse(this.snapshot).entries;
     if (saved.length !== roster.entries.length) return null;
     const seeds = new Map(roster.entries.map(item => [item.id, item.seed]));
@@ -181,6 +187,7 @@ export class RosterStore {
     const raw = JSON.stringify(roster);
     this.storage.setItem(ROSTER_STORAGE_KEY, raw);
     this.snapshot = raw;
+    this.partialSnapshot = false;
     this.status = 'saved';
   }
 

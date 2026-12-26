@@ -11,6 +11,7 @@ import {
   type Outfit,
 } from '../src/outfit';
 import { decodeSeed, encodeSeed } from '../src/seed';
+import { exportPeople, planRestore } from '../src/peopleBackup';
 import { embedSeedInPng, extractSeedFromPng } from '../src/cardseed';
 import { synthesizeCharacter } from '../src/genetics';
 import { DEFAULT_CHARACTER } from '../src/character';
@@ -393,6 +394,59 @@ describe('roster (multiple people, one device)', () => {
     expect(store.status).toBe('blocked');
     expect(store.save(roster)).toBe('conflict');
     expect(storage.getItem(ROSTER_STORAGE_KEY)).toBe('{broken');
+  });
+
+  it.each(['unknown seed', 'duplicate id', 'over capacity', 'malformed row'])(
+    'protects the original list on autosave and retry after partial loading: %s', reason => {
+      const storage = new FakeStorage();
+      const person = makeEntry(encodeSeed({ ...DEFAULT_OUTFIT, name: 'Aoi' }), 100, 'a');
+      const other = makeEntry(encodeSeed({ ...DEFAULT_OUTFIT, name: 'Mia' }), 90, 'b');
+      let extra: unknown[] = [null];
+      if (reason === 'unknown seed') extra = [makeEntry('FR99-future')];
+      if (reason === 'duplicate id') extra = [{ ...other, id: 'a' }];
+      if (reason === 'over capacity') {
+        extra = Array.from({ length: MAX_ROSTER_ENTRIES - 1 }, () => makeEntry(other.seed, 1));
+      }
+      const raw = JSON.stringify({ entries: [person, other, ...extra], currentId: person.id });
+      storage.setItem(ROSTER_STORAGE_KEY, raw);
+      const store = new RosterStore(storage);
+      const { roster, hadSavedPerson } = store.load();
+      expect(hadSavedPerson).toBe(true);
+      expect(store.status).toBe('partial');
+      expect(currentEntry(roster)).toEqual(person);
+      const edited = renameEntry(roster, person.id, 'Edited')!;
+      expect(store.save(edited)).toBe('partial');
+      expect(store.deletePerson(edited, other.id)).toBeNull();
+      const read = storage.getItem.bind(storage);
+      storage.getItem = () => { throw Error('Storage unavailable'); };
+      expect(store.save(edited)).toBe('blocked');
+      storage.getItem = read;
+      expect(store.save(edited)).toBe('partial');
+      expect(storage.getItem(ROSTER_STORAGE_KEY)).toBe(raw);
+
+      const backup = planRestore(loadRoster(new FakeStorage()), exportPeople(edited));
+      if (backup.status !== 'ready') throw Error(backup.status);
+      const restored = backup.apply()!;
+      expect(currentEntry(restored).seed).toBe(currentEntry(edited).seed);
+      expect(restored.entries.map(e => e.seed).sort()).toEqual(edited.entries.map(e => e.seed).sort());
+    },
+  );
+
+  it('requires reviewed recovery after another tab replaces a partial list with a complete one', () => {
+    const storage = new FakeStorage();
+    const person = makeEntry(encodeSeed(DEFAULT_OUTFIT));
+    const latest = { currentId: person.id, entries: [person] };
+    storage.setItem(ROSTER_STORAGE_KEY, JSON.stringify({ ...latest, entries: [person, null] }));
+    const store = new RosterStore(storage);
+    const edited = renameEntry(store.load().roster, person.id, 'Edited')!;
+    storage.setItem(ROSTER_STORAGE_KEY, JSON.stringify(latest));
+    expect(store.save(edited)).toBe('conflict');
+    const plan = store.planRecovery(edited);
+    if (plan.status !== 'ready') throw Error(plan.status);
+    expect(loadRoster(storage)).toEqual(latest);
+    expect(plan.commit()).toBe('saved');
+    expect(plan.next.entries).toHaveLength(2);
+    expect(store.save(plan.next)).toBe('saved');
   });
 
   it('recovers from disabled storage but never overwrites unseen edits on retry', () => {
