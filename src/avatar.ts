@@ -1245,9 +1245,9 @@ interface LoadedFigure {
   eye: THREE.MeshPhysicalMaterial;
   garments: Map<string, THREE.SkinnedMesh>;
   materials: Map<string, THREE.MeshPhysicalMaterial>;
-  /** The body and base-layer meshes whose covered triangles are
-   *  left out, with their full triangle lists. */
+  /** Full triangle lists for body masking and the base-layer leak probe. */
   masked: { mesh: THREE.SkinnedMesh; full: ArrayLike<number>; cover: Map<string, Uint8Array> }[];
+  maskKey?: string;
   /** Per-figure owned BufferGeometry shells (masked, fit-offset, spring-reweighted)
    *  to dispose when this figure is replaced. */
   ownedGeometries: Set<THREE.BufferGeometry>;
@@ -1900,37 +1900,50 @@ export function buildAvatar(
     }
   }
 
-  /** Leave out the body triangles whose three corners are all under
-   *  a worn garment (the always-worn base layer included), by
-   *  collapsing them in the index. The base layer itself is always
+  /** Pack only the drawn triangles into the front of the index buffer,
+   *  keeping the original order. The base layer itself is always
    *  drawn whole (LEGAL-ETHICS J-10). The probe draws the opposite
    *  body triangles and marks the covered base-layer vertices. */
   function applyMask(): void {
     if (!current) return;
+    const active = [...current.garments].filter(([, g]) => g.visible).map(([id]) => id);
+    const key = active.join('/');
+    if (!probing && current.maskKey === key) return;
+    current.maskKey = probing ? undefined : key;
     if (!probing) maskedCount = 0;
     for (const { mesh, full, cover } of current.masked) {
       const isBase = mesh === current.garments.get('base');
-      const index = mesh.geometry.index!;
-      const out = index.array;
-      const flags = [...current.garments].filter(([id, g]) => g.visible && cover.has(id)).map(([id]) => cover.get(id)!);
-      const covered = (i: number) => flags.some((f) => f[i]);
+      if (isBase && !probing) continue;
+      const count = mesh.geometry.getAttribute('position').count;
+      const covered = new Uint8Array(count);
+      for (const id of active) {
+        const flags = cover.get(id);
+        if (flags) for (let i = 0; i < count; i++) covered[i] |= flags[i];
+      }
       if (isBase) {
-        if (!probing) continue;
-        const count = mesh.geometry.getAttribute('position').count;
         const color = new Float32Array(count * 3);
-        for (let i = 0; i < count; i++) if (covered(i)) color.set([0, 1, 1], 3 * i);
+        for (let i = 0; i < count; i++) if (covered[i]) color.set([0, 1, 1], 3 * i);
         mesh.geometry.setAttribute('color', new THREE.BufferAttribute(color, 3));
         continue;
       }
+      const index = mesh.geometry.index!;
+      const out = index.array;
+      let used = 0;
       for (let t = 0; t < full.length; t += 3) {
-        const hidden = covered(full[t]) && covered(full[t + 1]) && covered(full[t + 2]);
-        const drop = probing ? !hidden : hidden;
-        if (hidden && !probing) maskedCount++;
-        out[t] = full[t];
-        out[t + 1] = drop ? full[t] : full[t + 1];
-        out[t + 2] = drop ? full[t] : full[t + 2];
+        const a = full[t], b = full[t + 1], c = full[t + 2];
+        const hidden = covered[a] && covered[b] && covered[c];
+        if (probing ? !hidden : hidden) continue;
+        out[used++] = a;
+        out[used++] = b;
+        out[used++] = c;
       }
-      index.needsUpdate = true;
+      if (!probing) maskedCount += (full.length - used) / 3;
+      mesh.geometry.setDrawRange(0, used);
+      index.clearUpdateRanges();
+      if (used) {
+        index.addUpdateRange(0, used);
+        index.needsUpdate = true;
+      }
     }
   }
 

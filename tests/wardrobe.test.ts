@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -599,6 +600,61 @@ describe('wardrobe on the skinned mannequin (GLB garments, bone calibration)', {
     expect(o.topColor).toBe('#f2a65a');
     expect(sanitizeOutfit({ outerStyle: 'parka' }).outerStyle).toBe('none');
     expect(sanitizeOutfit({ outerColor: '#123456' }).outerColor).toBe(DEFAULT_OUTFIT.outerColor);
+  });
+
+  it.each(['a', 'b'] as const)('draws only the requested body triangles in source order on figure %s', async (figure) => {
+    const { scene } = await new GLTFLoader().loadAsync(`http://test.invalid/models/mannequin-${figure}.glb`);
+    keepGarmentsOutside(scene);
+    const cover = coveredByGarments(scene).body;
+    const bodyOf = (root: THREE.Object3D) => {
+      const meshes: THREE.Mesh[] = [];
+      root.traverse((o) => {
+        if (o instanceof THREE.Mesh && o.material.name === 'mannequin') meshes.push(o);
+      });
+      expect(meshes).toHaveLength(1);
+      return meshes[0].geometry;
+    };
+    const full = bodyOf(scene).index!.array;
+    const rig = buildAvatar(DEFAULT_CHARACTER, figure);
+    await rig.ready;
+    const body = bodyOf(rig.root);
+    const base = (rig.root.getObjectByName('G_base') as THREE.Mesh).geometry;
+    const index = body.index!;
+    const check = (expected: number[]) => {
+      expect(body.drawRange).toEqual({ start: 0, count: expected.length });
+      expect(index.updateRanges).toEqual([{ start: 0, count: expected.length }]);
+      expect(expected.every((v, i) => index.array[i] === v)).toBe(true);
+      expect(base.drawRange.count).toBeGreaterThanOrEqual(base.index!.count);
+    };
+    for (const outfit of [
+      { ...DEFAULT_OUTFIT, topStyle: 'tee', outerStyle: 'jacket', bottomStyle: 'pants', shoeStyle: 'boots' },
+      { ...DEFAULT_OUTFIT, topStyle: 'dressLong', outerStyle: 'none' },
+      DEFAULT_OUTFIT,
+    ] as const) {
+      applyOutfit(rig, outfit);
+      const flags = [...cover].filter(([id]) => rig.root.getObjectByName('G_' + id)?.visible);
+      const covered = (v: number) => flags.some(([, mask]) => mask[v]);
+      const visible: number[] = [], hidden: number[] = [];
+      for (let i = 0; i < full.length; i += 3) {
+        const triangle = [full[i], full[i + 1], full[i + 2]];
+        (triangle.every(covered) ? hidden : visible).push(...triangle);
+      }
+      check(visible);
+      expect(rig.maskedTriangles()).toBe(hidden.length / 3);
+      const version = index.version;
+      applyOutfit(rig, { ...outfit, topColor: '#abcdff', pose: 'peace' }, DEFAULT_CHARACTER);
+      expect(index.version).toBe(version);
+      rig.probeLeaks(true);
+      check(hidden);
+      rig.probeLeaks(false);
+      check(visible);
+    }
+    const exported = buildAvatar(DEFAULT_CHARACTER, figure, 'standard', false);
+    applyOutfit(exported, DEFAULT_OUTFIT);
+    await exported.ready;
+    const unmasked = bodyOf(exported.root);
+    expect(unmasked.drawRange.count).toBeGreaterThanOrEqual(full.length);
+    expect(unmasked.index!.array).toEqual(full);
   });
 
   it.each(['a', 'b'] as const)('shares one skin across figure %s without extending the cached export skin', async (figure) => {
