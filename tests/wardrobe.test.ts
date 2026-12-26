@@ -100,7 +100,7 @@ const ctxStub: unknown = new Proxy(function () {}, {
 (globalThis as { document?: unknown }).document = {
   createElement: (tag: string) => (tag === 'canvas' ? canvasStub : {}),
 };
-const { buildAvatar } = await import('../src/avatar');
+const { buildAvatar, coveredByGarments } = await import('../src/avatar');
 const { applyOutfit } = await import('../src/items');
 
 // The mannequin GLBs are real files under public/models; under node
@@ -122,6 +122,55 @@ globalThis.fetch = (async (input: RequestInfo | URL) => {
 }) as typeof fetch;
 
 describe('wardrobe on the skinned mannequin (GLB garments, bone calibration)', { timeout: 60000 }, () => {
+  it('tests coverage across cell boundaries in both directions without hiding hems or unrelated bones', () => {
+    const scene = new THREE.Group();
+    const cloth = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.4));
+    cloth.name = 'G_tee';
+    cloth.position.z = 0.065;
+    const body = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ name: 'mannequin' }));
+    body.geometry.setAttribute('position', new THREE.Float32BufferAttribute([
+      0, 0, 0.045, // ray crosses the 0.06 cell boundary
+      0, 0, 0.085, // reverse normal
+      0, 0, 0.075, // surface already poking through
+      0, 0, 0.025, // beyond reach
+      0, 0, 0.045, // different bone
+      0.18, 0.18, 0.045, // near an open corner
+    ], 3));
+    const normals = new THREE.BufferAttribute(new Float32Array(18), 3);
+    for (let i = 0; i < normals.count; i++) normals.setZ(i, i === 1 ? -1 : 1);
+    body.geometry.setAttribute('normal', normals);
+    for (const mesh of [body, cloth]) {
+      const count = mesh.geometry.getAttribute('position').count;
+      const joints = new THREE.BufferAttribute(new Uint16Array(count * 4), 4);
+      const weights = new THREE.BufferAttribute(new Float32Array(count * 4), 4);
+      for (let i = 0; i < count; i++) weights.setX(i, 1);
+      if (mesh === body) joints.setX(4, 1);
+      mesh.geometry.setAttribute('skinIndex', joints);
+      mesh.geometry.setAttribute('skinWeight', weights);
+      scene.add(mesh);
+    }
+    expect(coveredByGarments(scene).body.get('tee')).toEqual(new Uint8Array([1, 1, 1, 0, 0, 0]));
+  });
+
+  it('only measures the drape when worn, once per loaded or recalibrated figure', async () => {
+    const rig = buildAvatar(DEFAULT_CHARACTER);
+    const fit = vi.spyOn(rig, 'fit');
+    applyOutfit(rig, DEFAULT_OUTFIT);
+    await rig.ready;
+    rig.setCharacter(DEFAULT_CHARACTER);
+    expect(fit).not.toHaveBeenCalled();
+    applyOutfit(rig, { ...DEFAULT_OUTFIT, accessory: 'bag', outerStyle: 'jacket' });
+    expect(fit).toHaveBeenCalledTimes(1);
+    await rig.setBody('b', 'standard');
+    expect(fit).toHaveBeenCalledTimes(2);
+    expect(rig.bagAnchor.children).toHaveLength(1);
+    rig.setCharacter(DEFAULT_CHARACTER);
+    expect(fit).toHaveBeenCalledTimes(3);
+    applyOutfit(rig, DEFAULT_OUTFIT);
+    expect(rig.bagAnchor.children).toHaveLength(0);
+    expect(fit).toHaveBeenCalledTimes(3);
+  });
+
   it('retries a failed GLB request and ignores a late switch after reselecting the original', async () => {
     // Use an isolated asset cache even when another test loaded both models.
     vi.resetModules();
