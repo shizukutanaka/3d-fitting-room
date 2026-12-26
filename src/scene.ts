@@ -9,7 +9,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeParts } from './mergeParts';
 import { blobShadowTexture, fabricTextures, plasterTexture, woodFloorTexture } from './textures';
 import { NO_MIRROR_LAYER, XR_QUALITY_STEPS, XR_VIEWPORT_SCALE_MIN, nextXrQualityLevelAfterScale, nextXrViewportScale, xrStartLevel } from './vr';
 import { MotionGate } from './shadowgate';
@@ -200,28 +200,6 @@ function mesh(geo: THREE.BufferGeometry, material: THREE.Material, x = 0, y = 0,
   const m = new THREE.Mesh(geo, material);
   m.position.set(x, y, z);
   return m;
-}
-
-/** Bake a set of already-placed meshes into one merged mesh in
- *  `root`'s local space (draw-call budget, WORLD-CLASS M2). The
- *  parts must already sit in root's subtree with their final
- *  transforms; their world matrices are baked into the merged
- *  geometry exactly, so the picture does not change — only the
- *  number of meshes does. The caller removes the original parts
- *  and adds the returned mesh to root. Only for geometry that
- *  never moves again: anything re-laid-out at runtime (the
- *  mirror frame) stays unmerged. */
-function mergeParts(parts: THREE.Mesh[], root: THREE.Object3D, material: THREE.Material): THREE.Mesh {
-  root.updateMatrixWorld(true);
-  const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
-  const geos = parts.map((p) => {
-    const g = p.geometry.clone();
-    g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, p.matrixWorld));
-    return g;
-  });
-  const merged = mergeGeometries(geos, false);
-  for (const g of geos) g.dispose();
-  return new THREE.Mesh(merged!, material);
 }
 
 // The mirror frame belongs in photos but not in the reflection or VR UI layer.

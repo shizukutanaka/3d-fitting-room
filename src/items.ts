@@ -6,6 +6,7 @@
 
 import * as THREE from 'three';
 import type { AccessoryFit, AvatarRig } from './avatar';
+import { mergeParts } from './mergeParts';
 import { fabricTextures, leatherTextures, ribbedBump } from './textures';
 import { ACCESSORIES, GLASSES, HATS } from './outfit';
 import type {
@@ -455,6 +456,25 @@ function ribbon(pts: THREE.Vector3[], width: number): THREE.BufferGeometry {
 // catalogue per anchor so a throwaway export rig owns separate meshes.
 const headItems = new WeakMap<THREE.Group, Map<string, THREE.Group>>();
 
+// Headwear is rigid in anchor space. Leave transparent lenses separate
+// so each view can sort them independently.
+function batchHeadwear(item: THREE.Group): void {
+  const batches = new Map<THREE.Material, THREE.Mesh[]>();
+  item.traverse((part) => {
+    if (!(part instanceof THREE.Mesh) || !part.castShadow || part.material.transparent) return;
+    const batch = batches.get(part.material);
+    if (batch) batch.push(part);
+    else batches.set(part.material, [part]);
+  });
+  for (const [material, parts] of batches) {
+    if (parts.length < 2) continue;
+    const merged = mergeParts(parts, item, material);
+    merged.castShadow = true;
+    for (const part of parts) part.removeFromParent();
+    item.add(merged);
+  }
+}
+
 function headItem<T extends HatId | GlassesId>(
   anchor: THREE.Group,
   id: T,
@@ -469,7 +489,10 @@ function headItem<T extends HatId | GlassesId>(
   const existing = items.get(id);
   if (existing) return existing;
   const item = build(id);
-  if (item) items.set(id, item);
+  if (item) {
+    batchHeadwear(item);
+    items.set(id, item);
+  }
   return item;
 }
 
