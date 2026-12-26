@@ -38,7 +38,12 @@ import {
   fitPartIndex,
   type GarmentFitField,
 } from './fitoffset';
-import { createNeuralCorrectiveRuntime, NEURAL_CORRECTIVE_GARMENTS, type NeuralCorrectiveRuntime } from './neuralcorrective';
+import {
+  createNeuralCorrectiveRuntime,
+  NEURAL_CORRECTIVE_GARMENTS,
+  type NeuralCorrectiveRuntime,
+  type NeuralFieldCache,
+} from './neuralcorrective';
 import { isDress, type AccessoryId, type BottomStyle, type OuterStyle, type PoseId, type ShoeStyle, type TopStyle } from './outfit';
 import {
   buildSpringBoneSpec,
@@ -488,6 +493,7 @@ interface FigureAsset {
   ao: THREE.Texture | null;
   cover: CoverMap;
   fitOffsets: Map<string, GarmentFitField>;
+  neuralCache: NeuralFieldCache;
 }
 
 const assetCache = new Map<FigureId, Promise<FigureAsset>>();
@@ -511,7 +517,7 @@ function loadFigure(id: FigureId): Promise<FigureAsset> {
       const cover = bakedCoverage(gltf.scene) ?? coveredByGarments(gltf.scene);
       // Do not clone the encoded masks into each live and export rig.
       delete gltf.scene.userData.garmentCoverageV1;
-      return { scene: gltf.scene, normal, ao, cover, fitOffsets };
+      return { scene: gltf.scene, normal, ao, cover, fitOffsets, neuralCache: {} };
     }).catch(error => {
       assetCache.delete(id);
       throw error;
@@ -1432,9 +1438,8 @@ export function buildAvatar(
   initial: CharacterParams,
   figure: FigureId = 'a',
   legRatio: LegRatio = 'standard',
-  /** Leave out the body surface under worn garments (off for export:
-   *  an exported figure keeps its whole body). */
-  maskBody = true,
+  /** Static exports keep the whole body and never run the live solvers. */
+  live = true,
 ): AvatarRig {
   const root = new THREE.Group();
   root.name = 'avatar';
@@ -1614,7 +1619,7 @@ export function buildAvatar(
     const ownedGeometries = new Set<THREE.BufferGeometry>();
     const neuralMeshes: THREE.SkinnedMesh[] = [];
     const mask = (m: THREE.SkinnedMesh, kind: 'body' | 'base') => {
-      const full = maskBody ? ownIndex(m, ownedGeometries) : null;
+      const full = live ? ownIndex(m, ownedGeometries) : null;
       if (full) masked.push({ mesh: m, full, cover: asset.cover[kind] });
     };
     group.traverse((o) => {
@@ -1703,9 +1708,11 @@ export function buildAvatar(
       masked,
       ownedGeometries,
       fitFields: asset.fitOffsets,
-      springs: maskBody ? attachSprings(group, bones, garments, height, ownedGeometries) : undefined,
     };
-    loaded.neural = createNeuralCorrectiveRuntime(neuralMeshes, bones);
+    if (live) {
+      loaded.springs = attachSprings(group, bones, garments, height, ownedGeometries);
+      loaded.neural = createNeuralCorrectiveRuntime(neuralMeshes, bones, asset.neuralCache);
+    }
     (loaded as LoadedFigure & { eyeBox: THREE.Box3 | null; box: THREE.Box3 }).eyeBox = eyeBox;
     (loaded as LoadedFigure & { box: THREE.Box3 }).box = box;
     return loaded;
