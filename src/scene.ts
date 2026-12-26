@@ -236,6 +236,54 @@ export function frameFlatCamera(camera: THREE.PerspectiveCamera, width: number, 
   camera.updateProjectionMatrix();
 }
 
+/** Reflector projects the entire camera view into a texture, but only the
+ *  rectangle enclosing the glass is sampled. Scissor that target alone;
+ *  keep its full resolution, viewport and projection for the mirror shader. */
+export function limitMirrorFill(mirror: Reflector): void {
+  const reflect = mirror.onBeforeRender;
+  const target = mirror.getRenderTarget();
+  const view = new THREE.Matrix4();
+  const corner = new THREE.Vector4();
+  const viewport = new THREE.Vector4();
+  const bounds = new THREE.Box2();
+  const pixel = new THREE.Vector2();
+
+  mirror.onBeforeRender = function (renderer, scene, camera, geometry, material, group) {
+    const { width, height } = target;
+    renderer.getCurrentViewport(viewport);
+    view.multiplyMatrices(camera.matrixWorldInverse, mirror.matrixWorld);
+    const vertices = geometry.getAttribute('position');
+    bounds.makeEmpty();
+    for (let i = 0; i < vertices.count; i++) {
+      corner.set(vertices.getX(i), vertices.getY(i), 0, 1).applyMatrix4(view);
+      // For a point on the mirror plane the virtual camera reverses
+      // camera-space X. Flip before projection (XR eyes are off-axis).
+      corner.x = -corner.x;
+      corner.applyMatrix4(camera.projectionMatrix);
+      if (corner.w <= 0) {
+        // A corner behind the eye makes the projected bounds unbounded.
+        bounds.makeEmpty();
+        break;
+      }
+      pixel.set(0.5 + 0.5 * corner.x / corner.w, 0.5 + 0.5 * corner.y / corner.w).clampScalar(0, 1);
+      bounds.expandByPoint(pixel);
+    }
+    target.scissorTest = !bounds.isEmpty() && viewport.z > 0 && viewport.w > 0;
+    if (target.scissorTest) {
+      // Allow one display pixel for MSAA edge samples plus one texture
+      // pixel for linear filtering, even on a small display.
+      const padX = Math.ceil(width / viewport.z) + 1;
+      const padY = Math.ceil(height / viewport.w) + 1;
+      const x = Math.max(0, Math.floor(bounds.min.x * width) - padX);
+      const y = Math.max(0, Math.floor(bounds.min.y * height) - padY);
+      const right = Math.min(width, Math.ceil(bounds.max.x * width) + padX);
+      const top = Math.min(height, Math.ceil(bounds.max.y * height) + padY);
+      target.scissor.set(x, y, right - x, top - y);
+    }
+    reflect.call(this, renderer, scene, camera, geometry, material, group);
+  };
+}
+
 export function createStage(canvas: HTMLCanvasElement): Stage {
   const renderer = new THREE.WebGLRenderer({
     canvas,
@@ -462,6 +510,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
     color: 0xc9ced2,
   });
   mirror.position.set(0, 1.42, -2.575);
+  limitMirrorFill(mirror);
   scene.add(mirror);
   // The frame's four bars are instances of one unit box (one draw
   // call); layoutMirror() below places and sizes them. The frame
