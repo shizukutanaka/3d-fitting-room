@@ -1635,6 +1635,10 @@ export function buildAvatar(
       const m = o as THREE.SkinnedMesh;
       if (!m.isSkinnedMesh) return;
       m.frustumCulled = false;
+      // Even with culling off, Three.js skins every vertex on first draw
+      // to find a sort centre. These opaque meshes only need the rest
+      // centre; keep the sphere local in case a caller recomputes it.
+      if (live && m.geometry.boundingSphere) m.boundingSphere = m.geometry.boundingSphere.clone();
       m.castShadow = true;
       m.receiveShadow = true;
       const matName = (m.material as THREE.Material).name;
