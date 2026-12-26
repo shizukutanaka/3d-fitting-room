@@ -94,14 +94,14 @@ export interface GarmentLength {
 }
 
 export interface AccessoryFit {
-  /** Front-most z (rest pose, world) of the body and visible garments near (x, y). */
+  /** Front-most z of the posed body and visible garments near (x, y), in avatar space. */
   frontZ(x: number, y: number): number;
-  /** Rest-pose world point to the neck / bag anchor's local space. */
+  /** Avatar-space point to the neck / bag anchor's local space. */
   toNeck(v: THREE.Vector3): THREE.Vector3;
   toBag(v: THREE.Vector3): THREE.Vector3;
-  /** The neck cross-section where a scarf wraps (rest pose, world). */
+  /** The neck cross-section where a scarf wraps. */
   neck: { y: number; z: number; rx: number; rz: number };
-  /** Neck bone, hips bone, and shoulder-top height (rest pose, world). */
+  /** Neck bone, hips bone, and shoulder-top height in avatar space. */
   neckY: number;
   hipsY: number;
   shoulderTopY: number;
@@ -123,7 +123,7 @@ export interface AvatarRig {
   shoesAnchor: THREE.Group;
   /** The current top's material (recolored by the outfit). */
   topMaterial: THREE.MeshPhysicalMaterial;
-  /** Rest-pose body and worn-garment surface, for draping the
+  /** Posed body and worn-garment surface, for draping the
    *  neck / bag accessories; null until the figure has loaded. */
   fit(): AccessoryFit | null;
   /** Called after the figure (re)loads or is recalibrated, so fitted accessories can be rebuilt. */
@@ -135,7 +135,8 @@ export interface AvatarRig {
   setCharacter(next: CharacterParams): void;
   /** Switch figure A/B and the calibration leg ratio. */
   setBody(figure: FigureId, legRatio: LegRatio): Promise<void>;
-  setGarments(worn: WornGarments): void;
+  /** Optionally recalibrate in the same edit without refitting outgoing accessories. */
+  setGarments(worn: WornGarments, nextCharacter?: CharacterParams): void;
   /** Hem lengths of the worn garments relative to body landmarks. */
   garmentLengths(): GarmentLength[];
   /** Verification: while on, the figure is drawn flat black except
@@ -1113,95 +1114,95 @@ function setJoint(j: Joint, x: number, y: number, z: number): void {
   if (y) j.bone.quaternion.multiply(qa.setFromAxisAngle(j.ay, y));
 }
 
-// ---------- rest-pose surface queries (accessory fitting) ----------
+// ---------- surface queries (accessory fitting) ----------
 
 const SURF_CELL = 0.02;
 
-interface RestSurface {
+interface Surface {
   pos: Float32Array;
-  delta: Float32Array | null;
-  grid: Map<string, number[]>;
+  heads: Int32Array;
+  next: Int32Array;
 }
 
-function restMesh(m: THREE.Mesh, into?: RestSurface): RestSurface {
-  const out: RestSurface = into ?? { pos: new Float32Array(0), delta: null, grid: new Map() };
-  const p = m.geometry.getAttribute('position');
-  const d = m.geometry.morphAttributes.position?.[0];
-  const base = out.pos.length / 3;
-  const pos = new Float32Array(out.pos.length + p.count * 3);
-  pos.set(out.pos);
-  const delta = d ? new Float32Array(p.count * 3) : out.delta;
-  const lin = new THREE.Matrix3().setFromMatrix4(m.matrixWorld);
-  const v = new THREE.Vector3();
-  for (let i = 0; i < p.count; i++) {
-    v.fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld);
-    pos.set([v.x, v.y, v.z], 3 * (base + i));
-    if (d && delta) {
-      v.fromBufferAttribute(d, i).applyMatrix3(lin);
-      delta.set([v.x, v.y, v.z], 3 * i);
-    }
-    const key = `${Math.floor(v.x / SURF_CELL)},${Math.floor(v.y / SURF_CELL)}`;
-    const k = base + i;
-    const cell = out.grid.get(key);
-    if (cell) cell.push(k);
-    else out.grid.set(key, [k]);
-  }
-  out.pos = pos;
-  out.delta = delta;
-  return out;
+// A 1.28 m by 2.56 m grid wraps at the edges. frontOf checks exact
+// coordinates, so sharing a bucket outside that area is harmless.
+const SURF_COLS = 64;
+const SURF_ROWS = 128;
+function surfaceKey(cx: number, cy: number): number {
+  return (cy & (SURF_ROWS - 1)) * SURF_COLS + (cx & (SURF_COLS - 1));
 }
 
-function restSurface(f: { group: THREE.Object3D }, garments: boolean): RestSurface {
-  let s: RestSurface = { pos: new Float32Array(0), delta: null, grid: new Map() };
-  f.group.traverse((o) => {
-    const m = o as THREE.SkinnedMesh;
-    if (!m.isSkinnedMesh) return;
-    const g = o.name.startsWith('G_') || o.parent?.name.startsWith('G_');
-    if (Boolean(g) === garments) s = restMesh(m, s);
+function bodyMeshes(group: THREE.Object3D): THREE.SkinnedMesh[] {
+  const meshes: THREE.SkinnedMesh[] = [];
+  group.traverse((o) => {
+    if (o instanceof THREE.SkinnedMesh && !o.name.startsWith('G_') && !o.parent?.name.startsWith('G_')) meshes.push(o);
   });
-  return s;
+  return meshes;
 }
 
-function posedSurface(meshes: THREE.SkinnedMesh[], frame: THREE.Object3D): RestSurface {
-  let n = 0;
-  for (const m of meshes) n += m.geometry.getAttribute('position').count;
-  const pos = new Float32Array(n * 3);
-  const grid = new Map<string, number[]>();
-  const toFrame = new THREE.Matrix4();
+function restPositions(meshes: THREE.SkinnedMesh[]): Float32Array {
+  const pos = new Float32Array(meshes.reduce((n, m) => n + m.geometry.getAttribute('position').count, 0) * 3);
   const v = new THREE.Vector3();
   let k = 0;
   for (const m of meshes) {
-    toFrame.copy(frame.matrixWorld).invert().multiply(m.matrixWorld);
-    const count = m.geometry.getAttribute('position').count;
-    for (let i = 0; i < count; i++, k++) {
-      m.getVertexPosition(i, v).applyMatrix4(toFrame);
-      pos[3 * k] = v.x;
-      pos[3 * k + 1] = v.y;
-      pos[3 * k + 2] = v.z;
-      const key = `${Math.floor(v.x / SURF_CELL)},${Math.floor(v.y / SURF_CELL)}`;
-      const cell = grid.get(key);
-      if (cell) cell.push(k);
-      else grid.set(key, [k]);
-    }
+    const p = m.geometry.getAttribute('position');
+    for (let i = 0; i < p.count; i++, k++) v.fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld).toArray(pos, 3 * k);
   }
-  return { pos, delta: null, grid };
+  return pos;
 }
 
-function frontOf(s: RestSurface, x: number, y: number, morph = 0, r = 0.012): number {
+function posedSurface(meshes: THREE.SkinnedMesh[], frame: THREE.Object3D): Surface {
+  const n = meshes.reduce((n, m) => n + m.geometry.getAttribute('position').count, 0);
+  const pos = new Float32Array(n * 3);
+  const heads = new Int32Array(SURF_COLS * SURF_ROWS).fill(-1);
+  const next = new Int32Array(n);
+  const toFrame = new THREE.Matrix4();
+  const v = new THREE.Vector3();
+  const base = new THREE.Vector3();
+  const weighted = new THREE.Vector3();
+  const transforms: THREE.Matrix4[] = [];
+  let k = 0;
+  for (const m of meshes) {
+    toFrame.copy(frame.matrixWorld).invert().multiply(m.matrixWorld);
+    // As in SkinnedMesh.applyBoneTransform, but compute each bone matrix
+    // once per surface sample instead of once per vertex influence.
+    const { bones, boneInverses } = m.skeleton;
+    for (let j = 0; j < bones.length; j++) {
+      (transforms[j] ??= new THREE.Matrix4()).multiplyMatrices(bones[j].matrixWorld, boneInverses[j]);
+    }
+    const { skinWeight, skinIndex } = m.geometry.attributes;
+    const count = m.geometry.getAttribute('position').count;
+    for (let i = 0; i < count; i++, k++) {
+      THREE.Mesh.prototype.getVertexPosition.call(m, i, base).applyMatrix4(m.bindMatrix);
+      v.set(0, 0, 0);
+      for (let j = 0; j < 4; j++) {
+        const weight = skinWeight.getComponent(i, j);
+        if (weight) v.addScaledVector(weighted.copy(base).applyMatrix4(transforms[skinIndex.getComponent(i, j)]), weight);
+      }
+      v.applyMatrix4(m.bindMatrixInverse).applyMatrix4(toFrame).toArray(pos, 3 * k);
+      const key = surfaceKey(Math.floor(v.x / SURF_CELL), Math.floor(v.y / SURF_CELL));
+      next[k] = heads[key];
+      heads[key] = k;
+    }
+  }
+  return { pos, heads, next };
+}
+
+function frontOf(s: Surface, x: number, y: number, r: number): number {
   let z = -Infinity;
   const reach = Math.ceil(r / SURF_CELL);
   const cx = Math.floor(x / SURF_CELL);
   const cy = Math.floor(y / SURF_CELL);
   for (let dx = -reach; dx <= reach; dx++)
     for (let dy = -reach; dy <= reach; dy++)
-      for (const k of s.grid.get(`${cx + dx},${cy + dy}`) ?? []) {
+      for (let k = s.heads[surfaceKey(cx + dx, cy + dy)]; k !== -1; k = s.next[k]) {
         if (Math.abs(s.pos[3 * k] - x) > r || Math.abs(s.pos[3 * k + 1] - y) > r) continue;
-        z = Math.max(z, s.pos[3 * k + 2] + (s.delta && morph ? s.delta[3 * k + 2] * morph : 0));
+        z = Math.max(z, s.pos[3 * k + 2]);
       }
   return z;
 }
 
-function topOf(s: RestSurface, x: number, yMax: number): number {
+function topOf(s: Surface, x: number, yMax: number): number {
   let y = -Infinity;
   for (let k = 0; k < s.pos.length / 3; k++) {
     const py = s.pos[3 * k + 1];
@@ -1211,12 +1212,12 @@ function topOf(s: RestSurface, x: number, yMax: number): number {
 }
 
 /** Extent of the body's horizontal slice at height y (|x| < maxX). */
-function slice(s: RestSurface, y: number, dy: number, maxX: number, maxZ = Infinity) {
+function slice(pos: Float32Array, y: number, dy: number, maxX: number, maxZ = Infinity) {
   const out = { minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity };
-  for (let k = 0; k < s.pos.length / 3; k++) {
-    const x = s.pos[3 * k];
-    const z = s.pos[3 * k + 2];
-    if (Math.abs(s.pos[3 * k + 1] - y) > dy || Math.abs(x) > maxX || z > maxZ) continue;
+  for (let k = 0; k < pos.length / 3; k++) {
+    const x = pos[3 * k];
+    const z = pos[3 * k + 2];
+    if (Math.abs(pos[3 * k + 1] - y) > dy || Math.abs(x) > maxX || z > maxZ) continue;
     out.minX = Math.min(out.minX, x);
     out.maxX = Math.max(out.maxX, x);
     out.minZ = Math.min(out.minZ, z);
@@ -1492,9 +1493,16 @@ export function buildAvatar(
       }
       return rig.ready;
     },
-    setGarments(next) {
+    setGarments(next, nextCharacter) {
+      const shoesChanged = worn?.shoes !== next.shoes;
+      if (nextCharacter) {
+        character = nextCharacter;
+        applyCharacter();
+      }
       worn = next;
       applyGarments();
+      // Recalibration already fitted the heels for the previous shoes.
+      if (!nextCharacter || shoesChanged) applyHeels();
     },
     garmentLengths() {
       if (!current || !scales || !worn) return [];
@@ -1695,7 +1703,7 @@ export function buildAvatar(
     }
     root.updateMatrixWorld(true);
     const ext = f as LoadedFigure & { eyeBox: THREE.Box3 | null; box: THREE.Box3 };
-    const body = restSurface(f, false);
+    const body = restPositions(bodyMeshes(f.group));
     const headBone = f.bones.get('head')!;
     const hb = headBone.getWorldPosition(new THREE.Vector3());
     const eye = ext.eyeBox ?? new THREE.Box3(new THREE.Vector3(-0.04, hb.y + 0.09, hb.z + 0.05), new THREE.Vector3(0.04, hb.y + 0.11, hb.z + 0.09));
@@ -1739,25 +1747,20 @@ export function buildAvatar(
    *  accessories that drape over them. */
   function measureFit(f: LoadedFigure): AccessoryFit {
     root.updateMatrixWorld(true);
-    const bodyMeshes: THREE.SkinnedMesh[] = [];
-    f.group.traverse((o) => {
-      const m = o as THREE.SkinnedMesh;
-      if (m.isSkinnedMesh && !o.name.startsWith('G_') && !o.parent?.name.startsWith('G_')) bodyMeshes.push(m);
-    });
-    const body = posedSurface(bodyMeshes, root);
+    const body = posedSurface(bodyMeshes(f.group), root);
     const clothes = posedSurface([...f.garments.values()].filter((m) => m.visible), root);
     const at = (name: string) => root.worldToLocal(f.bones.get(name)!.getWorldPosition(new THREE.Vector3()));
     const neck = at('neck');
     const hips = at('hips');
     const shoulderX = at('leftUpperArm').x * 0.75;
     // Just above the neck joint, clear of the shoulders and under the chin.
-    const neckRing = slice(body, neck.y + 0.03, 0.006, 0.08, frontOf(body, 0, neck.y, 0, 0.02) + 0.008);
+    const neckRing = slice(body.pos, neck.y + 0.03, 0.006, 0.08, frontOf(body, 0, neck.y, 0.02) + 0.008);
     // The front surface over whatever is worn. The search widens where
     // the mesh is sparse; a hit far behind the body means it only
     // found the back, so it widens further.
     const frontZ = (x: number, y: number) => {
       for (const r of [0.012, 0.024, 0.04]) {
-        const z = Math.max(frontOf(body, x, y, 0, r), frontOf(clothes, x, y, 0, r));
+        const z = Math.max(frontOf(body, x, y, r), frontOf(clothes, x, y, r));
         if (z > neck.z - 0.04) return z;
       }
       return neck.z + 0.06;
@@ -1864,9 +1867,10 @@ export function buildAvatar(
     // Each post stands under the back of the posed shoe's sole.
     const shoe = f.garments.get('shoesLow')!;
     const pos = shoe.geometry.getAttribute('position');
+    const toRoot = root.matrixWorld.clone().invert();
     const pts: THREE.Vector3[] = [];
     for (let i = 0; i < pos.count; i++) {
-      pts.push(root.worldToLocal(shoe.localToWorld(shoe.getVertexPosition(i, new THREE.Vector3()))));
+      pts.push(shoe.getVertexPosition(i, new THREE.Vector3()).applyMatrix4(shoe.matrixWorld).applyMatrix4(toRoot));
     }
     for (const side of ['left', 'right']) {
       const fx = root.worldToLocal(f.bones.get(`${side}Foot`)!.getWorldPosition(new THREE.Vector3())).x;
@@ -1949,7 +1953,6 @@ export function buildAvatar(
       shoeMat.roughness = pumps ? 0.16 : FABRIC.shoesLow.roughness;
       shoeMat.clearcoat = pumps ? 1 : (FABRIC.shoesLow.clearcoat ?? 0);
     }
-    applyHeels();
     const top = current.materials.get(worn.top);
     if (top) rig.topMaterial = top;
   }
