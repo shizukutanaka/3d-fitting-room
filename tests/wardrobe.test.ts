@@ -141,6 +141,20 @@ describe('wardrobe on the skinned mannequin (GLB garments, bone calibration)', {
     expect(fit.restPos[5]).toBeCloseTo(-0.031, 6);
   });
 
+  it('keeps the first normal for equally near vertices across a cell boundary', () => {
+    const scene = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.BufferGeometry());
+    body.geometry.setAttribute('position', new THREE.Float32BufferAttribute([0.01, 0, 0, -0.01, 0, 0], 3));
+    body.geometry.setAttribute('normal', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, -1], 3));
+    const cloth = new THREE.Mesh(new THREE.BufferGeometry());
+    cloth.name = 'G_pants';
+    cloth.geometry.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0], 3));
+    scene.add(body, cloth);
+    const fit = keepGarmentsOutside(scene).get('pants')!;
+    // The negative cell is visited first, despite its higher vertex index.
+    expect(fit.restPos[2]).toBeCloseTo(-0.005, 6);
+  });
+
   it('collapses only all-long-edge spikes, preserving short edges and unused vertices', () => {
     const cloth = new THREE.Mesh(new THREE.BufferGeometry());
     cloth.name = 'G_pants';
