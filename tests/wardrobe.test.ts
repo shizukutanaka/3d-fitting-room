@@ -226,6 +226,63 @@ describe('wardrobe on the skinned mannequin (GLB garments, bone calibration)', {
     expect(fit).toHaveBeenCalledTimes(1);
   });
 
+  it.each(['a', 'b'] as const)('preserves moving cloth and fitted items during colour edits on %s', async (figure) => {
+    const outfit: Outfit = {
+      ...DEFAULT_OUTFIT, outerStyle: 'jacket', bottomStyle: 'skirtLong', shoeStyle: 'pumps', accessory: 'bag',
+    };
+    const rig = buildAvatar(outfit.character, figure);
+    applyOutfit(rig, outfit);
+    await rig.ready;
+    for (let i = 0; i < 12; i++) {
+      rig.root.rotation.y += 0.12;
+      rig.tick(i / 90);
+    }
+    const spring = rig.springState();
+    expect(spring.maxDeflectionRad).toBeGreaterThan(0.02);
+    const positions = new Map<THREE.BufferAttribute, number>();
+    rig.root.traverse((obj) => {
+      if (!(obj instanceof THREE.SkinnedMesh)) return;
+      const pos = obj.geometry.getAttribute('position') as THREE.BufferAttribute;
+      positions.set(pos, pos.version);
+    });
+    const heels = rig.root.getObjectByName('pump-heels')!;
+    const heel = heels.children[0];
+    const bag = rig.bagAnchor.children[0];
+    const fit = vi.spyOn(rig, 'fit');
+    const edited = { ...outfit, topColor: '#123456', shoeColor: '#abcdef', hat: 'cap', pose: 'peace' } as const;
+    applyOutfit(rig, edited, { ...outfit.character });
+    expect(rig.topMaterial.color.getHexString()).toBe('123456');
+    expect((heel as THREE.Mesh<THREE.BufferGeometry, THREE.MeshPhysicalMaterial>).material.color.getHexString()).toBe('abcdef');
+    expect(rig.hatAnchor.children).toHaveLength(1);
+    expect(heels.children[0]).toBe(heel);
+    expect(rig.bagAnchor.children[0]).toBe(bag);
+    expect(fit).not.toHaveBeenCalled();
+    expect(rig.springState()).toEqual(spring);
+    for (const [pos, version] of positions) expect(pos.version).toBe(version);
+
+    applyOutfit(rig, { ...edited, outerStyle: 'coat' }, { ...outfit.character });
+    expect(fit).toHaveBeenCalledTimes(1);
+    expect(rig.bagAnchor.children[0]).not.toBe(bag);
+  });
+
+  it('refits for a changed display height or accessory even if the saved person is unchanged', async () => {
+    const shown = { ...DEFAULT_CHARACTER };
+    const outfit = { ...DEFAULT_OUTFIT, accessory: 'bag' } as const;
+    const rig = buildAvatar(shown);
+    applyOutfit(rig, outfit, shown);
+    await rig.ready;
+    const before = rig.head.getWorldPosition(new THREE.Vector3()).y;
+    const fit = vi.spyOn(rig, 'fit');
+    shown.height = 1.92;
+    applyOutfit(rig, outfit, shown);
+    expect(rig.head.getWorldPosition(new THREE.Vector3()).y).toBeGreaterThan(before);
+    expect(fit).toHaveBeenCalledTimes(1);
+    applyOutfit(rig, { ...outfit, accessory: 'scarf' }, shown);
+    expect(fit).toHaveBeenCalledTimes(2);
+    expect(rig.bagAnchor.children).toHaveLength(0);
+    expect(rig.neckAnchor.children).toHaveLength(1);
+  });
+
   it.each(['a', 'b'] as const)('matches Three.js skinning for accessory placement on figure %s', async (figure) => {
     const rig = buildAvatar(DEFAULT_CHARACTER, figure);
     applyOutfit(rig, { ...DEFAULT_OUTFIT, topStyle: 'dressLong', outerStyle: 'jacket', pose: 'peace' });

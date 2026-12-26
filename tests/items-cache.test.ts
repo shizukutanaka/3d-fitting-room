@@ -46,7 +46,7 @@ function makeStubRig(): AvatarRig {
     bagAnchor: new THREE.Group(),
     setFigure: async () => {},
     figure: () => 'a',
-    setGarments: () => {},
+    setGarments: () => true,
     applyPose: () => {},
     applyCharacter: () => {},
     setLegRatio: () => {},
