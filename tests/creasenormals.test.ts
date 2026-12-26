@@ -62,7 +62,11 @@ describe('garment wrinkle and hem normal maps (backlog #10)', () => {
     g.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0], 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0.1, 0, 0.9, 1, 0, 1], 2));
     g.setIndex([0, 1, 2, 3, 4, 5]);
-    expect(openEdgeUvs(g).length / 4).toBe(4);
+    // Welded endpoints still use their own triangle's texture coordinates.
+    expect(openEdgeUvs(g)).toEqual([
+      0, 0, 1, 0, 1, 0, 1, 1,
+      Math.fround(0.9), 1, 0, 1, 0, 1, Math.fround(0.1), 0,
+    ]);
   });
 
   it('applies the weave bump on top of the mapped normal', () => {
