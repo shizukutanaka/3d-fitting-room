@@ -29,6 +29,7 @@ import {
   type SourceJoints,
 } from './bodyscale';
 import { skinColorForTone, type CharacterParams } from './character';
+import { fnv1a32 } from './genetics';
 import {
   FIT_PART_COUNT,
   applyFitField,
@@ -498,7 +499,10 @@ function loadFigure(id: FigureId): Promise<FigureAsset> {
       tex(`${base}-ao.webp`, false),
     ]).then(([gltf, normal, ao]) => {
       const fitOffsets = keepGarmentsOutside(gltf.scene);
-      return { scene: gltf.scene, normal, ao, cover: coveredByGarments(gltf.scene), fitOffsets };
+      const cover = bakedCoverage(gltf.scene) ?? coveredByGarments(gltf.scene);
+      // Do not clone the encoded masks into each live and export rig.
+      delete gltf.scene.userData.garmentCoverageV1;
+      return { scene: gltf.scene, normal, ao, cover, fitOffsets };
     }).catch(error => {
       assetCache.delete(id);
       throw error;
@@ -803,14 +807,37 @@ const COVER_EDGE = 0.06;
  *  layer ('base') that the garment hides. */
 export type CoverMap = Record<'body' | 'base', Map<string, Uint8Array>>;
 
-/** Which body and base-layer vertices each garment covers, in bind
- *  pose (garments share the body's weights, so it holds when posed).
- *  A vertex counts as covered when its normal meets, within
- *  COVER_REACH, a garment triangle skinned to one of the vertex's own
- *  bones, and no open edge of that garment is within COVER_EDGE. */
-export function coveredByGarments(scene: THREE.Object3D): CoverMap {
-  scene.updateMatrixWorld(true);
+// The build stores one bit per target vertex in the model itself. Source
+// GLBs, older offline copies and damaged masks use the geometric path.
+export function bakedCoverage(scene: THREE.Object3D): CoverMap | null {
+  const data = scene.userData.garmentCoverageV1;
+  if (!data?.masks || fnv1a32(JSON.stringify(data.masks)) !== data.checksum) return null;
+  const { targets, garments } = coverageMeshes(scene);
   const out: CoverMap = { body: new Map(), base: new Map() };
+  for (const [kind, target] of targets) {
+    const count = target.geometry.getAttribute('position').count;
+    const layer = data.masks[kind];
+    if (layer?.count !== count) return null;
+    for (const [id, garment] of garments) {
+      if (target === garment) continue;
+      const encoded = layer.flags?.[id];
+      if (typeof encoded !== 'string') return null;
+      let bytes: string;
+      try {
+        bytes = atob(encoded);
+      } catch {
+        return null;
+      }
+      if (bytes.length !== Math.ceil(count / 8)) return null;
+      const flags = new Uint8Array(count);
+      for (let i = 0; i < count; i++) flags[i] = (bytes.charCodeAt(i >> 3) >> (i & 7)) & 1;
+      out[kind].set(id, flags);
+    }
+  }
+  return out;
+}
+
+function coverageMeshes(scene: THREE.Object3D) {
   const targets: ['body' | 'base', THREE.Mesh][] = [];
   const garments: [string, THREE.Mesh][] = [];
   scene.traverse((o) => {
@@ -821,6 +848,18 @@ export function coveredByGarments(scene: THREE.Object3D): CoverMap {
     if (gname === 'G_base') targets.push(['base', m]);
     else if (!gname && (m.material as THREE.Material).name === 'mannequin') targets.push(['body', m]);
   });
+  return { targets, garments };
+}
+
+/** Which body and base-layer vertices each garment covers, in bind
+ *  pose (garments share the body's weights, so it holds when posed).
+ *  A vertex counts as covered when its normal meets, within
+ *  COVER_REACH, a garment triangle skinned to one of the vertex's own
+ *  bones, and no open edge of that garment is within COVER_EDGE. */
+export function coveredByGarments(scene: THREE.Object3D): CoverMap {
+  scene.updateMatrixWorld(true);
+  const out: CoverMap = { body: new Map(), base: new Map() };
+  const { targets, garments } = coverageMeshes(scene);
   const cell = (x: number) => Math.floor(x / COVER_EDGE);
   const v = new THREE.Vector3();
   const n = new THREE.Vector3();

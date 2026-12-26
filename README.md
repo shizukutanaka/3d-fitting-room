@@ -57,6 +57,8 @@ npm test        # テスト
 npm run build   # 本番ビルド（dist/）
 ```
 
+本番ビルドでは、服に隠れる体と下地の頂点をあらかじめ計算し、配布用のマネキンGLBに格納します。開発用・旧版のGLBでは端末で同じ判定を行います。ビルド後に `BENCH_NEURAL=dist npm test -- tests/neuralcorrective.test.ts` で配布用、`BENCH_NEURAL=public` に替えると開発用の準備時間と更新時間を比較できます（通信・描画を除く）。
+
 マネキン素材の作り方と出所は `tools/avatar-pipeline/README.md`。設計の正本は `docs/DESIGN.md`、世界水準の物差しは `docs/WORLD-CLASS.md`、法律・倫理の判定記録は `docs/LEGAL-ETHICS.md` にあります。
 
 ## License

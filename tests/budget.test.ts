@@ -3,9 +3,45 @@ import { gzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as THREE from 'three';
+import { bakedCoverage, coveredByGarments, keepGarmentsOutside } from '../src/avatar';
+import { fnv1a32 } from '../src/genetics';
+import { parseGlb } from '../src/glb';
+import { bakeCoverage } from '../tools/bake-coverage';
 
 describe('M3 transfer budget & mannequin GLB integrity', () => {
   for (const id of ['a', 'b'] as const) {
+    it(`bakes every body and base mask into mannequin-${id} without changing the geometry`, async () => {
+      const original = readFileSync(new URL(`../public/models/mannequin-${id}.glb`, import.meta.url));
+      const baked = await bakeCoverage(original);
+      expect(gzipSync(baked, { level: 9 }).length).toBeLessThan(600 * 1024);
+      expect(Buffer.compare(parseGlb(original)!.bin, parseGlb(baked)!.bin)).toBe(0);
+
+      const loader = new GLTFLoader();
+      const source = await loader.parseAsync(new Uint8Array(original).buffer, '');
+      expect(bakedCoverage(source.scene)).toBeNull();
+      keepGarmentsOutside(source.scene);
+      const expected = coveredByGarments(source.scene);
+      const { scene } = await loader.parseAsync(new Uint8Array(baked).buffer, '');
+      const actual = bakedCoverage(scene);
+      for (const kind of ['body', 'base'] as const) {
+        expect(actual?.[kind].size).toBe(expected[kind].size);
+        for (const [garment, flags] of expected[kind]) {
+          expect(Buffer.compare(actual![kind].get(garment)!, flags), kind + '/' + garment).toBe(0);
+        }
+      }
+
+      const data = scene.userData.garmentCoverageV1;
+      data.checksum ^= 1;
+      expect(bakedCoverage(scene)).toBeNull();
+      data.masks.body.count++;
+      data.checksum = fnv1a32(JSON.stringify(data.masks));
+      expect(bakedCoverage(scene)).toBeNull();
+      data.masks.body.count--;
+      delete data.masks.base.flags.tee;
+      data.checksum = fnv1a32(JSON.stringify(data.masks));
+      expect(bakedCoverage(scene)).toBeNull();
+    });
+
     it(`mannequin-${id}.glb stays under 600 KiB gzipped and loads cleanly in Three.js GLTFLoader`, async () => {
       const buf = readFileSync(new URL(`../public/models/mannequin-${id}.glb`, import.meta.url));
       const gzBytes = gzipSync(buf, { level: 9 }).length;
