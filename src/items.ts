@@ -451,6 +451,34 @@ function ribbon(pts: THREE.Vector3[], width: number): THREE.BufferGeometry {
 
 // ---------- applying an outfit ----------
 
+// Hats and glasses fit through their anchors alone. Cache the fixed
+// catalogue per anchor so a throwaway export rig owns separate meshes.
+const headItems = new WeakMap<THREE.Group, Map<string, THREE.Group>>();
+
+function headItem<T extends HatId | GlassesId>(
+  anchor: THREE.Group,
+  id: T,
+  build: (id: T) => THREE.Group | null,
+): THREE.Group | null {
+  if (id === 'none') return null;
+  let items = headItems.get(anchor);
+  if (!items) {
+    items = new Map();
+    headItems.set(anchor, items);
+  }
+  const existing = items.get(id);
+  if (existing) return existing;
+  const item = build(id);
+  if (item) items.set(id, item);
+  return item;
+}
+
+function equipHeadItem(anchor: THREE.Group, item: THREE.Group | null): void {
+  if ((anchor.children[0] ?? null) === item) return;
+  anchor.clear();
+  if (item) anchor.add(item);
+}
+
 function clearAnchor(anchor: THREE.Group): void {
   for (const child of [...anchor.children]) {
     anchor.remove(child);
@@ -472,23 +500,26 @@ function applyAccessory(rig: AvatarRig, outfit: Outfit): void {
  *  glasses, necklace, scarf, bag), for the shader warm-up
  *  (warmup.ts). Not attached to the rig's anchors; the drape-fitted
  *  ones are skipped until the figure is loaded. */
-export function buildWarmupItems(rig: AvatarRig): THREE.Group {
+export function buildWarmupItems(rig: AvatarRig) {
   const all = new THREE.Group();
   all.name = 'warmup-items';
-  for (const hat of HATS) {
-    const g = buildHat(hat);
-    if (g) all.add(g);
-  }
-  for (const glasses of GLASSES) {
-    const g = buildGlasses(glasses);
-    if (g) all.add(g);
-  }
+  // Clone the nodes so warm-up can't reparent a worn item or change
+  // its culling flags, but upload the same geometry the rig will use.
+  const retain = (item: THREE.Group | null) => {
+    if (item) all.add(item.clone());
+  };
+  for (const hat of HATS) retain(headItem(rig.hatAnchor, hat, buildHat));
+  for (const glasses of GLASSES) retain(headItem(rig.glassesAnchor, glasses, buildGlasses));
+  const retainedGeometries = new Set<THREE.BufferGeometry>();
+  all.traverse((obj) => {
+    if (obj instanceof THREE.Mesh) retainedGeometries.add(obj.geometry);
+  });
   const fit = rig.fit();
   for (const accessory of ACCESSORIES) {
     const acc = buildAccessory(accessory, fit);
     if (acc) all.add(acc.group);
   }
-  return all;
+  return { extras: all, retainedGeometries };
 }
 
 /** Swap the visible items on the rig to match the outfit. Pose is
@@ -508,13 +539,8 @@ export function applyOutfit(rig: AvatarRig, outfit: Outfit, shownCharacter?: Out
     shoeColor: outfit.shoeColor,
   }, shownCharacter);
 
-  clearAnchor(rig.hatAnchor);
-  const hat = buildHat(outfit.hat);
-  if (hat) rig.hatAnchor.add(hat);
-
-  clearAnchor(rig.glassesAnchor);
-  const glasses = buildGlasses(outfit.glasses);
-  if (glasses) rig.glassesAnchor.add(glasses);
+  equipHeadItem(rig.hatAnchor, headItem(rig.hatAnchor, outfit.hat, buildHat));
+  equipHeadItem(rig.glassesAnchor, headItem(rig.glassesAnchor, outfit.glasses, buildGlasses));
 
   applyAccessory(rig, outfit);
   // The drape is fitted to the loaded figure: refit when it (re)loads.

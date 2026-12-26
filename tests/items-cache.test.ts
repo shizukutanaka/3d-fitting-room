@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { applyOutfit, buildWarmupItems } from '../src/items';
+import { warmUpScene } from '../src/warmup';
 import { ACCESSORIES, DEFAULT_OUTFIT, GLASSES, HATS } from '../src/outfit';
 import type { AccessoryFit, AvatarRig } from '../src/avatar';
 import { fabricTextures, leatherTextures, ribbedBump } from '../src/textures';
@@ -109,10 +110,59 @@ describe('accessory GPU resource caching', () => {
     expect(second[4].repeat.toArray()).toEqual([10, 1]);
   });
 
+  it('keeps warmed headwear buffers through switches without retaining fitted geometry or sharing across rigs', async () => {
+    const rig = makeStubRig();
+    const outfit = { ...DEFAULT_OUTFIT, hat: 'cap', glasses: 'round', accessory: 'scarf' } as const;
+    applyOutfit(rig, outfit);
+    const cap = rig.hatAnchor.children[0];
+    const pair = rig.glassesAnchor.children[0];
+    const scarf = rig.neckAnchor.children[0];
+    const warm = buildWarmupItems(rig);
+    const disposed = new Set<THREE.BufferGeometry>();
+    const temporary = new Set<THREE.BufferGeometry>();
+    warm.extras.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return;
+      if (!warm.retainedGeometries.has(obj.geometry)) temporary.add(obj.geometry);
+      obj.geometry.addEventListener('dispose', () => disposed.add(obj.geometry));
+    });
+    expect(temporary.size).toBeGreaterThan(0);
+    await warmUpScene({
+      initTexture() {},
+      async compileAsync() {},
+      render() {
+        expect(cap.parent).toBe(rig.hatAnchor);
+        expect(pair.parent).toBe(rig.glassesAnchor);
+      },
+    }, new THREE.Scene(), new THREE.Camera(), { reveal: [], ...warm });
+    const equipped = new Set<THREE.BufferGeometry>();
+    for (const hat of HATS) for (const glasses of GLASSES) {
+      applyOutfit(rig, { ...DEFAULT_OUTFIT, hat, glasses });
+      for (const anchor of [rig.hatAnchor, rig.glassesAnchor]) anchor.traverse((obj) => {
+        if (!(obj instanceof THREE.Mesh)) return;
+        expect(obj.frustumCulled).toBe(true);
+        expect(warm.retainedGeometries.has(obj.geometry)).toBe(true);
+        equipped.add(obj.geometry);
+      });
+    }
+    expect(equipped.size).toBe(warm.retainedGeometries.size);
+    applyOutfit(rig, outfit);
+    expect(rig.hatAnchor.children[0]).toBe(cap);
+    expect(rig.glassesAnchor.children[0]).toBe(pair);
+    expect(rig.neckAnchor.children[0]).not.toBe(scarf);
+    expect(disposed.size).toBe(temporary.size);
+    for (const geometry of temporary) expect(disposed.has(geometry)).toBe(true);
+
+    const other = makeStubRig();
+    applyOutfit(other, outfit);
+    for (const anchor of [other.hatAnchor, other.glassesAnchor]) anchor.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) expect(equipped.has(obj.geometry)).toBe(false);
+    });
+  });
+
   it('reuses identical Material and Texture instances between warmup and repeated outfit switches', () => {
     const rig = makeStubRig();
-    const warmup = buildWarmupItems(rig);
-    const warmGpu = collectGpuObjects(warmup);
+    const { extras } = buildWarmupItems(rig);
+    const warmGpu = collectGpuObjects(extras);
     expect(warmGpu.materials.size).toBeGreaterThan(0);
     expect(warmGpu.textures.size).toBeGreaterThan(0);
 
