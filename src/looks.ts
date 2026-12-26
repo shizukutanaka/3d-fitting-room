@@ -137,11 +137,15 @@ export class LookComparison {
   }
 }
 
-/** Validate unknown data (e.g. parsed JSON) into a look list.
- *  Entries without a usable name or with duplicate ids are
- *  dropped; every look is sanitized; most recently updated
- *  first; capped at LOOKS_MAX. */
-export function sanitizeLooks(raw: unknown): SavedLook[] {
+function catalogLook(raw: unknown): Look | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const look = sanitizeLook(raw);
+  if (Object.keys(raw).length !== Object.keys(look).length || !sameLook(look, raw as Look)) return null;
+  return look;
+}
+
+/** Reject substitutions when reading the shelf; preserve the lenient sanitizer for previews. */
+export function sanitizeLooks(raw: unknown, decode: (value: unknown) => Look | null = sanitizeLook): SavedLook[] {
   if (!Array.isArray(raw)) return [];
   const seen = new Set<string>();
   const out: SavedLook[] = [];
@@ -149,12 +153,14 @@ export function sanitizeLooks(raw: unknown): SavedLook[] {
     if (typeof entry !== 'object' || entry === null) continue;
     const e = entry as Record<string, unknown>;
     if (typeof e.id !== 'string' || !e.id || seen.has(e.id)) continue;
-    if (typeof e.name !== 'string' || !e.name.trim()) continue;
+    if (typeof e.name !== 'string' || !sanitizeName(e.name)) continue;
+    const look = decode(e.look);
+    if (!look) continue;
     seen.add(e.id);
     out.push({
       id: e.id,
       name: e.name,
-      look: sanitizeLook(e.look),
+      look,
       updatedAt: typeof e.updatedAt === 'number' && Number.isFinite(e.updatedAt) ? e.updatedAt : 0,
     });
   }
@@ -162,21 +168,29 @@ export function sanitizeLooks(raw: unknown): SavedLook[] {
   return out.slice(0, LOOKS_MAX);
 }
 
-function parseLooks(raw: string | null, requireComplete = false): SavedLook[] {
-  if (raw === null) return [];
-  const parsed: unknown = JSON.parse(raw);
+function parseShelf(raw: string | null) {
+  const parsed: unknown = raw === null ? [] : JSON.parse(raw);
   if (!Array.isArray(parsed)) throw new Error('Invalid look list');
-  const looks = sanitizeLooks(parsed);
-  if (requireComplete && looks.length !== parsed.length) throw new Error('Incomplete look list');
+  const looks = sanitizeLooks(parsed, catalogLook);
+  return { looks, incomplete: looks.length !== parsed.length };
+}
+
+function completeLooks(raw: string | null): SavedLook[] {
+  const { looks, incomplete } = parseShelf(raw);
+  if (incomplete) throw new Error('Incomplete look list');
   return looks;
 }
 
-export function loadLooks(storage: Storage = localStorage): SavedLook[] {
+export function loadLookShelf(storage: Storage) {
   try {
-    return parseLooks(storage.getItem(LOOKS_STORAGE_KEY));
+    return parseShelf(storage.getItem(LOOKS_STORAGE_KEY));
   } catch {
-    return [];
+    return { looks: [], incomplete: true };
   }
+}
+
+export function loadLooks(storage: Storage = localStorage): SavedLook[] {
+  return loadLookShelf(storage).looks;
 }
 
 export type LookChange =
@@ -195,7 +209,7 @@ export type LookResult =
 /** Restore the exact prior order and timestamps only while this write is still current. */
 function undoLookWrite(storage: Storage, before: string, after: string): LookRestoreResult {
   try {
-    const looks = parseLooks(before, true);
+    const looks = completeLooks(before);
     if (storage.getItem(LOOKS_STORAGE_KEY) !== after) return { status: 'changed' };
     storage.setItem(LOOKS_STORAGE_KEY, before);
     return { status: 'saved', looks };
@@ -209,7 +223,7 @@ function undoLookWrite(storage: Storage, before: string, after: string): LookRes
 export function changeLooks(change: LookChange, storage: Storage = localStorage): LookResult {
   try {
     const before = storage.getItem(LOOKS_STORAGE_KEY) ?? '[]';
-    const looks = parseLooks(before, true);
+    const looks = completeLooks(before);
     if (change.type === 'save') {
       if (looks.length >= LOOKS_MAX) return { status: 'full', looks };
       looks.unshift({ id: makeLookId(), name: change.name, look: change.look, updatedAt: Date.now() });
@@ -242,7 +256,10 @@ const BACKUP_FORMAT = 'fitting-room.looks.v1';
 type NamedLook = Pick<SavedLook, 'name' | 'look'>;
 
 export function exportLooks(storage: Storage): string | null {
-  const looks = parseLooks(storage.getItem(LOOKS_STORAGE_KEY), true);
+  return exportReadableLooks(completeLooks(storage.getItem(LOOKS_STORAGE_KEY)));
+}
+
+export function exportReadableLooks(looks: readonly SavedLook[]): string | null {
   if (!looks.length) return null;
   return JSON.stringify({
     format: BACKUP_FORMAT,
@@ -263,10 +280,8 @@ function decodeBackup(text: string): NamedLook[] | null {
   for (const item of data.looks) {
     const name = sanitizeName(item?.name);
     if (!name || name !== item.name || !item.look) return null;
-    const look = sanitizeLook(item.look);
-    // A backup must match the catalog exactly: don't quietly substitute
-    // default garments for a missing field or an unknown style.
-    if (!sameLook(look, item.look)) return null;
+    const look = catalogLook(item.look);
+    if (!look) return null;
     result.push({ name, look });
   }
   return result;
@@ -290,7 +305,7 @@ export function planLookRestore(text: string, storage: Storage): LookRestorePlan
   let existing: SavedLook[];
   try {
     snapshot = storage.getItem(LOOKS_STORAGE_KEY);
-    existing = parseLooks(snapshot, true);
+    existing = completeLooks(snapshot);
   } catch {
     return { status: 'error' };
   }

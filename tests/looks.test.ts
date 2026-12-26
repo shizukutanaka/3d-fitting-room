@@ -5,6 +5,8 @@ import {
   LookComparison,
   changeLooks,
   exportLooks,
+  exportReadableLooks,
+  loadLookShelf,
   loadLooks,
   lookOf,
   planLookRestore,
@@ -12,7 +14,6 @@ import {
   sameVisibleLook,
   sanitizeLook,
   sanitizeLooks,
-  type Look,
 } from '../src/looks';
 import { DEFAULT_OUTFIT, type Outfit } from '../src/outfit';
 import { MAX_BACKUP_BYTES } from '../src/peopleBackup';
@@ -399,17 +400,76 @@ describe('looks (saved clothing combinations)', () => {
     expect(sanitizeLooks(null)).toEqual([]);
   });
 
-  it('a stored look survives as data even if its JSON was hand-edited', () => {
+  it('can preview a hand-edited look but never presents a default substitute as saved', () => {
     const storage = new FakeStorage();
     const looks = [{ id: 'edited', name: '手編集', look: lookOf(dressed), updatedAt: 42 }];
     storage.setItem(
       'fitting-room.looks.v1',
       JSON.stringify(looks).replace('coat', 'spacesuit'),
     );
-    const back = loadLooks(storage);
+    const back = sanitizeLooks(JSON.parse(storage.getItem(LOOKS_STORAGE_KEY)!));
     expect(back).toHaveLength(1);
     expect(back[0].look.outerStyle).toBe(DEFAULT_OUTFIT.outerStyle);
-    const look: Look = back[0].look;
-    expect(look.bottomStyle).toBe('skirtLong');
+    expect(back[0].look.bottomStyle).toBe('skirtLong');
+    expect(loadLookShelf(storage)).toEqual({ looks: [], incomplete: true });
+    expect(loadLooks(storage)).toEqual([]);
+  });
+});
+
+describe('incomplete saved looks', () => {
+  const good = { id: 'ok', name: '雨の日', look: lookOf(dressed), updatedAt: 10 };
+  const backup = exportReadableLooks([good])!;
+
+  it.each([
+    { ...good.look, hat: 'future' },
+    { ...good.look, topColor: '#abcdef' },
+    { ...good.look, glasses: undefined },
+    { ...good.look, futureLayer: 'cape' },
+    null,
+  ])('never rewrites unsupported clothing: %j', look => {
+    const storage = new FakeStorage();
+    const before = JSON.stringify([good, { ...good, id: 'unknown', look }]);
+    storage.setItem(LOOKS_STORAGE_KEY, before);
+    const shelf = loadLookShelf(storage);
+    expect(shelf).toEqual({ incomplete: true, looks: [good] });
+    expect(changeLooks({ type: 'save', name: 'new', look: good.look }, storage).status).toBe('error');
+    expect(changeLooks({ type: 'replace', entry: good, look: lookOf(DEFAULT_OUTFIT) }, storage).status).toBe('error');
+    expect(changeLooks({ type: 'delete', entry: good }, storage).status).toBe('error');
+    expect(planLookRestore(backup, storage).status).toBe('error');
+    expect(() => exportLooks(storage)).toThrow();
+    expect(exportReadableLooks(shelf.looks)).toBe(backup);
+    expect(storage.getItem(LOOKS_STORAGE_KEY)).toBe(before);
+  });
+
+  it('exports only readable names and clothes and resumes normal saves after a complete read', () => {
+    const storage = new FakeStorage();
+    const other = { ...good, id: 'second', look: lookOf(DEFAULT_OUTFIT) };
+    const before = JSON.stringify([null, good, { ...good, name: 'duplicate' }, other, { ...good, id: 'bad', name: '\0' }]);
+    storage.setItem(LOOKS_STORAGE_KEY, before);
+    const shelf = loadLookShelf(storage);
+    expect(shelf.incomplete).toBe(true);
+    const file = exportReadableLooks(shelf.looks)!;
+    expect(JSON.parse(file).looks).toEqual([good, other].map(({ name, look }) => ({ name, look })));
+    const to = new FakeStorage();
+    const plan = planLookRestore(file, to);
+    if (plan.status !== 'ready') throw Error(plan.status);
+    expect(plan.commit().status).toBe('saved');
+    expect(exportLooks(to)).toBe(file);
+    expect(storage.getItem(LOOKS_STORAGE_KEY)).toBe(before);
+    storage.setItem(LOOKS_STORAGE_KEY, JSON.stringify([good]));
+    expect(loadLookShelf(storage).incomplete).toBe(false);
+    expect(changeLooks({ type: 'delete', entry: good }, storage).status).toBe('deleted');
+  });
+
+  it('distinguishes empty storage from unreadable storage and never exports a blank list', () => {
+    const storage = new FakeStorage();
+    expect(loadLookShelf(storage)).toEqual({ looks: [], incomplete: false });
+    for (const raw of ['[null]', '{', '{}']) {
+      storage.setItem(LOOKS_STORAGE_KEY, raw);
+      expect(loadLookShelf(storage)).toEqual({ looks: [], incomplete: true });
+    }
+    storage.getItem = () => { throw Error('blocked'); };
+    expect(loadLookShelf(storage)).toEqual({ looks: [], incomplete: true });
+    expect(exportReadableLooks([])).toBeNull();
   });
 });

@@ -57,9 +57,11 @@ import {
 import {
   changeLooks,
   exportLooks,
+  exportReadableLooks,
   LOOKS_STORAGE_KEY,
   LookComparison,
   loadLooks,
+  loadLookShelf,
   lookOf,
   planLookRestore,
   sameLook,
@@ -452,7 +454,7 @@ function recordCommandMutations(exec: ExecutionResult): void {
 // prevLook is the clothing worn just before the last change —
 // the fitting room's "how did the other one look?" — kept in
 // memory only (it is a mirror of a moment ago, not a record).
-let savedLooks: SavedLook[] = loadLooks(deviceStorage);
+let lookShelf = loadLookShelf(deviceStorage);
 let lookUndo: LookUndo | undefined;
 let prevLook: Look | null = null;
 let comparison: LookComparison | null = null;
@@ -484,7 +486,7 @@ function commitLookChange(change: LookChange): LookResult['status'] {
     showToast(t('ui.lookStorageError'), 5000);
     return result.status;
   }
-  savedLooks = result.looks;
+  lookShelf = { looks: result.looks, incomplete: false };
   if (result.status !== 'full') lookUndo = result.undo;
   if (result.status === 'full') showToast(t('ui.looksFull'), 5000);
   if (result.status === 'changed') showToast(t('ui.lookChanged'), 5000);
@@ -524,11 +526,11 @@ function lookUndoControls(undo: LookUndo): HTMLElement {
     if (result.status === 'error') return showToast(t('ui.lookStorageError'), 5000);
     lookUndo = undefined;
     if (result.status === 'saved') {
-      savedLooks = result.looks;
+      lookShelf = { looks: result.looks, incomplete: false };
       if (!summaryFilter(listQueries.look)(lookSearchText(undo.entry.name, undo.entry.look))) listQueries.look = '';
       showToast(t('ui.lookRestored'));
     } else {
-      savedLooks = loadLooks(deviceStorage);
+      lookShelf = loadLookShelf(deviceStorage);
       showToast(t('ui.lookChanged'), 5000);
     }
     renderOptions();
@@ -549,7 +551,7 @@ function onSaveLook(): void {
 }
 
 function onApplyLook(id: string): void {
-  const entry = savedLooks.find((l) => l.id === id);
+  const entry = lookShelf.looks.find((l) => l.id === id);
   if (!entry) return;
   update({ ...outfit, ...entry.look });
   focusSavedLook(id);
@@ -1549,6 +1551,54 @@ function searchResults(kind: keyof typeof listQueries, rows: { row: HTMLElement;
   return results;
 }
 
+function lookSaveControls(): HTMLElement {
+  const saveRow = el('div', 'seed-row');
+  const nameInput = el('input', 'seed-input');
+  nameInput.id = 'look-name';
+  nameInput.type = 'text';
+  nameInput.value = lookNameDraft;
+  nameInput.placeholder = t('ui.lookNamePlaceholder');
+  nameInput.setAttribute('aria-label', t('ui.saveLook'));
+  nameInput.addEventListener('input', () => {
+    lookNameDraft = nameInput.value;
+  });
+  nameInput.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter' && !ev.isComposing && !ev.repeat) onSaveLook();
+  });
+  const saveBtn = chip(t('ui.saveLook'), false, onSaveLook);
+  saveBtn.id = 'look-save';
+  saveRow.append(nameInput, saveBtn);
+  return saveRow;
+}
+
+function lookRecoveryControls(): HTMLElement {
+  const block = el('div', 'restored-block');
+  const message = el('p', 'restored-note', t('lookBackup.incomplete'));
+  message.setAttribute('role', 'alert');
+  const actions = el('div', 'seed-row');
+  const { looks } = lookShelf;
+  if (looks.length) {
+    const label = t('lookBackup.exportReadable').replace('{n}', String(looks.length));
+    const backup = el('button', 'chip', label);
+    backup.type = 'button';
+    backup.id = 'looks-export';
+    backup.addEventListener('click', () => void downloadBackup('looks', looks));
+    actions.append(backup);
+  }
+  const retry = el('button', 'chip', t('ui.retrySave'));
+  retry.type = 'button';
+  retry.id = 'looks-retry';
+  retry.addEventListener('click', () => {
+    lookShelf = loadLookShelf(deviceStorage);
+    renderOptions();
+    vrRig?.refreshPanel();
+    document.getElementById(lookShelf.incomplete ? 'looks-retry' : 'look-name')?.focus();
+  });
+  actions.append(retry);
+  block.append(message, actions);
+  return block;
+}
+
 function renderOptions(): void {
   const box = document.getElementById('options')!;
   const active = document.activeElement;
@@ -1610,39 +1660,25 @@ function renderOptions(): void {
     }
     nodes.push(header);
     nodes.push(lookSummary(outfit));
-    const saveRow = el('div', 'seed-row');
-    const nameInput = el('input', 'seed-input');
-    nameInput.id = 'look-name';
-    nameInput.type = 'text';
-    nameInput.value = lookNameDraft;
-    nameInput.placeholder = t('ui.lookNamePlaceholder');
-    nameInput.setAttribute('aria-label', t('ui.saveLook'));
-    nameInput.addEventListener('input', () => {
-      lookNameDraft = nameInput.value;
-    });
-    nameInput.addEventListener('keydown', (ev) => {
-      if (ev.key === 'Enter' && !ev.isComposing && !ev.repeat) onSaveLook();
-    });
-    const saveBtn = chip(t('ui.saveLook'), false, onSaveLook);
-    saveBtn.id = 'look-save';
-    saveRow.append(nameInput, saveBtn);
-    nodes.push(saveRow);
-    nodes.push(...backupActions('looks'));
+    if (lookShelf.incomplete) nodes.push(lookRecoveryControls());
+    else nodes.push(lookSaveControls(), ...backupActions('looks'));
     if (lookUndo) nodes.push(lookUndoControls(lookUndo));
-    const rows = savedLooks.map((entry, index) => {
+    const rows = lookShelf.looks.map((entry, index) => {
       const row = el('div', 'seed-row saved-look');
       const applyBtn = chip(entry.name, false, () => onApplyLook(entry.id));
       applyBtn.classList.add('look-apply');
       applyBtn.dataset.lookId = entry.id;
-      const replace = replaceLookButton(entry);
-      const remove = deleteButton('look', entry.name, entry.look, () => onDeleteLook(entry));
       const summary = lookSummary(entry.look);
       summary.id = `look-summary-${index}`;
-      for (const button of [applyBtn, replace, remove]) button.setAttribute('aria-describedby', summary.id);
-      row.append(applyBtn, replace, remove, summary);
+      const buttons = [applyBtn];
+      if (!lookShelf.incomplete) {
+        buttons.push(replaceLookButton(entry), deleteButton('look', entry.name, entry.look, () => onDeleteLook(entry)));
+      }
+      for (const button of buttons) button.setAttribute('aria-describedby', summary.id);
+      row.append(...buttons, summary);
       return { row, text: lookSearchText(entry.name, entry.look) };
     });
-    nodes.push(searchResults('look', rows));
+    if (rows.length || !lookShelf.incomplete) nodes.push(searchResults('look', rows));
     if (prevLook && !comparison) {
       nodes.push(el('span', 'group-label', t('ui.prevLook')));
       nodes.push(lookSummary(prevLook));
@@ -2345,7 +2381,7 @@ function backupActions(kind: BackupKind): HTMLElement[] {
     requestedBackup = kind;
     backupFile.click();
   });
-  if (isLooks && !savedLooks.length) return [restore];
+  if (isLooks && !lookShelf.looks.length) return [restore];
   return [backup, restore, el('p', 'llm-note', t(isLooks ? 'lookBackup.note' : 'backup.note'))];
 }
 
@@ -2356,10 +2392,11 @@ backupFile.addEventListener('change', () => {
   if (file) void previewBackup(file, requestedBackup);
 });
 
-async function downloadBackup(kind: BackupKind): Promise<void> {
+async function downloadBackup(kind: BackupKind, readableLooks?: SavedLook[]): Promise<void> {
   if (kind === 'people') flushPendingEdits();
   try {
-    const text = kind === 'people' ? exportPeople(roster) : exportLooks(deviceStorage);
+    const text = kind === 'people' ? exportPeople(roster)
+      : readableLooks ? exportReadableLooks(readableLooks) : exportLooks(deviceStorage);
     if (!text) return showToast(t('ui.looksEmpty'));
     const blob = new Blob([text], { type: 'application/json' });
     const { downloadBlob } = await import('./share');
@@ -2507,7 +2544,7 @@ async function previewBackup(file: File, kind?: BackupKind): Promise<void> {
         if (result.status !== 'saved') {
           return showToast(t(result.status === 'changed' ? 'backup.changed' : 'ui.lookStorageError'), 5000);
         }
-        savedLooks = result.looks;
+        lookShelf = { looks: result.looks, incomplete: false };
         lookUndo = undefined;
         listQueries.look = '';
         renderOptions();
@@ -3106,7 +3143,7 @@ window.addEventListener('storage', (event) => {
     cancelLookReplacement();
     if (deleteDialog.dataset.kind === 'look') deleteDialog.close();
     lookUndo = undefined;
-    savedLooks = loadLooks(deviceStorage);
+    lookShelf = loadLookShelf(deviceStorage);
     if (activeTab === 'looks') renderOptions();
     vrRig?.refreshPanel();
     return;
@@ -3702,7 +3739,7 @@ const bridge: FittingRoomBridge = {
     currentId: roster.currentId,
   }),
   getLineage: () => lineageEvents.map((e) => ({ ...e })),
-  getLooks: () => savedLooks.map((l) => ({ ...l, look: { ...l.look } })),
+  getLooks: () => lookShelf.looks.map((l) => ({ ...l, look: { ...l.look } })),
   getPrevLook: () => (prevLook ? { ...prevLook } : null),
   runCommands: (raw) => {
     const list = Array.isArray(raw)
