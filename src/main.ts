@@ -3461,6 +3461,7 @@ const diagFlushContext = (): { geometries: number; textures: number; programs: n
 
 const clock = new THREE.Clock();
 const gazePos = new THREE.Vector3();
+let roomReady = false;
 const graphics = graphicsRecovery(canvas, () => {
   endCharacterGesture();
   flushPendingEdits();
@@ -3471,7 +3472,9 @@ const graphics = graphicsRecovery(canvas, () => {
   stage.restoreLighting();
 });
 function loop(): void {
-  if (graphics.paused) return;
+  // The opaque loader covers the room. While compileAsync is pending
+  // every garment is visible; only warmUpScene should draw that frame.
+  if (!graphics.shouldRender(roomReady || stage.isPresenting())) return;
   // Diagnostics: renderer.info resets per render() call by default,
   // and the mirror renders the scene again inside the main render,
   // so while recording the counters are reset once per frame here
@@ -3558,7 +3561,7 @@ async function prepareOffline(): Promise<void> {
 // Verification bridge: lets headless checks (and curious users in
 // devtools) drive the app and confirm rendering/export really work.
 interface FittingRoomBridge {
-  ready: boolean;
+  readonly ready: boolean;
   /** Shader/texture warm-up result (warmup.ts); null until it ran. */
   warmup: WarmupStats | null;
   getOutfit(): Outfit;
@@ -3691,7 +3694,7 @@ interface FittingRoomBridge {
   viewVrPanel(): void;
 }
 const bridge: FittingRoomBridge = {
-  ready: false,
+  get ready() { return roomReady; },
   warmup: null,
   getOutfit: () => ({ ...outfit }),
   setOutfit: (partial) => update({ ...outfit, ...partial }),
@@ -3906,6 +3909,8 @@ async function startRoom(ready: Promise<void>): Promise<void> {
         post.castShadow = true;
         extras.add(post);
       }
+      // Apply the subject's orbit target before the first mirror pass.
+      if (!stage.isPresenting()) stage.controls.update();
       bridge.warmup = await warmUpScene(stage.renderer, stage.scene, stage.camera, {
         reveal: garments,
         extras,
@@ -3921,7 +3926,7 @@ async function startRoom(ready: Promise<void>): Promise<void> {
     // The warm frame included hidden garments and temporary accessories.
     stage.invalidateShadows();
     renderOptions();
-    bridge.ready = true;
+    roomReady = true;
     loading.finish();
     // Don't compete with startup for bandwidth while caching the other figure.
     if (import.meta.env.PROD) void prepareOffline();
