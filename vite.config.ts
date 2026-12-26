@@ -1,11 +1,13 @@
 import { defineConfig } from 'vite';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
+import { packTranslations } from './src/i18n';
 
 // Single-page PWA. base './' so the built app also works when opened
 // from a plain static folder or a sub-path, with no server config.
-export default defineConfig({
+export default defineConfig(({ command }) => ({
   base: './',
+  define: command === 'build' ? { __TRANSLATIONS__: JSON.stringify(packTranslations()) } : {},
   plugins: [{
     name: 'offline-shell',
     apply: 'build',
@@ -25,4 +27,4 @@ export default defineConfig({
       });
     },
   }],
-});
+}));

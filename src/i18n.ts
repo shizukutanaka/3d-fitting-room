@@ -2715,7 +2715,28 @@ const ko: Record<I18nKey, string> = {
   'principle.note': '이 앱의 인물은 모두 파라미터로 만들어지는 가상의 성인 캐릭터입니다. 생성은 성인 범위로 제한되도록 설계되어 있으며, 실제 인물을 재현하기 위한 앱이 아닙니다.',
 };
 
-const dicts: Record<Lang, Record<I18nKey, string>> = { ja, en, es, zh, fr, de, pt, ko };
+type Dictionaries = Record<Lang, Record<I18nKey, string>>;
+declare const __TRANSLATIONS__: string;
+
+// Production carries each translation key only once across all eight languages.
+export function packTranslations(): string {
+  const keys = Object.keys(dicts.ja) as I18nKey[];
+  const values = Object.fromEntries(LANGS.map(lang => [
+    lang, keys.map(key => dicts[lang][key]),
+  ]));
+  return JSON.stringify({ keys, values });
+}
+
+function unpack(packed: string): Dictionaries {
+  const { keys, values }: { keys: I18nKey[]; values: Record<Lang, string[]> } = JSON.parse(packed);
+  return Object.fromEntries(LANGS.map(lang => [
+    lang, Object.fromEntries(keys.map((key, i) => [key, values[lang][i]])),
+  ])) as Dictionaries;
+}
+
+const dicts: Dictionaries = typeof __TRANSLATIONS__ === 'undefined'
+  ? { ja, en, es, zh, fr, de, pt, ko }
+  : unpack(__TRANSLATIONS__);
 
 let current: Lang = 'ja';
 
