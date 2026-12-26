@@ -51,8 +51,9 @@ describe('garment wrinkle and hem normal maps (backlog #10)', () => {
     for (let x = 0; x < S; x += 7) expect(at(withHem, x, 10)).toEqual(at(without, x, 10));
   });
 
-  it('wraps hem edges whose UVs lie outside 0..1', () => {
-    expect(garmentNormalData([1.25, -0.25, 1.5, -0.25], 5)).toEqual(garmentNormalData([0.25, 0.75, 0.5, 0.75], 5));
+  it.each([S, 127])('wraps hem edges whose UVs lie outside 0..1 at size %i', (size) => {
+    expect(garmentNormalData([1.25, -0.25, 1.5, -0.25], 5, size))
+      .toEqual(garmentNormalData([0.25, 0.75, 0.5, 0.75], 5, size));
   });
 
   it('finds open edges only, ignoring UV seams', () => {

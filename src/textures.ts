@@ -58,9 +58,27 @@ export interface MapBump {
   bump: THREE.Texture;
 }
 
+// A Three.js clone shares the immutable canvas Source (and the GPU
+// upload for matching sampler settings), but has its own UV transform
+// and flipY. Keep the originals private so no caller changes defaults.
+let woven: MapBump | undefined;
+let leather: MapBump | undefined;
+let ribbed: THREE.Texture | undefined;
+
+function tiled(source: THREE.Texture, repeat: [number, number]): THREE.Texture {
+  const view = source.clone();
+  view.repeat.set(...repeat);
+  return view;
+}
+
 /** Woven cloth: fine cross-hatch threads. Near-white map so the
  *  outfit color tints it; the bump carries the weave relief. */
 export function fabricTextures(repeat: [number, number] = [3, 3]): MapBump {
+  woven ??= drawFabric();
+  return { map: tiled(woven.map, repeat), bump: tiled(woven.bump, repeat) };
+}
+
+function drawFabric(): MapBump {
   const drawMap = (ctx: CanvasRenderingContext2D, size: number) => {
     ctx.fillStyle = '#f4f1ec';
     ctx.fillRect(0, 0, size, size);
@@ -88,8 +106,8 @@ export function fabricTextures(repeat: [number, number] = [3, 3]): MapBump {
     }
   };
   return {
-    map: canvasTexture(256, drawMap, { srgb: true, repeat }),
-    bump: canvasTexture(256, drawBump, { repeat }),
+    map: canvasTexture(256, drawMap, { srgb: true }),
+    bump: canvasTexture(256, drawBump),
   };
 }
 
@@ -148,6 +166,11 @@ export function plasterTexture(): THREE.Texture {
 
 /** Pebbled leather for the bag: cellular bumps. */
 export function leatherTextures(): MapBump {
+  leather ??= drawLeather();
+  return { map: leather.map.clone(), bump: leather.bump.clone() };
+}
+
+function drawLeather(): MapBump {
   const drawBump = (ctx: CanvasRenderingContext2D, size: number) => {
     ctx.fillStyle = '#6f6f6f';
     ctx.fillRect(0, 0, size, size);
@@ -180,7 +203,7 @@ export function leatherTextures(): MapBump {
 
 /** Ribbed knit bump (beanie band, cuffs). */
 export function ribbedBump(repeat: [number, number] = [10, 1]): THREE.Texture {
-  return canvasTexture(
+  ribbed ??= canvasTexture(
     128,
     (ctx, size) => {
       ctx.fillStyle = '#808080';
@@ -192,8 +215,8 @@ export function ribbedBump(repeat: [number, number] = [10, 1]): THREE.Texture {
         ctx.fillRect(x + 4.4, 0, 2.2, size);
       }
     },
-    { repeat },
   );
+  return tiled(ribbed, repeat);
 }
 
 // ---- garment wrinkle and hem normals ----
@@ -220,7 +243,9 @@ const HEM_HALF_WIDTH_PX = 2.2;
  *  tiles, and the same seed always gives the same map. */
 export function garmentNormalData(hemEdges: ArrayLike<number>, seed: number, size = GARMENT_NORMAL_SIZE): Uint8Array<ArrayBuffer> {
   const h = new Float32Array(size * size);
-  const wrap = (i: number) => ((i % size) + size) % size;
+  const mask = size - 1;
+  const powerOfTwo = (size & mask) === 0;
+  const wrap = (i: number) => powerOfTwo ? (i & mask) : ((i % size) + size) % size;
   const rand = rng(seed);
   // Wrinkles: long, narrow ridges and valleys in loose clusters, so
   // some areas stay smooth.
@@ -304,8 +329,13 @@ export function garmentNormalData(hemEdges: ArrayLike<number>, seed: number, siz
       const xR = x === size - 1 ? 0 : x + 1;
       const nx = -(h[row + xR] - h[row + xL]) * invTwoTexel;
       const ny = -(h[rowDn + x] - h[rowUp + x]) * invTwoTexel;
-      const inv = 1 / Math.sqrt(nx * nx + ny * ny + 1);
       const o = (row + x) * 4;
+      if (nx === 0 && ny === 0) {
+        out[o] = out[o + 1] = 128;
+        out[o + 2] = out[o + 3] = 255;
+        continue;
+      }
+      const inv = 1 / Math.sqrt(nx * nx + ny * ny + 1);
       out[o] = Math.round((nx * inv * 0.5 + 0.5) * 255);
       out[o + 1] = Math.round((ny * inv * 0.5 + 0.5) * 255);
       out[o + 2] = Math.round((inv * 0.5 + 0.5) * 255);

@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { applyOutfit, buildWarmupItems } from '../src/items';
 import { ACCESSORIES, DEFAULT_OUTFIT, GLASSES, HATS } from '../src/outfit';
 import type { AccessoryFit, AvatarRig } from '../src/avatar';
+import { fabricTextures, leatherTextures, ribbedBump } from '../src/textures';
 
 function installStubCanvas(): () => void {
   const origDoc = (globalThis as Record<string, unknown>).document;
@@ -80,6 +81,32 @@ describe('accessory GPU resource caching', () => {
 
   afterEach(() => {
     restore();
+  });
+
+  it('paints each fabric once without sharing UV transforms or orientation', () => {
+    const shirt = fabricTextures([14, 14]);
+    const shoes = leatherTextures();
+    const knit = ribbedBump([22, 16]);
+    const first = [shirt.map, shirt.bump, shoes.map, shoes.bump, knit];
+    expect(new Set(first.map((tex) => tex.source)).size).toBe(first.length);
+    for (const tex of first) {
+      tex.flipY = false;
+      tex.offset.set(0.25, 0.5);
+    }
+    const rack = fabricTextures([1.5, 1.5]);
+    const bag = leatherTextures();
+    const second = [rack.map, rack.bump, bag.map, bag.bump, ribbedBump()];
+    second.forEach((tex, i) => {
+      expect(tex).not.toBe(first[i]);
+      expect(tex.source).toBe(first[i].source);
+      expect(tex.flipY).toBe(true);
+      expect(tex.offset.toArray()).toEqual([0, 0]);
+      expect(tex.colorSpace).toBe(first[i].colorSpace);
+    });
+    expect(shirt.map.repeat.toArray()).toEqual([14, 14]);
+    expect(rack.bump.repeat.toArray()).toEqual([1.5, 1.5]);
+    expect(knit.repeat.toArray()).toEqual([22, 16]);
+    expect(second[4].repeat.toArray()).toEqual([10, 1]);
   });
 
   it('reuses identical Material and Texture instances between warmup and repeated outfit switches', () => {
