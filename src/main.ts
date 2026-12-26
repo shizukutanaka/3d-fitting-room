@@ -335,10 +335,11 @@ function warnBeforeLeaving(event: BeforeUnloadEvent): void {
 function renderSaveWarning(): void {
   const status = rosterStore.status;
   saveWarning.hidden = status === 'saved';
-  retrySave.textContent = t(status === 'conflict' ? 'ui.reviewSave' : 'ui.retrySave');
-  if (status === 'conflict') retrySave.setAttribute('aria-haspopup', 'dialog');
+  const review = status === 'conflict' || status === 'partial';
+  retrySave.textContent = t(review ? 'ui.reviewSave' : 'ui.retrySave');
+  if (review) retrySave.setAttribute('aria-haspopup', 'dialog');
   else retrySave.removeAttribute('aria-haspopup');
-  const message = t(status === 'conflict' ? 'ui.saveConflict' : 'ui.notSaved');
+  const message = t(status === 'partial' ? 'ui.partialRoster' : status === 'conflict' ? 'ui.saveConflict' : 'ui.notSaved');
   const label = document.getElementById('save-warning-text')!;
   if (label.textContent !== message) label.textContent = message;
   if (status === 'saved') window.removeEventListener('beforeunload', warnBeforeLeaving);
@@ -360,7 +361,7 @@ function writeRoster(): void {
 }
 
 retrySave.addEventListener('click', () => {
-  if (rosterStore.status === 'conflict') return previewRecovery();
+  if (rosterStore.status === 'conflict' || rosterStore.status === 'partial') return previewRecovery();
   persist();
   if (rosterStore.status === 'saved') showToast(t('ui.saveRecovered'));
   else if (rosterStore.status === 'blocked') showToast(t('ui.notSaved'), 5000);
@@ -2334,7 +2335,10 @@ function backupActions(kind: BackupKind): HTMLElement[] {
   const prefix = isLooks ? 'looks' : 'roster';
   const backup = el('button', 'chip', t(isLooks ? 'lookBackup.export' : 'backup.export'));
   backup.id = prefix + '-export';
-  backup.addEventListener('click', () => void downloadBackup(kind));
+  backup.addEventListener('click', () => {
+    if (!isLooks && rosterStore.status === 'partial') return previewRecovery();
+    void downloadBackup(kind);
+  });
   const restore = el('button', 'chip', t(isLooks ? 'lookBackup.import' : 'backup.import'));
   restore.id = prefix + '-import';
   restore.addEventListener('click', () => {
@@ -2436,7 +2440,7 @@ function confirmBackup(
   const selected = renderBackupItems(items, capacity);
   backupCancel.textContent = t('calib.cancel');
   recoveryExport.hidden = !recovery;
-  recoveryExport.textContent = t('backup.export') + ' (JSON)';
+  recoveryExport.textContent = t(rosterStore.status === 'partial' ? 'backup.exportTab' : 'backup.export') + ' (JSON)';
   backupConfirm.hidden = !commit;
   backupConfirm.textContent = recovery ? t('ui.saveBoth') : title;
   backupConfirm.onclick = () => {
@@ -2455,6 +2459,9 @@ function describePerson(entry: RosterEntry) {
 
 function previewRecovery(): void {
   flushPendingEdits();
+  if (rosterStore.status === 'partial') {
+    return confirmBackup('recovery', t('ui.partialBackup'), roster.entries.map(describePerson));
+  }
   if (rosterStore.status !== 'conflict') return;
   const local = roster;
   const plan = rosterStore.planRecovery(local);
