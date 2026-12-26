@@ -224,6 +224,9 @@ function mergeParts(parts: THREE.Mesh[], root: THREE.Object3D, material: THREE.M
   return new THREE.Mesh(merged!, material);
 }
 
+// The mirror frame belongs in photos but not in the reflection or VR UI layer.
+export const MIRROR_FRAME_LAYER = 4;
+
 // Photo cards, video and look previews all use the central square.
 // Keep its field of view stable even when the stage is taller than wide.
 export function frameFlatCamera(camera: THREE.PerspectiveCamera, width: number, height: number): void {
@@ -293,6 +296,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
   // The main view (and the XR eyes, which inherit this mask) also
   // draws what is kept out of the mirror's reflection pass.
   camera.layers.enable(NO_MIRROR_LAYER);
+  camera.layers.enable(MIRROR_FRAME_LAYER);
 
   // The player rig: in VR the headset pose is expressed in the
   // camera's parent space, so the camera (and, in vr.ts, the
@@ -463,7 +467,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
   // call); layoutMirror() below places and sizes them. The frame
   // lies in the mirror's own plane, so it is never in a reflection.
   const mirrorFrame = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), brass, 4);
-  mirrorFrame.layers.set(NO_MIRROR_LAYER);
+  mirrorFrame.layers.set(MIRROR_FRAME_LAYER);
   scene.add(mirrorFrame);
   const barMatrix = new THREE.Matrix4();
   function setBar(i: number, x: number, y: number, w: number, h: number): void {

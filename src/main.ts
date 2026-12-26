@@ -21,7 +21,7 @@ import {
 import { applyOutfit, buildWarmupItems } from './items';
 import { warmUpScene, type WarmupStats } from './warmup';
 import { createStage } from './scene';
-import { PhotoPreview } from './photo';
+import { PhotoPreview, VrPhoto } from './photo';
 import {
   LANGS,
   LANG_LABELS,
@@ -2767,9 +2767,9 @@ async function composeFlatPhoto(): Promise<{ blob: Blob; description: string }> 
   return { blob, description };
 }
 
-async function exportPhoto(): Promise<void> {
+async function exportPhoto(render = composeFlatPhoto): Promise<boolean | undefined> {
   if (photoDialog.open) return;
-  const pending = preview.capture(composeFlatPhoto);
+  const pending = preview.capture(render);
   if (!pending) return;
   previewButton.disabled = true;
   photoButton.setAttribute('aria-busy', 'true');
@@ -2778,11 +2778,17 @@ async function exportPhoto(): Promise<void> {
     photoImage.alt = description;
     photoThumb.src = photoImage.src = photoDownload.href = url;
     previewButton.hidden = false;
-    photoDownload.click();
+    try {
+      photoDownload.click();
+    } catch {
+      // The preview still has a direct download link.
+    }
     uiSound.play('photo');
     showToast(t('ui.photoReady'));
+    return true;
   } catch {
     showToast(t('ui.photoError'));
+    return false;
   } finally {
     previewButton.disabled = false;
     photoButton.removeAttribute('aria-busy');
@@ -3219,75 +3225,24 @@ function saveCurrentLookFromVr(): I18nKey {
   return status === 'saved' ? 'ui.lookSaved' : status === 'full' ? 'ui.looksFull' : 'ui.lookStorageError';
 }
 
-// The VR photo: the share card, composed from a dedicated
-// camera at the flat home framing (the same angle the flat
-// photo shows), rendered offscreen. While presenting, three.js
-// swaps any render's camera for the XR camera, so for this one
-// render XR is switched off and back on inside the same frame
-// callback — no headset frame is produced in between. The card
-// itself is the ordinary share card (composeShareCardFromImage
-// is the same composition the generated-image card uses), seed
-// embedded and printed as always.
-const VR_PHOTO_W = 600;
-const VR_PHOTO_H = 750;
-const vrPhotoTarget = new THREE.WebGLRenderTarget(VR_PHOTO_W, VR_PHOTO_H);
-const vrPhotoCam = new THREE.PerspectiveCamera(40, VR_PHOTO_W / VR_PHOTO_H, 0.1, 60);
-// Same layers as the main view (the mirror frame is off layer 0).
-vrPhotoCam.layers.mask = stage.camera.layers.mask;
+const vrPhoto = new VrPhoto();
 let vrPhotoRequested = false;
 
-async function composeVrPhotoCard(): Promise<Blob> {
+async function composeVrPhotoCard(): Promise<{ blob: Blob; description: string }> {
   requireGraphics();
   const depicted = outfitOnStage();
-  const h = depicted.character.height;
-  vrPhotoCam.position.set(0, h * 0.76, 3.9);
-  vrPhotoCam.lookAt(0, h * 0.54, 0);
-  vrPhotoCam.updateMatrixWorld();
-  const renderer = stage.renderer;
-  const wasXrEnabled = renderer.xr.enabled;
-  if (stage.isPresenting()) renderer.xr.enabled = false;
-  const prevTarget = renderer.getRenderTarget();
-  renderer.setRenderTarget(vrPhotoTarget);
-  renderer.render(stage.scene, vrPhotoCam);
-  const pixels = new Uint8Array(VR_PHOTO_W * VR_PHOTO_H * 4);
-  renderer.readRenderTargetPixels(vrPhotoTarget, 0, 0, VR_PHOTO_W, VR_PHOTO_H, pixels);
-  renderer.setRenderTarget(prevTarget);
-  if (stage.isPresenting()) renderer.xr.enabled = wasXrEnabled;
+  const frame = vrPhoto.capture(stage.renderer, stage.scene, sessionHeight ?? depicted.character.height);
   requireGraphics();
-
-  // readRenderTargetPixels is bottom-up; flip into a 2D canvas.
-  const c2 = document.createElement('canvas');
-  c2.width = VR_PHOTO_W;
-  c2.height = VR_PHOTO_H;
-  const ctx = c2.getContext('2d');
-  if (!ctx) throw new Error('2d context unavailable');
-  const imgData = ctx.createImageData(VR_PHOTO_W, VR_PHOTO_H);
-  const rowBytes = VR_PHOTO_W * 4;
-  for (let y = 0; y < VR_PHOTO_H; y++) {
-    imgData.data.set(
-      pixels.subarray((VR_PHOTO_H - 1 - y) * rowBytes, (VR_PHOTO_H - y) * rowBytes),
-      y * rowBytes,
-    );
-  }
-  ctx.putImageData(imgData, 0, 0);
-  const img = new Image();
-  await new Promise<void>((resolve, reject) => {
-    img.onload = () => resolve();
-    img.onerror = () => reject(new Error('vr photo image could not be loaded'));
-    img.src = c2.toDataURL('image/png');
-  });
-  const { composeShareCardFromImage } = await import('./share');
-  return composeShareCardFromImage(img, cardOptions(depicted));
+  const options = cardOptions(depicted);
+  const description = lookSummaryText(depicted);
+  const { composeShareCard } = await import('./share');
+  const blob = await composeShareCard(frame, options);
+  return { blob, description };
 }
 
 async function deliverVrPhoto(): Promise<void> {
-  try {
-    const [blob, { downloadBlob }] = await Promise.all([composeVrPhotoCard(), import('./share')]);
-    downloadBlob(blob, '3d-fitting-room.png');
-    showToast(t('ui.saved'));
-  } catch {
-    showToast(t('vr.sessionError'));
-  }
+  const ready = await exportPhoto(composeVrPhotoCard);
+  if (ready !== undefined) vrRig?.showPhotoFeedback(ready);
 }
 
 function takeVrPhoto(): void {
@@ -3865,7 +3820,7 @@ const bridge: FittingRoomBridge = {
   redoEdit,
   vrPress: (actionId) => (vrRig ? vrRig.press(actionId) : false),
   vrPhotoDataURL: async () => {
-    const blob = await composeVrPhotoCard();
+    const { blob } = await composeVrPhotoCard();
     return new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = () => resolve(String(reader.result));

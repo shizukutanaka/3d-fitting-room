@@ -419,8 +419,8 @@ const ROW_GAP = 0.022;
 /** Objects on this layer are drawn by the main camera (and the
  *  XR eyes, which inherit its mask) but not by the mirror's
  *  reflection camera, which stays on layer 0: the reflection pass
- *  shows the person and the room, not the panel, the mirror's own
- *  frame or the controller rays. Layers 1 and 2 are three.js's
+ *  shows the person and the room, not the panel or the
+ *  controller rays. Layers 1 and 2 are three.js's
  *  left/right eye layers. */
 export const NO_MIRROR_LAYER = 3;
 
@@ -903,6 +903,7 @@ export interface VrRig {
   press(actionId: string): boolean;
   /** Rebuild the panel from the host's current state. */
   refreshPanel(): void;
+  showPhotoFeedback(ready: boolean): void;
   /** Per-frame work while presenting: hover raycast and
    *  thumbstick snap turn. A no-op on the flat screen. */
   update(): void;
@@ -1150,6 +1151,11 @@ export function createVrRig(stage: StageLike, host: VrHost): VrRig {
     panel,
     press,
     refreshPanel,
+    showPhotoFeedback(ready) {
+      if (lastAction?.type !== 'photo') return;
+      saveFeedback = ready ? 'vr.photoReady' : 'ui.photoError';
+      refreshPanel();
+    },
     update,
     setDiagLines,
     get lastAction() {

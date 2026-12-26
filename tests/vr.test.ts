@@ -366,6 +366,10 @@ describe('VrPanel redraw memoization', () => {
       panel.refresh({ outfit: { ...DEFAULT_OUTFIT, topColor: '#ffffff' }, looks: [], page: 1, saveFeedback: 'ui.looksFull' });
       expect(clearCount).toBe(5);
       expect(labels).toContain((await import('../src/i18n')).t('ui.looksFull'));
+
+      panel.refresh({ outfit: { ...DEFAULT_OUTFIT, topColor: '#ffffff' }, looks: [], page: 1, saveFeedback: 'vr.photoReady' });
+      expect(clearCount).toBe(6);
+      expect(labels).toContain((await import('../src/i18n')).t('vr.photoReady'));
     } finally {
       setLang('en');
       if (origDoc === undefined) delete (globalThis as Record<string, unknown>).document;
