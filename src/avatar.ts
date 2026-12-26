@@ -1161,14 +1161,18 @@ function posedSurface(meshes: THREE.SkinnedMesh[], frame: THREE.Object3D): Surfa
   const base = new THREE.Vector3();
   const weighted = new THREE.Vector3();
   const transforms: THREE.Matrix4[] = [];
+  let lastSkeleton: THREE.Skeleton | undefined;
   let k = 0;
   for (const m of meshes) {
     toFrame.copy(frame.matrixWorld).invert().multiply(m.matrixWorld);
     // As in SkinnedMesh.applyBoneTransform, but compute each bone matrix
     // once per surface sample instead of once per vertex influence.
-    const { bones, boneInverses } = m.skeleton;
-    for (let j = 0; j < bones.length; j++) {
-      (transforms[j] ??= new THREE.Matrix4()).multiplyMatrices(bones[j].matrixWorld, boneInverses[j]);
+    if (m.skeleton !== lastSkeleton) {
+      lastSkeleton = m.skeleton;
+      const { bones, boneInverses } = lastSkeleton;
+      for (let j = 0; j < bones.length; j++) {
+        (transforms[j] ??= new THREE.Matrix4()).multiplyMatrices(bones[j].matrixWorld, boneInverses[j]);
+      }
     }
     const { skinWeight, skinIndex } = m.geometry.attributes;
     const count = m.geometry.getAttribute('position').count;
@@ -1231,6 +1235,7 @@ function slice(pos: Float32Array, y: number, dy: number, maxX: number, maxZ = In
 interface LoadedFigure {
   id: FigureId;
   group: THREE.Group;
+  skeletons: THREE.Skeleton[];
   bones: Map<string, THREE.Bone>;
   src: SourceJoints;
   joints: Record<'lua' | 'rua' | 'lla' | 'rla' | 'head', Joint>;
@@ -1358,13 +1363,20 @@ function attachSprings(
 
   if (hemBones.length > 0) {
     const hemInverses = hemBones.map((b) => b.matrixWorld.clone().invert());
+    const indices = new Map<THREE.Skeleton, Map<string, number>>();
     for (const [id, mesh] of garments) {
       if (!isFlowingHemGarment(id)) continue;
       const sk = mesh.skeleton;
-      const extendedBones = [...sk.bones, ...hemBones];
-      const extendedInverses = [...sk.boneInverses.map((m) => m.clone()), ...hemInverses.map((m) => m.clone())];
-      const idxMap = new Map<string, number>();
-      extendedBones.forEach((b, idx) => idxMap.set(b.name, idx));
+      let idxMap = indices.get(sk);
+      if (!idxMap) {
+        // Append before the first render. Existing joint indices stay valid
+        // for the body and all garments that don't use the extra joints.
+        sk.bones.push(...hemBones);
+        sk.boneInverses.push(...hemInverses);
+        sk.init();
+        idxMap = new Map(sk.bones.map((bone, idx) => [bone.name, idx]));
+        indices.set(sk, idxMap);
+      }
 
       const pos = mesh.geometry.getAttribute('position');
       const worldPos = new Float32Array(pos.count * 3);
@@ -1379,7 +1391,6 @@ function attachSprings(
       reweightHemVertices(worldPos, skinJoints, skinWeights, hemChains, idxMap, hips[0], hips[2]);
       mesh.geometry.getAttribute('skinIndex').needsUpdate = true;
       mesh.geometry.getAttribute('skinWeight').needsUpdate = true;
-      mesh.bind(new THREE.Skeleton(extendedBones, extendedInverses), mesh.bindMatrix);
     }
   }
 
@@ -1547,6 +1558,7 @@ export function buildAvatar(
       current.eye.dispose();
       for (const mat of current.materials.values()) mat.dispose();
       for (const geo of current.ownedGeometries) geo.dispose();
+      for (const skeleton of current.skeletons) skeleton.dispose();
     }
     current = loaded;
     root.add(loaded.group);
@@ -1559,7 +1571,7 @@ export function buildAvatar(
   function prepare(fig: FigureId, asset: FigureAsset): LoadedFigure {
     // Clone per rig so the export path can build a throwaway rig
     // without disturbing the live one.
-    const group = cloneSkinned(asset.scene);
+    const { group, skeletons } = cloneSkinned(asset.scene);
     group.name = `mannequin-${fig}`;
     group.updateMatrixWorld(true);
     const bones = new Map<string, THREE.Bone>();
@@ -1658,6 +1670,7 @@ export function buildAvatar(
     const loaded: LoadedFigure = {
       id: fig,
       group,
+      skeletons,
       bones,
       src,
       joints: {
@@ -2035,10 +2048,11 @@ function baseMaterial(): THREE.MeshPhysicalMaterial {
   });
 }
 
-/** Deep-clone a glTF scene, re-binding every SkinnedMesh to the cloned
- *  bones (Object3D.clone keeps the original skeleton). */
-function cloneSkinned(src: THREE.Object3D): THREE.Group {
+/** Keep one bone texture per glTF skin, never shared across avatar rigs.
+ *  Object3D.clone keeps the original skeleton, so rebind to cloned bones. */
+function cloneSkinned(src: THREE.Object3D): { group: THREE.Group; skeletons: THREE.Skeleton[] } {
   const map = new Map<THREE.Object3D, THREE.Object3D>();
+  const skins = new Map<THREE.Skeleton, THREE.Skeleton>();
   const clone = src.clone(true);
   const a: THREE.Object3D[] = [];
   const b: THREE.Object3D[] = [];
@@ -2049,8 +2063,13 @@ function cloneSkinned(src: THREE.Object3D): THREE.Group {
     const m = o as THREE.SkinnedMesh;
     if (!m.isSkinnedMesh) return;
     const sk = m.skeleton;
-    const bones = sk.bones.map((bone) => map.get(bone) as THREE.Bone);
-    m.bind(new THREE.Skeleton(bones, sk.boneInverses), m.bindMatrix);
+    let local = skins.get(sk);
+    if (!local) {
+      const bones = sk.bones.map((bone) => map.get(bone) as THREE.Bone);
+      local = new THREE.Skeleton(bones, sk.boneInverses.map((inverse) => inverse.clone()));
+      skins.set(sk, local);
+    }
+    m.bind(local, m.bindMatrix);
   });
-  return clone as THREE.Group;
+  return { group: clone as THREE.Group, skeletons: [...skins.values()] };
 }
