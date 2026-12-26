@@ -182,7 +182,8 @@ globalThis.fetch = (async (input: RequestInfo | URL) => {
   const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
   const m = /\/models\/(.+)$/.exec(url);
   if (!m) return realFetch(input);
-  const buf = readFileSync(new URL(`../public/models/${m[1]}`, import.meta.url));
+  const dir = process.env.BENCH_NEURAL === 'dist' ? 'dist' : 'public';
+  const buf = readFileSync(new URL(`../${dir}/models/${m[1]}`, import.meta.url));
   return new Response(buf, { status: 200 });
 }) as typeof fetch;
 

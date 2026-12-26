@@ -1,0 +1,40 @@
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { coveredByGarments, keepGarmentsOutside } from '../src/avatar';
+import { fnv1a32 } from '../src/genetics';
+import { parseGlb } from '../src/glb';
+
+function pack(layer: Map<string, Uint8Array>) {
+  const flags: Record<string, string> = {};
+  const count = layer.values().next().value?.length;
+  if (!count) throw new Error('Missing garment coverage');
+  for (const [id, mask] of layer) {
+    if (mask.length !== count) throw new Error('Inconsistent coverage for ' + id);
+    const bits = Buffer.alloc(Math.ceil(count / 8));
+    for (let i = 0; i < count; i++) bits[i >> 3] |= mask[i] << (i & 7);
+    flags[id] = bits.toString('base64');
+  }
+  return { count, flags };
+}
+
+/** Only the scene extras change. Retain the original BIN chunk so the
+ * browser can still fit garments once, or recompute coverage if needed. */
+export async function bakeCoverage(source: Buffer): Promise<Buffer> {
+  const glb = parseGlb(source);
+  if (!glb) throw new Error('Invalid mannequin GLB');
+  const { scene } = await new GLTFLoader().parseAsync(new Uint8Array(source).buffer, '');
+  keepGarmentsOutside(scene);
+  const cover = coveredByGarments(scene);
+  const masks = { body: pack(cover.body), base: pack(cover.base) };
+  const scenes = glb.json.scenes as { extras?: Record<string, unknown> }[];
+  const target = scenes[Number(glb.json.scene ?? 0)];
+  target.extras ??= {};
+  target.extras.garmentCoverageV1 = { masks, checksum: fnv1a32(JSON.stringify(masks)) };
+
+  const json = Buffer.from(JSON.stringify(glb.json));
+  const padding = Buffer.alloc((4 - json.length % 4) % 4, 0x20);
+  const bin = source.subarray(20 + source.readUInt32LE(12));
+  const output = Buffer.concat([source.subarray(0, 20), json, padding, bin]);
+  output.writeUInt32LE(output.length, 8);
+  output.writeUInt32LE(json.length + padding.length, 12);
+  return output;
+}
