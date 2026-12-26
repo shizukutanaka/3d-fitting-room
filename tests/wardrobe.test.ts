@@ -728,6 +728,27 @@ describe('wardrobe on the skinned mannequin (GLB garments, bone calibration)', {
     expect(unmasked.index!.array).toEqual(full);
   });
 
+  it.each(['a', 'b'] as const)('seeds sort bounds for all live meshes on %s, including hidden clothes', async (figure) => {
+    const rig = buildAvatar(DEFAULT_CHARACTER, figure);
+    await rig.ready;
+    let hidden = 0;
+    rig.root.traverse((mesh) => {
+      if (!(mesh instanceof THREE.SkinnedMesh)) return;
+      if (!mesh.visible) hidden++;
+      expect(mesh.frustumCulled).toBe(false);
+      expect(mesh.boundingSphere).toBeInstanceOf(THREE.Sphere);
+      expect(mesh.boundingSphere).not.toBe(mesh.geometry.boundingSphere);
+      expect(mesh.boundingSphere.center).toEqual(mesh.geometry.boundingSphere!.center);
+    });
+    expect(hidden).toBeGreaterThan(0);
+
+    const exported = buildAvatar(DEFAULT_CHARACTER, figure, 'standard', false);
+    await exported.ready;
+    exported.root.traverse((mesh) => {
+      if (mesh instanceof THREE.SkinnedMesh) expect(mesh.boundingSphere).toBeNull();
+    });
+  });
+
   it.each(['a', 'b'] as const)('shares one skin across figure %s without extending the cached export skin', async (figure) => {
     const rig = buildAvatar(DEFAULT_CHARACTER, figure);
     await rig.ready;
