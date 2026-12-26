@@ -33,14 +33,9 @@ export interface WarmupRenderer {
   initTexture(texture: THREE.Texture): void;
   compileAsync(scene: THREE.Object3D, camera: THREE.Camera): Promise<unknown>;
   render(scene: THREE.Object3D, camera: THREE.Camera): void;
-  /** With shadowMap.autoUpdate off (scene.ts), each warm frame
+  /** With shadowMap.autoUpdate off (scene.ts), the warm frame
    *  requests a shadow pass so the depth programs are compiled. */
   shadowMap?: { needsUpdate: boolean };
-}
-
-function renderWarm(renderer: WarmupRenderer, scene: THREE.Object3D, camera: THREE.Camera): void {
-  if (renderer.shadowMap) renderer.shadowMap.needsUpdate = true;
-  renderer.render(scene, camera);
 }
 
 export interface WarmupOptions {
@@ -75,65 +70,27 @@ export function materialTextures(material: THREE.Material, into: Set<THREE.Textu
   }
 }
 
-/** What decides which depth-pass program a shadow caster needs. */
-export function depthVariantKey(mesh: THREE.Mesh): string {
-  const mat = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as THREE.MeshStandardMaterial;
-  const morphs = mesh.geometry?.morphAttributes ?? {};
-  return [
-    (mesh as THREE.SkinnedMesh).isSkinnedMesh === true ? 's' : '-',
-    Object.keys(morphs).length > 0 ? 'm' : '-',
-    mat.shadowSide ?? mat.side,
-    mat.map ? 'uv' : '-',
-    mat.alphaTest > 0 ? 'a' : '-',
-  ].join('|');
-}
-
-/** Compile every depth-pass (shadow) program variant.
- *
- *  three.js draws all shadow casters with one shared depth
- *  material, copying side and map from each caster's own material
- *  but re-selecting the program only when the kind of object
- *  changes (skinned / morphed / static). Which variants a normal
- *  frame compiles therefore depends on the order casters happen to
- *  be drawn in — and so on the outfit worn at load. Here each kind
- *  of caster is drawn on its own, right after a caster of the other
- *  kind, which forces the selection for exactly its variant. With
- *  everything else hidden these frames cost next to nothing. */
-export function warmDepthVariants(renderer: WarmupRenderer, scene: THREE.Object3D, camera: THREE.Camera): number {
-  const meshes: THREE.Mesh[] = [];
-  const hidden: THREE.Object3D[] = [];
-  scene.traverseVisible((obj) => {
-    if ((obj as THREE.Mesh).isMesh !== true) return;
-    hidden.push(obj);
-    if (obj.castShadow) meshes.push(obj as THREE.Mesh);
-  });
-  // All casters of a variant are drawn together: any single one
-  // might be outside the light's frustum and never reach the pass.
-  const variants = new Map<string, THREE.Mesh[]>();
-  for (const m of meshes) {
-    const key = depthVariantKey(m);
-    const group = variants.get(key);
-    if (group) group.push(m);
-    else variants.set(key, [m]);
-  }
-  const skinned = meshes.find((m) => (m as THREE.SkinnedMesh).isSkinnedMesh === true);
-  const fixed = meshes.find((m) => (m as THREE.SkinnedMesh).isSkinnedMesh !== true);
-  if (!skinned || !fixed) return 0;
-  for (const o of hidden) o.visible = false;
+/** Three.js reuses a depth material across casters. Changing only the
+ *  side or map does not force a program lookup, so the outfit and draw
+ *  order can otherwise leave variants cold. Request a fresh lookup for
+ *  each shadow draw in the one warm frame, not during normal rendering. */
+function renderWarm(renderer: WarmupRenderer, scene: THREE.Object3D, camera: THREE.Camera): void {
+  const hooks = new Map<THREE.Object3D, THREE.Object3D['onBeforeShadow']>();
   try {
-    for (const group of variants.values()) {
-      const other = (group[0] as THREE.SkinnedMesh).isSkinnedMesh === true ? fixed : skinned;
-      other.visible = true;
-      renderWarm(renderer, scene, camera);
-      other.visible = false;
-      for (const m of group) m.visible = true;
-      renderWarm(renderer, scene, camera);
-      for (const m of group) m.visible = false;
-    }
+    scene.traverseVisible((obj) => {
+      if (!obj.castShadow || !(obj instanceof THREE.Mesh)) return;
+      const before = obj.onBeforeShadow;
+      hooks.set(obj, before);
+      obj.onBeforeShadow = function (gl, scene, camera, shadowCamera, geometry, depthMaterial, group) {
+        before.call(this, gl, scene, camera, shadowCamera, geometry, depthMaterial, group);
+        depthMaterial.needsUpdate = true;
+      };
+    });
+    if (renderer.shadowMap) renderer.shadowMap.needsUpdate = true;
+    renderer.render(scene, camera);
   } finally {
-    for (const o of hidden) o.visible = true;
+    for (const [obj, before] of hooks) obj.onBeforeShadow = before;
   }
-  return variants.size;
 }
 
 export async function warmUpScene(
@@ -182,7 +139,6 @@ export async function warmUpScene(
       clearTimeout(timer);
     }
     renderWarm(renderer, scene, camera);
-    warmDepthVariants(renderer, scene, camera);
   } finally {
     options.reveal.forEach((o, i) => {
       o.visible = wasVisible[i];
