@@ -539,6 +539,13 @@ const PART_EXTRA: [RegExp, number][] = [
 ];
 const MAX_CLEARANCE = 0.01;
 
+// Pack three signed 10-bit cells for human-scale models. Keep out-of-range
+// coordinates distinct instead of wrapping them onto the opposite side.
+function cellKey(x: number, y: number, z: number): number | string {
+  if (x < -512 || x >= 512 || y < -512 || y >= 512 || z < -512 || z >= 512) return `${x},${y},${z}`;
+  return (x * 1024 + y) * 1024 + z;
+}
+
 /** The pipeline smooths each garment after cutting it from the body,
  *  which pulls convex areas (hips, shoulders, toes) inside the skin.
  *  Push every garment vertex back out along the nearest body normal
@@ -547,7 +554,7 @@ const MAX_CLEARANCE = 0.01;
 export function keepGarmentsOutside(scene: THREE.Object3D): Map<string, GarmentFitField> {
   scene.updateMatrixWorld(true);
   const CELL = 0.04;
-  const grid = new Map<string, number[]>();
+  const grid = new Map<number | string, number[]>();
   const bp: number[] = [];
   const bn: number[] = [];
   const bx: number[] = [];
@@ -602,7 +609,7 @@ export function keepGarmentsOutside(scene: THREE.Object3D): Map<string, GarmentF
         bw[wStart + defaultPartIdx] = 1;
       }
       bx.push(x);
-      const key = `${Math.floor(v.x / CELL)},${Math.floor(v.y / CELL)},${Math.floor(v.z / CELL)}`;
+      const key = cellKey(Math.floor(v.x / CELL), Math.floor(v.y / CELL), Math.floor(v.z / CELL));
       const cell = grid.get(key);
       if (cell) cell.push(k);
       else grid.set(key, [k]);
@@ -620,13 +627,13 @@ export function keepGarmentsOutside(scene: THREE.Object3D): Map<string, GarmentF
   const cellOf = (x: number, y: number, z: number) => [Math.floor(x / CELL), Math.floor(y / CELL), Math.floor(z / CELL)];
   // The opaque base layer's thickness per cell, so the layers above it can
   // be ordered: base < top drawn in under an outer layer < outer layer.
-  const baseGap = new Map<string, number>();
+  const baseGap = new Map<number | string, number>();
   const baseAround = (x: number, y: number, z: number) => {
     const [cx, cy, cz] = cellOf(x, y, z);
     let g = 0;
     for (let dx = -1; dx <= 1; dx++)
       for (let dy = -1; dy <= 1; dy++)
-        for (let dz = -1; dz <= 1; dz++) g = Math.max(g, baseGap.get(`${cx + dx},${cy + dy},${cz + dz}`) ?? 0);
+        for (let dz = -1; dz <= 1; dz++) g = Math.max(g, baseGap.get(cellKey(cx + dx, cy + dy, cz + dz)) ?? 0);
     return g;
   };
   garments.sort(([, a], [, b]) => Number(b === 'base') - Number(a === 'base'));
@@ -669,7 +676,7 @@ export function keepGarmentsOutside(scene: THREE.Object3D): Map<string, GarmentF
         for (let dx = -1; dx <= 1; dx++)
           for (let dy = -1; dy <= 1; dy++)
             for (let dz = -1; dz <= 1; dz++) {
-              const cell = grid.get(`${px + dx},${py + dy},${pz + dz}`);
+              const cell = grid.get(cellKey(px + dx, py + dy, pz + dz));
               if (!cell) continue;
               for (const k of cell) {
                 const ex = v.x - bp[3 * k];
@@ -690,9 +697,8 @@ export function keepGarmentsOutside(scene: THREE.Object3D): Map<string, GarmentF
         // Legwear clears the base layer's leg hems too; higher up it
         // stays close, under the hem of the top.
         const overBase = isOuter ? OUTER_OVER_BASE : bottom && bx[bi] >= LEG_EXTRA / 2 ? UNDER_OVER_BASE : -Infinity;
-        const clear = clothes
-          ? Math.max(Math.min(garmentClearance(id) + bx[bi], MAX_CLEARANCE), baseAround(v.x, v.y, v.z) + overBase + bx[bi])
-          : garmentClearance(id);
+        let clear = clothes ? Math.min(garmentClearance(id) + bx[bi], MAX_CLEARANCE) : garmentClearance(id);
+        if (overBase !== -Infinity) clear = Math.max(clear, baseAround(v.x, v.y, v.z) + overBase + bx[bi]);
         minClear = clear;
         if (gap >= clear) break;
         const push = clear - gap;
@@ -717,7 +723,7 @@ export function keepGarmentsOutside(scene: THREE.Object3D): Map<string, GarmentF
       }
       if (bi < 0) continue;
       if (isBase) {
-        const key = `${cx},${cy},${cz}`;
+        const key = cellKey(cx, cy, cz);
         baseGap.set(key, Math.max(baseGap.get(key) ?? 0, gap));
       }
       const target = under ? baseAround(v.x, v.y, v.z) + UNDER_OVER_BASE : Infinity;
@@ -820,6 +826,9 @@ export function coveredByGarments(scene: THREE.Object3D): CoverMap {
   const n = new THREE.Vector3();
   const nm = new THREE.Matrix3();
   const ray = new THREE.Ray();
+  const end = new THREE.Vector3();
+  const min = new THREE.Vector3();
+  const max = new THREE.Vector3();
   const hit = new THREE.Vector3();
   const [a, b, c] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
   for (const [id, g] of garments) {
@@ -846,7 +855,7 @@ export function coveredByGarments(scene: THREE.Object3D): CoverMap {
     }
     // Triangles by grid cell, and the vertices on an open edge
     // (an edge used by one triangle only).
-    const tris = new Map<string, number[]>();
+    const tris = new Map<number | string, number[]>();
     const edges = new Map<number, number>();
     for (let f = 0; f < index.count; f += 3) {
       const lo = [Infinity, Infinity, Infinity];
@@ -864,7 +873,7 @@ export function coveredByGarments(scene: THREE.Object3D): CoverMap {
       for (let x = cell(lo[0]); x <= cell(hi[0]); x++)
         for (let y = cell(lo[1]); y <= cell(hi[1]); y++)
           for (let z = cell(lo[2]); z <= cell(hi[2]); z++) {
-            const key = `${x},${y},${z}`;
+            const key = cellKey(x, y, z);
             const list = tris.get(key);
             if (list) list.push(f);
             else tris.set(key, [f]);
@@ -881,23 +890,29 @@ export function coveredByGarments(scene: THREE.Object3D): CoverMap {
       if (!nor || !si || !sw) continue;
       nm.getNormalMatrix(t.matrixWorld);
       const flag = new Uint8Array(pos.count);
+      const seen = new Uint32Array(index.count / 3);
+      const bones = new Int32Array(4);
       for (let i = 0; i < pos.count; i++) {
         v.fromBufferAttribute(pos, i).applyMatrix4(t.matrixWorld);
         n.fromBufferAttribute(nor, i).applyMatrix3(nm).normalize();
-        const mine = (bn: number) => [0, 1, 2, 3].some((k) => si.getComponent(i, k) === bn && sw.getComponent(i, k) > 0.2);
+        for (let k = 0; k < 4; k++) bones[k] = sw.getComponent(i, k) > 0.2 ? si.getComponent(i, k) : -1;
         // Start under the surface, so a vertex that pokes through
         // the garment still counts as under it.
         ray.origin.copy(v).addScaledVector(n, -COVER_DEPTH);
         ray.direction.copy(n);
-        const seen = new Set<number>();
-        search: for (let x = -1; x <= 1; x++)
-          for (let y = -1; y <= 1; y++)
-            for (let z = -1; z <= 1; z++)
-              for (const f of tris.get(`${cell(v.x) + x},${cell(v.y) + y},${cell(v.z) + z}`) ?? []) {
-                if (seen.has(f)) continue;
-                seen.add(f);
-                const [p, q, r] = [index.getX(f), index.getX(f + 1), index.getX(f + 2)];
-                if (!mine(bone[p]) && !mine(bone[q]) && !mine(bone[r])) continue;
+        // A hit must share a grid cell with the finite ray segment's
+        // bounding box. Triangles can span cells: test each once per vertex.
+        ray.at(COVER_REACH, end);
+        min.copy(ray.origin).min(end);
+        max.copy(ray.origin).max(end);
+        search: for (let x = cell(min.x); x <= cell(max.x); x++)
+          for (let y = cell(min.y); y <= cell(max.y); y++)
+            for (let z = cell(min.z); z <= cell(max.z); z++)
+              for (const f of tris.get(cellKey(x, y, z)) ?? []) {
+                if (seen[f / 3] === i + 1) continue;
+                seen[f / 3] = i + 1;
+                const p = index.getX(f), q = index.getX(f + 1), r = index.getX(f + 2);
+                if (!bones.includes(bone[p]) && !bones.includes(bone[q]) && !bones.includes(bone[r])) continue;
                 a.fromArray(world, 3 * p);
                 b.fromArray(world, 3 * q);
                 c.fromArray(world, 3 * r);
@@ -1405,6 +1420,7 @@ export function buildAvatar(
     setCharacter(next) {
       character = next;
       applyCharacter();
+      if (current) rig.onMount?.();
     },
     setBody(fig, nextLeg) {
       leg = nextLeg;
@@ -1412,6 +1428,7 @@ export function buildAvatar(
       figure = fig;
       if (current && current.id === fig) {
         applyCharacter();
+        rig.onMount?.();
         rig.ready = Promise.resolve();
       } else {
         rig.ready = mount(fig);
@@ -1741,7 +1758,6 @@ export function buildAvatar(
     applyHeels();
     root.updateMatrixWorld(true);
     f.springs?.reset();
-    rig.onMount?.();
   }
 
   /** Shift clothing vertices along body normals in proportion to

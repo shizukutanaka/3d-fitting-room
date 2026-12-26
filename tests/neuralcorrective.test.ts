@@ -190,11 +190,14 @@ const { buildAvatar } = await import('../src/avatar');
 const { applyOutfit } = await import('../src/items');
 
 describe('live avatar neural corrective integration', { timeout: 30000 }, () => {
-  it.runIf(process.env.BENCH_NEURAL)('measures tick cost without rendering', async () => {
+  it.runIf(process.env.BENCH_NEURAL)('measures avatar preparation and tick cost without rendering', async () => {
+    const median = (times: number[]) => times.sort((a, b) => a - b)[Math.floor(times.length / 2)];
     for (const figure of ['a', 'b'] as const) {
+      const firstLoad = performance.now();
       const rig = buildAvatar(DEFAULT_OUTFIT.character, figure);
       applyOutfit(rig, { ...DEFAULT_OUTFIT, outerStyle: 'jacket' });
       await rig.ready;
+      console.log(figure, 'first load ms', performance.now() - firstLoad);
       const times: number[] = [];
       for (let i = 0; i < 8; i++) {
         const start = performance.now();
@@ -204,7 +207,20 @@ describe('live avatar neural corrective integration', { timeout: 30000 }, () => 
         }
         if (i > 0) times.push((performance.now() - start) / 240);
       }
-      console.log(figure, 'median ms/tick', times.sort((a, b) => a - b)[3]);
+      console.log(figure, 'median ms/tick', median(times));
+      const remounts: number[] = [];
+      const edits: number[] = [];
+      for (let i = 0; i < 7; i++) {
+        const start = performance.now();
+        const next = buildAvatar(DEFAULT_OUTFIT.character, figure);
+        applyOutfit(next, { ...DEFAULT_OUTFIT, outerStyle: 'jacket' });
+        await next.ready;
+        const mounted = performance.now();
+        remounts.push(mounted - start);
+        for (let j = 0; j < 20; j++) next.setCharacter({ ...DEFAULT_CHARACTER, build: 1 + j / 100 });
+        edits.push((performance.now() - mounted) / 20);
+      }
+      console.log(figure, 'median ms/remount', median(remounts), 'ms/edit', median(edits));
     }
   });
 

@@ -463,6 +463,7 @@ function clearAnchor(anchor: THREE.Group): void {
 function applyAccessory(rig: AvatarRig, outfit: Outfit): void {
   clearAnchor(rig.neckAnchor);
   clearAnchor(rig.bagAnchor);
+  if (outfit.accessory === 'none') return;
   const acc = buildAccessory(outfit.accessory, rig.fit());
   if (acc) (acc.anchor === 'neck' ? rig.neckAnchor : rig.bagAnchor).add(acc.group);
 }
