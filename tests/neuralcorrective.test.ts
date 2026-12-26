@@ -119,6 +119,19 @@ describe('neural corrective displacement fields', () => {
     expect(b.positions).toEqual(rest);
   });
 
+  it('blends normalized weights by bone role in different joint orders', () => {
+    const { mesh } = elbowRig();
+    const { mesh: mixed } = elbowRig();
+    const [upper, lower] = mixed.skeleton.bones;
+    mixed.bind(new THREE.Skeleton([lower, new THREE.Bone(), upper]));
+    mixed.geometry.setAttribute('skinIndex', new THREE.Uint16BufferAttribute([0, 1, 2, 1, 1, 1, 1, 1], 4));
+    mixed.geometry.setAttribute('skinWeight', new THREE.Uint8BufferAttribute([120, 55, 80, 0, 255, 0, 0, 0], 4, true));
+    const rt = createNeuralCorrectiveRuntime([mesh, mixed], new Map([[upper.name, upper], [lower.name, lower]]));
+    const [full] = rt.channelDisplacement(0, 'leftElbow', 0);
+    expect(full).toBeGreaterThan(0);
+    expect(rt.channelDisplacement(1, 'leftElbow', 0)[0]).toBeCloseTo(full * (120 + 0.7 * 80) / 255, 8);
+  });
+
   it('builds localized elbow displacement on a skinned test mesh', () => {
     const { rt, positions } = elbowRig();
     const near = rt.channelDisplacement(0, 'leftElbow', 0);

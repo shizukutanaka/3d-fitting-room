@@ -300,15 +300,15 @@ export interface NeuralCorrectiveRuntime {
   channelDisplacement(meshIndex: number, outputName: string, vertexIndex: number): [number, number, number];
 }
 
-function boneWeightSets(mesh: THREE.SkinnedMesh, def: ChannelDef): { distal: Set<number>; proximal: Set<number> } {
-  const indices = new Map<string, number>();
-  mesh.skeleton.bones.forEach((bone, index) => indices.set(bone.name, index));
-  const pick = (names: readonly string[]) =>
-    new Set(names.map((name) => indices.get(name)).filter((index): index is number => index !== undefined));
-  return { distal: pick(def.distalBones), proximal: pick(def.proximalBones) };
-}
+const DISTAL = 1;
+const PROXIMAL = 2;
 
-function buildChannel(mesh: THREE.SkinnedMesh, def: ChannelDef, bonePositions: ReadonlyMap<string, THREE.Vector3>): SparseChannel | undefined {
+function buildChannel(
+  mesh: THREE.SkinnedMesh,
+  def: ChannelDef,
+  bonePositions: ReadonlyMap<string, THREE.Vector3>,
+  indices: ReadonlyMap<string, number>,
+): SparseChannel | undefined {
   const center = bonePositions.get(def.centerBone);
   const axisStart = bonePositions.get(def.axisStartBone);
   const axisEnd = bonePositions.get(def.axisEndBone);
@@ -321,8 +321,17 @@ function buildChannel(mesh: THREE.SkinnedMesh, def: ChannelDef, bonePositions: R
   const normal = mesh.geometry.getAttribute('normal') as THREE.BufferAttribute | undefined;
   const skinIndex = mesh.geometry.getAttribute('skinIndex') as THREE.BufferAttribute | undefined;
   const skinWeight = mesh.geometry.getAttribute('skinWeight') as THREE.BufferAttribute | undefined;
-  const weightSets = boneWeightSets(mesh, def);
   if (!skinIndex || !skinWeight) return;
+  // Look up the joint's role before reading and normalizing its weight.
+  const roles = new Uint8Array(mesh.skeleton.bones.length);
+  for (const name of def.distalBones) {
+    const index = indices.get(name);
+    if (index !== undefined) roles[index] |= DISTAL;
+  }
+  for (const name of def.proximalBones) {
+    const index = indices.get(name);
+    if (index !== undefined) roles[index] |= PROXIMAL;
+  }
   const offsets: number[] = [];
   const deltas: number[] = [];
   let peak = 0;
@@ -336,11 +345,12 @@ function buildChannel(mesh: THREE.SkinnedMesh, def: ChannelDef, bonePositions: R
     let distal = 0;
     let proximal = 0;
     for (let k = 0; k < 4; k++) {
-      const boneIndex = skinIndex.getComponent(i, k);
+      const role = roles[skinIndex.getComponent(i, k)];
+      if (!role) continue;
       const weight = skinWeight.getComponent(i, k);
       if (weight <= 0) continue;
-      if (weightSets.distal.has(boneIndex)) distal += weight;
-      if (weightSets.proximal.has(boneIndex)) proximal += weight;
+      if (role & DISTAL) distal += weight;
+      if (role & PROXIMAL) proximal += weight;
     }
     const influence = clamp(distal + proximal * def.proximalScale, 0, 1);
     if (influence < 0.015) continue;
@@ -389,10 +399,11 @@ function buildNeuralCorrectiveFields(
   }
   return meshes.map((mesh) => {
     const channels: (SparseChannel | undefined)[] = [];
+    const indices = new Map(mesh.skeleton?.bones.map((bone, index) => [bone.name, index]));
     for (const def of CHANNEL_DEFS) {
       const index = outputIndex.get(def.output);
       if (index === undefined) continue;
-      channels[index] = buildChannel(mesh, def, bonePositions);
+      channels[index] = buildChannel(mesh, def, bonePositions, indices);
     }
     return { channels, ranges: correctiveRanges(mesh.geometry.attributes.position.count, channels) };
   });

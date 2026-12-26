@@ -661,6 +661,25 @@ export function keepGarmentsOutside(scene: THREE.Object3D): Map<string, GarmentF
     neighbours.set(key, indices);
     return indices;
   }
+  // Keep the hot search separate from garment setup so the first fit
+  // can optimize it. Equal distances retain the first candidate's normal.
+  function nearest({ x, y, z }: THREE.Vector3): number {
+    const indices = candidates(cellOf(x), cellOf(y), cellOf(z));
+    let best = Infinity;
+    let bi = -1;
+    for (let i = 0; i < indices.length; i++) {
+      const k = indices[i];
+      const ex = x - bp[3 * k];
+      const ey = y - bp[3 * k + 1];
+      const ez = z - bp[3 * k + 2];
+      const d = ex * ex + ey * ey + ez * ez;
+      if (d < best) {
+        best = d;
+        bi = k;
+      }
+    }
+    return bi;
+  }
   // The opaque base layer's thickness per cell, so the layers above it can
   // be ordered: base < top drawn in under an outer layer < outer layer.
   const baseGap = new Map<number | string, number>();
@@ -713,18 +732,7 @@ export function keepGarmentsOutside(scene: THREE.Object3D): Map<string, GarmentF
       let minClear = 0;
       // A push can bring another body vertex nearest: look again.
       for (let pass = 0; pass < 3; pass++) {
-        let best = Infinity;
-        bi = -1;
-        for (const k of candidates(cellOf(v.x), cellOf(v.y), cellOf(v.z))) {
-          const ex = v.x - bp[3 * k];
-          const ey = v.y - bp[3 * k + 1];
-          const ez = v.z - bp[3 * k + 2];
-          const d = ex * ex + ey * ey + ez * ez;
-          if (d < best) {
-            best = d;
-            bi = k;
-          }
-        }
+        bi = nearest(v);
         if (bi < 0) break;
         nx = bn[3 * bi];
         ny = bn[3 * bi + 1];
