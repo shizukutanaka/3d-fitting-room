@@ -10,7 +10,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 import { mergeParts } from './mergeParts';
-import { blobShadowTexture, fabricTextures, plasterTexture, woodFloorTexture } from './textures';
+import { blobShadowTexture, fabricTextures, neutralMap, plasterTexture, woodFloorTexture } from './textures';
 import { NO_MIRROR_LAYER, XR_QUALITY_STEPS, XR_VIEWPORT_SCALE_MIN, nextXrQualityLevelAfterScale, nextXrViewportScale, xrStartLevel } from './vr';
 import { MotionGate } from './shadowgate';
 
@@ -540,6 +540,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
     new THREE.CylinderGeometry(1.05, 1.14, 0.12, 56),
     new THREE.MeshPhysicalMaterial({
       color: '#e9e3d7',
+      map: neutralMap, // Same clearcoat program as the wood floor.
       roughness: 0.22,
       clearcoat: 0.3,
       clearcoatRoughness: 0.25,

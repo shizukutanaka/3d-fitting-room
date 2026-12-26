@@ -54,7 +54,7 @@ import {
   type SpringBoneRuntime,
   type Vec3Tuple,
 } from './springbone';
-import { fabricTextures, garmentNormalTexture, leatherTextures, ribbedBump, roughnessVariationTexture } from './textures';
+import { fabricTextures, garmentNormalTexture, leatherTextures, neutralMap, ribbedBump, roughnessVariationTexture } from './textures';
 
 export type FigureId = 'a' | 'b';
 export const FIGURES: readonly FigureId[] = ['a', 'b'];
@@ -311,7 +311,7 @@ function garmentMaterialBase(
   return new THREE.MeshPhysicalMaterial({
     name,
     color: '#ffffff',
-    map: maps.map ?? null,
+    map: maps.map ?? neutralMap,
     bumpMap: maps.bump,
     bumpScale: spec.bump,
     roughness: spec.roughness,
@@ -2084,6 +2084,9 @@ function baseMaterial(): THREE.MeshPhysicalMaterial {
   return new THREE.MeshPhysicalMaterial({
     name: 'base',
     color: BASE_COLOR,
+    // Share the sneaker program without adding a pattern to the base.
+    map: neutralMap,
+    roughnessMap: neutralMap,
     bumpMap: maps.bump,
     bumpScale: 0.2,
     roughness: 0.78,

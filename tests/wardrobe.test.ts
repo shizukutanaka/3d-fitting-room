@@ -400,6 +400,26 @@ describe('wardrobe on the skinned mannequin (GLB garments, bone calibration)', {
     for (const [, key] of garments) expect(key).not.toBe('skin-wrap');
   });
 
+  it.each(['a', 'b'] as const)('shares a neutral texel for plain colour and roughness on figure %s', async (figure) => {
+    const rig = buildAvatar(DEFAULT_CHARACTER, figure);
+    await rig.ready;
+    const material = (id: string) =>
+      (rig.root.getObjectByName(`G_${id}`) as THREE.SkinnedMesh).material as THREE.MeshPhysicalMaterial;
+    const base = material('base');
+    const cardigan = material('cardigan');
+    const white = base.map as THREE.DataTexture;
+    expect(white).toBeInstanceOf(THREE.DataTexture);
+    expect(white.image).toMatchObject({ width: 1, height: 1 });
+    expect(white.image.data).toEqual(new Uint8Array([255, 255, 255, 255]));
+    expect(white.version).toBeGreaterThan(0);
+    expect(base.roughnessMap).toBe(white);
+    expect(cardigan.map).toBe(white);
+    expect(cardigan.roughnessMap).toBe(material('coat').roughnessMap);
+    expect(cardigan.roughnessMap).not.toBe(white);
+    expect(material('sneakers').map).not.toBe(white);
+    expect(material('coat').map).not.toBe(white);
+  });
+
   it('garments carry a wrinkle and hem normal map without gaining triangles; footwear and the base layer have none', async () => {
     const { rig } = await dressed({ ...DEFAULT_OUTFIT, topStyle: 'tee', outerStyle: 'jacket' });
     const glb = readFileSync('public/models/mannequin-a.glb');
