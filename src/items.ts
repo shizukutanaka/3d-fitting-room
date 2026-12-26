@@ -496,7 +496,7 @@ export function buildWarmupItems(rig: AvatarRig): THREE.Group {
  *  for any state change. A dress is a one-piece, so bottoms are not
  *  shown under it (the selection is kept); the base layer is part of
  *  the mannequin and is never removed (J-10). */
-export function applyOutfit(rig: AvatarRig, outfit: Outfit): void {
+export function applyOutfit(rig: AvatarRig, outfit: Outfit, shownCharacter?: Outfit['character']): void {
   rig.setGarments({
     top: outfit.topStyle,
     topColor: outfit.topColor,
@@ -506,7 +506,7 @@ export function applyOutfit(rig: AvatarRig, outfit: Outfit): void {
     bottomColor: outfit.bottomColor,
     shoes: outfit.shoeStyle,
     shoeColor: outfit.shoeColor,
-  });
+  }, shownCharacter);
 
   clearAnchor(rig.hatAnchor);
   const hat = buildHat(outfit.hat);

@@ -200,6 +200,67 @@ describe('wardrobe on the skinned mannequin (GLB garments, bone calibration)', {
     expect(fit).toHaveBeenCalledTimes(3);
   });
 
+  it('fits only the incoming accessory after a combined character and wardrobe change', async () => {
+    const rig = buildAvatar(DEFAULT_CHARACTER);
+    applyOutfit(rig, { ...DEFAULT_OUTFIT, accessory: 'bag' });
+    await rig.ready;
+    const fit = vi.spyOn(rig, 'fit');
+    const shown = { ...DEFAULT_CHARACTER, height: 1.88 };
+    const next = { ...DEFAULT_OUTFIT, accessory: 'scarf', shoeStyle: 'pumps', outerStyle: 'coat' } as const;
+    const heels = rig.root.getObjectByName('pump-heels')!;
+    const before = rig.head.getWorldPosition(new THREE.Vector3()).y;
+    applyOutfit(rig, next, shown);
+    expect(fit).toHaveBeenCalledTimes(1);
+    expect(rig.head.getWorldPosition(new THREE.Vector3()).y).toBeGreaterThan(before);
+    expect(rig.bagAnchor.children).toHaveLength(0);
+    expect(rig.neckAnchor.children).toHaveLength(1);
+    expect(heels.children).toHaveLength(2);
+    applyOutfit(rig, { ...next, accessory: 'none' }, shown);
+    expect(fit).toHaveBeenCalledTimes(1);
+    expect(rig.neckAnchor.children).toHaveLength(0);
+    expect(heels.children).toHaveLength(2);
+    applyOutfit(rig, DEFAULT_OUTFIT, DEFAULT_CHARACTER);
+    expect(heels.children).toHaveLength(0);
+    await rig.setBody('b', 'standard');
+    expect(fit).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['a', 'b'] as const)('matches Three.js skinning for accessory placement on figure %s', async (figure) => {
+    const rig = buildAvatar(DEFAULT_CHARACTER, figure);
+    applyOutfit(rig, { ...DEFAULT_OUTFIT, topStyle: 'dressLong', outerStyle: 'jacket', pose: 'peace' });
+    await rig.ready;
+    rig.root.rotation.y = 0.45;
+    for (let i = 0; i < 30; i++) rig.tick(i / 60);
+    const fit = rig.fit()!;
+    const toRoot = rig.root.matrixWorld.clone().invert();
+    const neck = rig.root.getObjectByName('neck')!.getWorldPosition(new THREE.Vector3()).applyMatrix4(toRoot);
+    const vertices: THREE.Vector3[] = [];
+    rig.root.traverseVisible((m) => {
+      if (!(m instanceof THREE.SkinnedMesh)) return;
+      const transform = toRoot.clone().multiply(m.matrixWorld);
+      const count = m.geometry.getAttribute('position').count;
+      for (let i = 0; i < count; i++) {
+        const p = m.getVertexPosition(i, new THREE.Vector3()).applyMatrix4(transform);
+        vertices.push(p.set(Math.fround(p.x), Math.fround(p.y), Math.fround(p.z)));
+      }
+    });
+    const reference = (x: number, y: number) => {
+      for (const r of [0.012, 0.024, 0.04]) {
+        let z = -Infinity;
+        for (const p of vertices) {
+          if (Math.abs(p.x - x) <= r && Math.abs(p.y - y) <= r) z = Math.max(z, p.z);
+        }
+        if (z > neck.z - 0.04) return z;
+      }
+      return neck.z + 0.06;
+    };
+    for (const x of [-0.12, -0.05, 0, 0.03, 0.13, 1.28]) {
+      for (const y of [fit.neckY, fit.neckY - 0.1, fit.hipsY, fit.hipsY - 0.07]) {
+        expect(fit.frontZ(x, y)).toBe(reference(x, y));
+      }
+    }
+  });
+
   it('retries a failed GLB request and ignores a late switch after reselecting the original', async () => {
     // Use an isolated asset cache even when another test loaded both models.
     vi.resetModules();

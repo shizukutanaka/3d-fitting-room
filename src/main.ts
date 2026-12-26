@@ -215,9 +215,10 @@ const VIEWPOINT_SAMPLES = 45;
 let headsetSamples: number[] = [];
 /** Put a person on stage; a session height estimate overrides
  *  the stored stature for display only. */
-function showCharacter(c: CharacterParams): void {
+function showCharacter(c: CharacterParams, look?: Outfit): void {
   const shown = sessionHeight === null ? c : { ...c, height: sessionHeight };
-  rig.setCharacter(shown);
+  if (look) applyOutfit(rig, look, shown);
+  else rig.setCharacter(shown);
   stage.setSubjectHeight(shown.height);
 }
 function applyViewpoint(headsetYM: number): ViewpointAlignment {
@@ -655,8 +656,7 @@ function update(next: Outfit, mode: 'edit' | 'history' | 'switch' | 'receive' | 
   if (mode === 'edit') editHistory.record(beforeSeed, afterSeed);
   outfit = sanitized;
   if (lookChanged) uiSound.play('change');
-  showCharacter(outfit.character);
-  applyOutfit(rig, outfit);
+  showCharacter(outfit.character, outfit);
   stage.invalidateShadows();
   if (mode !== 'sync') persist();
   renderOptions();
@@ -781,8 +781,7 @@ function setPersonPreview(next: PersonPreview | null): void {
  *  path for a synthesized person (and, with the current person,
  *  the way a preview is taken down). */
 function showCharacterPreview(c: CharacterParams): void {
-  showCharacter(c);
-  applyOutfit(rig, { ...outfit, character: c });
+  showCharacter(c, outfit);
   stage.invalidateShadows();
 }
 
