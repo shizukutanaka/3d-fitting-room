@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_CHARACTER } from '../src/character';
 import {
   NEURAL_OUTPUT_NAMES,
+  type NeuralFieldCache,
   createNeuralCorrectiveRuntime,
   inferNeuralCorrectives,
   normalizeNeuralPose,
@@ -65,7 +66,7 @@ describe('neural corrective network', () => {
 describe('neural corrective displacement fields', () => {
   const flexed = { ...NEUTRAL, leftElbowFlexion: 2 };
 
-  function elbowRig(secondY = 1.45) {
+  function elbowRig(secondY = 1.45, cache?: NeuralFieldCache) {
     const upper = new THREE.Bone();
     upper.name = 'leftUpperArm';
     upper.position.set(0, 1.2, 0);
@@ -90,9 +91,33 @@ describe('neural corrective displacement fields', () => {
     const rt = createNeuralCorrectiveRuntime([mesh], new Map([
       ['leftUpperArm', upper],
       ['leftLowerArm', lower],
-    ]));
+    ]), cache);
     return { rt, mesh, positions };
   }
+
+  it('shares only bind-pose fields between clones, not refits, motion or upload ranges', () => {
+    const cache: NeuralFieldCache = {};
+    const a = elbowRig(3, cache);
+    const fields = cache.fields;
+    expect(fields).toBeDefined();
+    a.rt.apply(flexed);
+    const b = elbowRig(3, cache);
+    expect(cache.fields).toBe(fields);
+    const rest = b.positions.slice();
+    b.rt.apply(NEUTRAL, 1 / 90);
+    expect(b.positions).toEqual(rest);
+    b.rt.apply(flexed);
+    expect(b.positions).toEqual(a.positions);
+    const posA = a.mesh.geometry.attributes.position as THREE.BufferAttribute;
+    const posB = b.mesh.geometry.attributes.position as THREE.BufferAttribute;
+    expect(posA.updateRanges[0]).not.toBe(posB.updateRanges[0]);
+    posA.clearUpdateRanges();
+    a.rt.reset();
+    a.positions[0] += 0.02;
+    a.rt.captureBasePositions();
+    b.rt.reset();
+    expect(b.positions).toEqual(rest);
+  });
 
   it('builds localized elbow displacement on a skinned test mesh', () => {
     const { rt, positions } = elbowRig();
@@ -241,6 +266,28 @@ describe('live avatar neural corrective integration', { timeout: 30000 }, () => 
         edits.push((performance.now() - mounted) / 20);
       }
       console.log(figure, 'median ms/remount', median(remounts), 'ms/edit', median(edits));
+    }
+  });
+
+  it('reuses fields only for the same figure and skips the solver on static exports', async () => {
+    const neural = await import('../src/neuralcorrective');
+    const create = vi.spyOn(neural, 'createNeuralCorrectiveRuntime');
+    try {
+      const rig = buildAvatar(DEFAULT_CHARACTER, 'a');
+      applyOutfit(rig, { ...DEFAULT_OUTFIT, topStyle: 'dressLong', pose: 'cheer' });
+      await rig.ready;
+      const fields = create.mock.calls[0][2]?.fields;
+      expect(fields).toBeDefined();
+      rig.tick(0);
+      await rig.setBody('b', 'standard');
+      expect(create.mock.calls[1][2]?.fields).not.toBe(fields);
+      const exported = buildAvatar(DEFAULT_CHARACTER, 'a', 'standard', false);
+      await exported.ready;
+      expect(create).toHaveBeenCalledTimes(2);
+      await rig.setBody('a', 'standard');
+      expect(create.mock.calls[2][2]?.fields).toBe(fields);
+    } finally {
+      create.mockRestore();
     }
   });
 

@@ -40,6 +40,7 @@ export const NEURAL_INPUT_RANGE = {
 
 export const NEURAL_OUTPUT_COUNT = NEURAL_CORRECTIVE_MODEL.outputNames.length;
 export const NEURAL_OUTPUT_NAMES: readonly string[] = NEURAL_CORRECTIVE_MODEL.outputNames;
+const outputIndex = new Map(NEURAL_OUTPUT_NAMES.map((name, i) => [name, i]));
 
 const INPUT_COUNT = NEURAL_CORRECTIVE_MODEL.inputNames.length;
 const HIDDEN_COUNT = NEURAL_CORRECTIVE_MODEL.hiddenBias.length;
@@ -234,10 +235,20 @@ interface SparseChannel {
   peak: number;
 }
 
+interface CorrectiveField {
+  readonly channels: readonly (SparseChannel | undefined)[];
+  readonly ranges: readonly { start: number; count: number }[];
+}
+
+/** One cache per source asset, shared only by its identical live clones. */
+export interface NeuralFieldCache {
+  fields?: readonly CorrectiveField[];
+}
+
 interface MeshCorrectiveState {
   mesh: THREE.SkinnedMesh;
   basePositions: Float32Array;
-  channels: (SparseChannel | undefined)[];
+  channels: CorrectiveField['channels'];
   position: THREE.BufferAttribute;
   ranges: THREE.BufferAttribute['updateRanges'];
   dirty: boolean;
@@ -364,41 +375,51 @@ function buildChannel(mesh: THREE.SkinnedMesh, def: ChannelDef, bonePositions: R
   if (offsets.length) return { offsets: new Uint32Array(offsets), deltas: new Float32Array(deltas), peak };
 }
 
-/** Build the runtime for the body mesh and close-fitting garments. The
- *  meshes must already own their position attributes (the avatar does this
- *  before calling, so the shared GLB asset cache is never mutated). */
-export function createNeuralCorrectiveRuntime(
+/** Compile once in bind pose, after hem reweighting but before character
+ *  calibration. Only numeric data survives, never the rig or its bones. */
+function buildNeuralCorrectiveFields(
   meshes: readonly THREE.SkinnedMesh[],
   bones: ReadonlyMap<string, THREE.Bone>,
-): NeuralCorrectiveRuntime {
+): readonly CorrectiveField[] {
   const bonePositions = new Map<string, THREE.Vector3>();
   const tmp = new THREE.Vector3();
   for (const [name, bone] of bones) {
     bone.getWorldPosition(tmp);
     bonePositions.set(name, tmp.clone());
   }
-  const outputIndex = new Map<string, number>();
-  NEURAL_OUTPUT_NAMES.forEach((name, index) => outputIndex.set(name, index));
-
-  const states: MeshCorrectiveState[] = [];
-  for (const mesh of meshes) {
-    const position = mesh.geometry.getAttribute('position') as THREE.BufferAttribute | undefined;
-    if (!position) continue;
-    const channels: MeshCorrectiveState['channels'] = [];
+  return meshes.map((mesh) => {
+    const channels: (SparseChannel | undefined)[] = [];
     for (const def of CHANNEL_DEFS) {
       const index = outputIndex.get(def.output);
       if (index === undefined) continue;
       channels[index] = buildChannel(mesh, def, bonePositions);
     }
-    states.push({
+    return { channels, ranges: correctiveRanges(mesh.geometry.attributes.position.count, channels) };
+  });
+}
+
+/** Bind in the same traversal order as the original asset. Each clone
+ *  owns its positions, motion history and pending Three.js uploads. */
+export function createNeuralCorrectiveRuntime(
+  meshes: readonly THREE.SkinnedMesh[],
+  bones: ReadonlyMap<string, THREE.Bone>,
+  cache: NeuralFieldCache = {},
+): NeuralCorrectiveRuntime {
+  const targets = meshes.filter((mesh) => mesh.geometry.hasAttribute('position'));
+  const fields = cache.fields ??= buildNeuralCorrectiveFields(targets, bones);
+  const states: MeshCorrectiveState[] = targets.map((mesh, i) => {
+    const position = mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const { channels, ranges } = fields[i];
+    return {
       mesh,
       position,
       basePositions: new Float32Array(position.array),
       channels,
-      ranges: correctiveRanges(position.count, channels),
+      // WebGLAttributes merges adjacent ranges in place.
+      ranges: ranges.map((range) => ({ ...range })),
       dirty: false,
-    });
-  }
+    };
+  });
 
   const normalized = new Float32Array(INPUT_COUNT);
   const hidden = new Float32Array(HIDDEN_COUNT);
