@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Reflector } from 'three/addons/objects/Reflector.js';
 import { describe, expect, it } from 'vitest';
 import { materialTextures, warmUpScene, type WarmupRenderer } from '../src/warmup';
 
@@ -58,6 +59,40 @@ function fakeRenderer(scene: THREE.Scene, compile: () => Promise<unknown> = () =
 }
 
 describe('shader / texture warm-up', () => {
+  it.each(['flat', 'error', 'xr', 'offscreen'])('limits only the hidden flat frame and restores both viewports (%s)', async (mode) => {
+    const { scene, camera, hidden } = setup();
+    const mirror = new Reflector(new THREE.PlaneGeometry(), { textureWidth: 1024, textureHeight: 1024 });
+    scene.add(mirror);
+    const target = mirror.getRenderTarget();
+    const viewport = new THREE.Vector4(4, 8, 1280, 720);
+    const initial = viewport.clone();
+    const reflected = target.viewport.clone();
+    const { renderer } = fakeRenderer(scene, async () => {
+      expect(viewport).toEqual(initial);
+      expect(target.viewport).toEqual(reflected);
+    });
+    Object.setPrototypeOf(renderer, THREE.WebGLRenderer.prototype);
+    Object.assign(renderer, {
+      xr: { isPresenting: mode === 'xr' },
+      getRenderTarget: () => mode === 'offscreen' ? target : null,
+      getViewport: (v: THREE.Vector4) => v.copy(viewport),
+      setViewport: (v: THREE.Vector4) => viewport.copy(v),
+    });
+    renderer.render = () => {
+      const small = mode === 'flat' || mode === 'error';
+      const tile = new THREE.Vector4(0, 0, 32, 32);
+      expect(viewport).toEqual(small ? tile : initial);
+      expect(target.viewport).toEqual(small ? tile : reflected);
+      expect(target.width).toBe(1024);
+      if (mode === 'error') throw new Error('draw failed');
+    };
+    const warm = warmUpScene(renderer, scene, camera, { reveal: [hidden] });
+    if (mode === 'error') await expect(warm).rejects.toThrow('draw failed');
+    else expect((await warm).compiled).toBe(true);
+    expect(viewport).toEqual(initial);
+    expect(target.viewport).toEqual(reflected);
+  });
+
   it('reveals hidden garments and extras, uploads each texture once, compiles, renders, then restores', async () => {
     const s = setup();
     const f = fakeRenderer(s.scene);
