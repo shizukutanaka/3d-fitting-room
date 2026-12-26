@@ -74,6 +74,20 @@ describe('mirror fill bounds', () => {
     expect(render).toHaveBeenCalledOnce();
   });
 
+  it('clips the warm reflection within its viewport, then returns to full-size coordinates', () => {
+    const { target, draw } = setup();
+    target.viewport.set(0, 0, 32, 32);
+    draw();
+    const { x, y, z, w } = target.scissor;
+    expect(z * w).toBeGreaterThan(0);
+    expect(x + z).toBeLessThanOrEqual(32);
+    expect(y + w).toBeLessThanOrEqual(32);
+    target.viewport.set(0, 0, target.width, target.height);
+    draw();
+    expect(target.scissor.z).toBeGreaterThan(32);
+    expect(target.scissor.w).toBeGreaterThan(32);
+  });
+
   it('keeps the full viewport but shades less than a fifth of the target at home', () => {
     const { target, draw, render } = setup();
     draw();

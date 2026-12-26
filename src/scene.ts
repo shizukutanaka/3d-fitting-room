@@ -241,7 +241,8 @@ export function limitMirrorFill(mirror: Reflector): void {
     glass.copy(geometry.boundingBox!).expandByScalar(1e-5);
     if (!frustum.setFromProjectionMatrix(clip).intersectsBox(glass)) return;
 
-    const { width, height } = target;
+    // The warm frame uses a small viewport in the full-size target.
+    const { z: width, w: height } = target.viewport;
     renderer.getCurrentViewport(viewport);
     const vertices = geometry.getAttribute('position');
     bounds.makeEmpty();
@@ -269,7 +270,7 @@ export function limitMirrorFill(mirror: Reflector): void {
       const y = Math.max(0, Math.floor(bounds.min.y * height) - padY);
       const right = Math.min(width, Math.ceil(bounds.max.x * width) + padX);
       const top = Math.min(height, Math.ceil(bounds.max.y * height) + padY);
-      target.scissor.set(x, y, right - x, top - y);
+      target.scissor.set(target.viewport.x + x, target.viewport.y + y, right - x, top - y);
     }
     reflect.call(this, renderer, scene, camera, geometry, material, group);
   };
