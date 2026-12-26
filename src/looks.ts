@@ -6,7 +6,7 @@
 // core loop (DESIGN.md §21). The list lives in localStorage;
 // exporting a backup is an explicit, local download.
 
-import { selectedAdditions } from './backupSelection';
+import { readBackup, selectedAdditions } from './backupSelection';
 import {
   DEFAULT_OUTFIT,
   isDress,
@@ -267,31 +267,21 @@ export function exportReadableLooks(looks: readonly SavedLook[]): string | null 
   });
 }
 
-function decodeBackup(text: string): NamedLook[] | null {
-  let data;
-  try {
-    data = JSON.parse(text);
-  } catch {
-    return null;
-  }
-  if (data?.format !== BACKUP_FORMAT || !Array.isArray(data.looks) ||
-      !data.looks.length || data.looks.length > LOOKS_MAX) return null;
-  const result: NamedLook[] = [];
-  for (const item of data.looks) {
-    const name = sanitizeName(item?.name);
-    if (!name || name !== item.name || !item.look) return null;
-    const look = catalogLook(item.look);
-    if (!look) return null;
-    result.push({ name, look });
-  }
-  return result;
+function decodeNamedLook(raw: unknown): NamedLook | null {
+  if (!raw || typeof raw !== 'object' || !('name' in raw) || !('look' in raw)) return null;
+  const name = sanitizeName(raw.name);
+  if (!name || name !== raw.name) return null;
+  const look = catalogLook(raw.look);
+  return look ? { name, look } : null;
 }
 
 type LookRestoreResult = { status: 'saved'; looks: SavedLook[] } | { status: 'changed' | 'error' };
 type LookRestorePlan =
-  | { status: 'invalid' | 'error' | 'unchanged' | 'full' }
+  | { status: 'invalid' | 'error' }
+  | { status: 'unchanged' | 'full'; skipped: number }
   | {
       status: 'ready';
+      skipped: number;
       additions: NamedLook[];
       capacity: number;
       commit: (selected?: ReadonlySet<number>) => LookRestoreResult;
@@ -299,8 +289,9 @@ type LookRestorePlan =
 
 /** Confirm exactly the previewed additions or write nothing. */
 export function planLookRestore(text: string, storage: Storage): LookRestorePlan {
-  const incoming = decodeBackup(text);
-  if (!incoming) return { status: 'invalid' };
+  const backup = readBackup(text, BACKUP_FORMAT, 'looks', LOOKS_MAX, decodeNamedLook);
+  if (!backup) return { status: 'invalid' };
+  const { items, skipped } = backup;
   let snapshot: string | null;
   let existing: SavedLook[];
   try {
@@ -312,20 +303,21 @@ export function planLookRestore(text: string, storage: Storage): LookRestorePlan
 
   const unmatched = existing.slice();
   const additions: NamedLook[] = [];
-  for (const item of incoming) {
+  for (const item of items) {
     const index = unmatched.findIndex(e => sanitizeName(e.name) === item.name && sameLook(e.look, item.look));
     if (index < 0) additions.push(item);
     else unmatched.splice(index, 1);
   }
-  if (!additions.length) return { status: 'unchanged' };
+  if (!additions.length) return { status: 'unchanged', skipped };
   const capacity = LOOKS_MAX - existing.length;
-  if (capacity <= 0) return { status: 'full' };
+  if (capacity <= 0) return { status: 'full', skipped };
   return {
     status: 'ready',
+    skipped,
     additions,
     capacity,
     commit(selected) {
-      const chosen = selectedAdditions(additions, capacity, selected);
+      const chosen = selectedAdditions(additions, capacity, skipped, selected);
       if (!chosen) return { status: 'error' };
       try {
         if (storage.getItem(LOOKS_STORAGE_KEY) !== snapshot) return { status: 'changed' };

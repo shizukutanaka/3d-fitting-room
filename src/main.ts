@@ -2407,30 +2407,36 @@ async function downloadBackup(kind: BackupKind, readableLooks?: SavedLook[]): Pr
 }
 
 type BackupItem = { name: string; look: Look };
+type BackupReview = { capacity: number; skipped: number };
 
-function renderBackupItems(items: BackupItem[], capacity?: number): Set<number> {
+function backupSummary(message: string, skipped: number): string {
+  return skipped ? t('backup.skipped').replace('{n}', String(skipped)) + ' ' + message : message;
+}
+
+function renderBackupItems(items: BackupItem[], review?: BackupReview): Set<number> {
   const list = document.getElementById('backup-items')!;
   const controls = document.getElementById('backup-selection')!;
   const all = document.getElementById('backup-all') as HTMLInputElement;
   const count = document.getElementById('backup-count')!;
-  const selectable = capacity !== undefined && items.length > 1;
-  const limit = Math.min(capacity ?? items.length, items.length);
+  const selectable = review !== undefined && (items.length > 1 || review.skipped > 0);
+  const limit = Math.min(review?.capacity ?? items.length, items.length);
   const fits = items.length <= limit;
+  const preselect = fits && !review?.skipped;
   const selected = new Set<number>();
   const boxes: HTMLInputElement[] = [];
   controls.hidden = !selectable;
-  all.parentElement!.hidden = !fits;
+  all.parentElement!.hidden = !fits || items.length === 1;
   document.getElementById('backup-all-label')!.textContent = t('backup.all');
   list.hidden = items.length === 0;
   list.replaceChildren(...items.map(({ name, look }, i) => {
     const row = el('li');
     const title = el('bdi', '', name || t('ui.unnamed'));
-    if (fits) selected.add(i);
+    if (preselect) selected.add(i);
     if (selectable) {
       const label = el('label');
       const box = el('input');
       box.type = 'checkbox';
-      box.checked = fits;
+      box.checked = preselect;
       boxes.push(box);
       label.append(box, title, lookSummary(look));
       row.append(label);
@@ -2467,14 +2473,15 @@ function confirmBackup(
   summary: string,
   items: BackupItem[],
   commit?: (selected: ReadonlySet<number>) => void,
-  capacity?: number,
+  review?: BackupReview,
 ): void {
   backupDialog.dataset.kind = kind;
   const recovery = kind === 'recovery';
   const title = recovery ? t('ui.reviewSave') : t(kind === 'looks' ? 'lookBackup.import' : 'backup.import');
   document.getElementById('backup-title')!.textContent = title;
-  document.getElementById('backup-summary')!.textContent = summary.replace('{n}', String(items.length));
-  const selected = renderBackupItems(items, capacity);
+  document.getElementById('backup-summary')!.textContent =
+    backupSummary(summary.replace('{n}', String(items.length)), review?.skipped ?? 0);
+  const selected = renderBackupItems(items, review);
   backupCancel.textContent = t('calib.cancel');
   recoveryExport.hidden = !recovery;
   recoveryExport.textContent = t(rosterStore.status === 'partial' ? 'backup.exportTab' : 'backup.export') + ' (JSON)';
@@ -2536,8 +2543,11 @@ async function previewBackup(file: File, kind?: BackupKind): Promise<void> {
   if (kind !== 'people') {
     const plan = planLookRestore(text, deviceStorage);
     if (plan.status === 'error') return showToast(t('ui.lookStorageError'), 5000);
-    if (plan.status === 'unchanged') return showToast(t('lookBackup.unchanged'), 5000);
-    if (plan.status === 'full') return showToast(t('lookBackup.full'), 5000);
+    if (plan.status === 'unchanged' || plan.status === 'full') {
+      const message = plan.status === 'full' ? t('lookBackup.full')
+        : t(plan.skipped ? 'backup.noNew' : 'lookBackup.unchanged');
+      return showToast(backupSummary(message, plan.skipped), 5000);
+    }
     if (plan.status === 'ready') {
       return confirmBackup('looks', t('lookBackup.merge'), plan.additions, selected => {
         const result = plan.commit(selected);
@@ -2550,7 +2560,7 @@ async function previewBackup(file: File, kind?: BackupKind): Promise<void> {
         renderOptions();
         vrRig?.refreshPanel();
         showToast(t('lookBackup.saved'));
-      }, plan.capacity);
+      }, plan);
     }
     if (kind === 'looks') return showToast(invalid, 5000);
   }
@@ -2558,9 +2568,11 @@ async function previewBackup(file: File, kind?: BackupKind): Promise<void> {
   flushPendingEdits();
   const snapshot = roster;
   const plan = planRestore(snapshot, text);
-  if (plan.status === 'full') return showToast(t('ui.rosterFull'), 5000);
+  if (plan.status === 'invalid') return showToast(t('backup.invalid'), 5000);
   if (plan.status !== 'ready') {
-    return showToast(t(plan.status === 'invalid' ? 'backup.invalid' : 'backup.unchanged'), 5000);
+    const message = plan.status === 'full' ? t('ui.rosterFull')
+      : t(plan.skipped ? 'backup.noNew' : 'backup.unchanged');
+    return showToast(backupSummary(message, plan.skipped), 5000);
   }
 
   const items = plan.additions.map(describePerson);
@@ -2577,7 +2589,7 @@ async function previewBackup(file: File, kind?: BackupKind): Promise<void> {
       renderOptions();
     }
     if (rosterStore.status === 'saved') showToast(t('ui.saveRecovered'));
-  }, plan.capacity);
+  }, plan);
 }
 
 // Restore only the embedded seed, never the file's geometry or external resources.
