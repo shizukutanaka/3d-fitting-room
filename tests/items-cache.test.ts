@@ -110,6 +110,53 @@ describe('accessory GPU resource caching', () => {
     expect(second[4].repeat.toArray()).toEqual([10, 1]);
   });
 
+  it('draws each glasses frame once, with both temples and separately sorted lenses', () => {
+    const rig = makeStubRig();
+    for (const glasses of ['round', 'square', 'sunglasses'] as const) {
+      applyOutfit(rig, { ...DEFAULT_OUTFIT, glasses });
+      const frames: THREE.Mesh[] = [];
+      const lenses: THREE.Mesh[] = [];
+      rig.glassesAnchor.traverse((part) => {
+        if (part instanceof THREE.Mesh) (part.material.transparent ? lenses : frames).push(part);
+      });
+      expect(lenses).toHaveLength(2);
+      for (const lens of lenses) expect(lens.castShadow).toBe(glasses === 'sunglasses');
+      expect(frames).toHaveLength(1);
+      expect(frames[0].castShadow).toBe(true);
+      const frame = frames[0].geometry;
+      expect(frame.index!.count / 3).toBe({ round: 932, square: 132, sunglasses: 36 }[glasses]);
+      frame.computeBoundingBox();
+      expect(frame.boundingBox!.min.z).toBeCloseTo(-0.098, 5);
+      expect(frame.boundingBox!.min.x).toBeLessThan(-0.055);
+      expect(frame.boundingBox!.max.x).toBeGreaterThan(0.055);
+    }
+  });
+
+  it('batches rigid hat parts by material and preserves the off-centre ribbon transform', () => {
+    const rig = makeStubRig();
+    for (const hat of ['cap', 'beanie', 'catears', 'ribbon'] as const) {
+      applyOutfit(rig, { ...DEFAULT_OUTFIT, hat });
+      const parts: THREE.Mesh[] = [];
+      rig.hatAnchor.traverse((part) => {
+        if (part instanceof THREE.Mesh) parts.push(part);
+      });
+      const materials = new Set(parts.map((part) => part.material));
+      expect(materials.size).toBe({ cap: 1, beanie: 3, catears: 3, ribbon: 1 }[hat]);
+      expect(parts).toHaveLength(materials.size);
+      for (const part of parts) {
+        expect(part.castShadow).toBe(true);
+        const { position, normal, uv } = part.geometry.attributes;
+        expect(normal.count).toBe(position.count);
+        expect(uv.count).toBe(position.count);
+      }
+      if (hat === 'ribbon') {
+        const center = new THREE.Box3().setFromObject(rig.hatAnchor).getCenter(new THREE.Vector3());
+        expect(center.x).toBeCloseTo(0.048, 5);
+        expect(center.z).toBeCloseTo(0.028, 5);
+      }
+    }
+  });
+
   it('keeps warmed headwear buffers through switches without retaining fitted geometry or sharing across rigs', async () => {
     const rig = makeStubRig();
     const outfit = { ...DEFAULT_OUTFIT, hat: 'cap', glasses: 'round', accessory: 'scarf' } as const;
