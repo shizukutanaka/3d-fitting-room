@@ -50,6 +50,21 @@ function interruptibleStage() {
 }
 
 describe('graphics recovery', () => {
+  it('skips hidden frames except for one restoration frame over a slow or failed startup', () => {
+    const { lose, restore, recovery, dialog } = interruptibleStage();
+    expect(recovery.shouldRender(false)).toBe(false);
+    expect(recovery.shouldRender(true)).toBe(true);
+    lose();
+    expect(recovery.shouldRender(false)).toBe(false);
+    expect(recovery.shouldRender(true)).toBe(false);
+    restore();
+    expect(recovery.shouldRender(false)).toBe(true);
+    recovery.frameRendered();
+    expect(dialog.open).toBe(false);
+    expect(recovery.shouldRender(false)).toBe(false);
+    expect(recovery.shouldRender(true)).toBe(true);
+  });
+
   it('opts in to restoration, pauses once and waits for the first new frame', () => {
     const { lose, restore, recovery, dialog, title, pause, rebuild, refresh } = interruptibleStage();
     expect(lose()).toBe(false);

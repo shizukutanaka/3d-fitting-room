@@ -84,6 +84,11 @@ export function graphicsRecovery(canvas: HTMLCanvasElement, onPause: () => void,
   return {
     get paused() { return state === 'lost'; },
     get losses() { return losses; },
+    // A restored frame must dismiss the modal even if startup failed
+    // and the user needs the alternative figure button underneath.
+    shouldRender(visible: boolean) {
+      return state === 'restoring' || (visible && state === 'running');
+    },
     frameRendered() {
       if (state !== 'restoring') return;
       state = 'running';
