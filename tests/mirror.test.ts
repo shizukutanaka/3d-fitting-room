@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Reflector } from 'three/addons/objects/Reflector.js';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { limitMirrorFill, MIRROR_FLAT_PX, MIRROR_XR_PX } from '../src/scene';
 
 function setup() {
@@ -23,19 +23,63 @@ function setup() {
     state: { buffers: { depth: { setMask: () => {} } } },
     xr: { enabled: false },
     shadowMap: { autoUpdate: false },
-    render: () => {},
+    render: vi.fn(),
   } as unknown as THREE.WebGLRenderer;
   function draw() {
     camera.updateMatrixWorld();
     mirror.onBeforeRender(renderer, scene, camera, mirror.geometry, mirror.material as THREE.Material, new THREE.Group());
   }
-  return { camera, mirror, target, draw };
+  return { camera, mirror, target, draw, render: renderer.render };
 }
 
 describe('mirror fill bounds', () => {
-  it('keeps the full viewport but shades less than a fifth of the target at home', () => {
-    const { target, draw } = setup();
+  it('skips the reflection when only the bounding sphere is on screen and resumes on return', () => {
+    const { camera, mirror, draw, render } = setup();
+    camera.position.set(3.9, 1.32, 0);
+    camera.lookAt(0, 0.94, 0);
     draw();
+    const clip = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    expect(new THREE.Frustum().setFromProjectionMatrix(clip).intersectsObject(mirror)).toBe(true);
+    expect(render).not.toHaveBeenCalled();
+    camera.position.set(0, 1.32, 3.9);
+    camera.lookAt(0, 0.94, 0);
+    draw();
+    expect(render).toHaveBeenCalledOnce();
+  });
+
+  it('uses the display projection of each eye, not the reflected projection, at the glass edge', () => {
+    const { camera, mirror, draw, render } = setup();
+    camera.rotation.set(0, 0, 0);
+    const distance = camera.position.z - mirror.position.z;
+    camera.position.x = 0.75 + distance * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+    camera.projectionMatrix.elements[8] = 0.08;
+    draw();
+    expect(render).not.toHaveBeenCalled();
+    camera.projectionMatrix.elements[8] = -0.08;
+    draw();
+    expect(render).toHaveBeenCalledOnce();
+  });
+
+  it('resumes when a taller mirror just enters the bottom of the view', () => {
+    const { camera, mirror, draw, render } = setup();
+    camera.rotation.set(0, 0, 0);
+    const distance = camera.position.z - mirror.position.z;
+    camera.position.y = 2.65 + distance * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+    draw();
+    expect(render).not.toHaveBeenCalled();
+    mirror.geometry = new THREE.PlaneGeometry(1.5, 2.57);
+    mirror.position.y = 0.25 + 2.57 / 2;
+    mirror.updateMatrixWorld();
+    draw();
+    expect(render).toHaveBeenCalledOnce();
+  });
+
+  it('keeps the full viewport but shades less than a fifth of the target at home', () => {
+    const { target, draw, render } = setup();
+    draw();
+    expect(render).toHaveBeenCalledOnce();
+    expect(target.depthBuffer).toBe(true);
+    expect(target.resolveDepthBuffer).toBe(false);
     expect(target.scissorTest).toBe(true);
     expect(target.viewport.toArray()).toEqual([0, 0, MIRROR_FLAT_PX, MIRROR_FLAT_PX]);
     expect(target.scissor.z * target.scissor.w).toBeLessThan(target.width * target.height / 5);

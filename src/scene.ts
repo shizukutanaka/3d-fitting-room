@@ -220,16 +220,29 @@ export function frameFlatCamera(camera: THREE.PerspectiveCamera, width: number, 
 export function limitMirrorFill(mirror: Reflector): void {
   const reflect = mirror.onBeforeRender;
   const target = mirror.getRenderTarget();
+  // The mirror samples only colour. Keep depth testing, not the MSAA depth copy.
+  target.resolveDepthBuffer = false;
   const view = new THREE.Matrix4();
+  const clip = new THREE.Matrix4();
+  const frustum = new THREE.Frustum();
+  const glass = new THREE.Box3();
   const corner = new THREE.Vector4();
   const viewport = new THREE.Vector4();
   const bounds = new THREE.Box2();
   const pixel = new THREE.Vector2();
 
   mirror.onBeforeRender = function (renderer, scene, camera, geometry, material, group) {
+    // Three.js culls a sphere, which can still touch the view long after
+    // the glass has left it. Test the actual plane in this eye's view,
+    // before the reflection reverses X (asymmetric XR projections).
+    view.multiplyMatrices(camera.matrixWorldInverse, mirror.matrixWorld);
+    clip.multiplyMatrices(camera.projectionMatrix, view);
+    if (!geometry.boundingBox) geometry.computeBoundingBox();
+    glass.copy(geometry.boundingBox!).expandByScalar(1e-5);
+    if (!frustum.setFromProjectionMatrix(clip).intersectsBox(glass)) return;
+
     const { width, height } = target;
     renderer.getCurrentViewport(viewport);
-    view.multiplyMatrices(camera.matrixWorldInverse, mirror.matrixWorld);
     const vertices = geometry.getAttribute('position');
     bounds.makeEmpty();
     for (let i = 0; i < vertices.count; i++) {
