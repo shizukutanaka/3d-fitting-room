@@ -626,6 +626,16 @@ button:focus-visible, a:focus-visible, select:focus-visible, textarea:focus-visi
   min-height: 44px;
 }
 
+#backup-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  padding: clamp(12px, 5vw, 22px);
+}
+
+#backup-summary {
+  margin-top: 0;
+}
+
 #backup-selection[hidden] {
   display: none;
 }
@@ -653,6 +663,7 @@ button:focus-visible, a:focus-visible, select:focus-visible, textarea:focus-visi
 }
 
 #backup-items {
+  min-height: 80px;
   max-height: 35dvh;
   overflow: auto;
   padding-inline-start: 30px;

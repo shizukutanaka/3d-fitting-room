@@ -166,7 +166,7 @@ describe('named look backups', () => {
     expect(exportLooks(to)).toBe(file);
     const ids = new Set(loadLooks(from).map(e => e.id));
     expect(loadLooks(to).every(e => !ids.has(e.id))).toBe(true);
-    expect(planLookRestore(file, to)).toEqual({ status: 'unchanged' });
+    expect(planLookRestore(file, to)).toEqual({ status: 'unchanged', skipped: 0 });
   });
 
   it('keeps same-name variants and intentional copies without duplicating them on repeat', () => {
@@ -184,16 +184,44 @@ describe('named look backups', () => {
     expect(planLookRestore(file, to).status).toBe('unchanged');
   });
 
-  it('rejects the whole backup if any garment, name, format or count is invalid', () => {
+  it('rejects an invalid format or count and backups with no readable looks', () => {
     const to = new FakeStorage();
     const good = { name: 'A', look: lookOf(dressed) };
     for (const file of [
       '{', 'null', '{"format":"fitting-room.people.v1"}',
-      ...[[], Array(LOOKS_MAX + 1).fill(good), [good, null], [good, { ...good, name: ' ' }],
-        [good, { ...good, look: {} }], [good, { ...good, look: { ...good.look, hat: 'unknown' } }],
+      ...[[], Array(LOOKS_MAX + 1).fill(good), [good, ...Array(LOOKS_MAX).fill(null)],
+        [null, { ...good, name: ' ' }, { ...good, look: {} }, { ...good, look: { ...good.look, hat: 'unknown' } }],
       ].map(looks => JSON.stringify({ format: LOOKS_STORAGE_KEY, looks })),
     ]) expect(planLookRestore(file, to).status).toBe('invalid');
     expect(to.length).toBe(0);
+  });
+
+  it('previews only intact rows, requires confirmation and never substitutes default clothing', () => {
+    const to = new FakeStorage();
+    save(to, 'A');
+    const before = to.getItem(LOOKS_STORAGE_KEY);
+    const good = { name: 'A', look: lookOf(dressed) };
+    const looks = [
+      null, good, { ...good, name: ' ' }, { ...good, look: {} }, { ...good, name: 'B' },
+      { ...good, look: { ...good.look, hat: 'unknown' } }, good,
+    ];
+    const file = JSON.stringify({ format: LOOKS_STORAGE_KEY, looks });
+    const plan = planLookRestore(file, to);
+    if (plan.status !== 'ready') throw Error(plan.status);
+    expect(plan.skipped).toBe(4);
+    expect(plan.additions).toEqual([{ ...good, name: 'B' }, good]);
+    expect(plan.commit().status).toBe('error');
+    expect(plan.commit(new Set()).status).toBe('error');
+    expect(plan.commit(new Set([4])).status).toBe('error');
+    expect(to.getItem(LOOKS_STORAGE_KEY)).toBe(before);
+    expect(plan.commit(new Set([1])).status).toBe('saved');
+    expect(loadLooks(to).map(e => e.name)).toEqual(['A', 'A']);
+    expect(plan.commit(new Set([0])).status).toBe('changed');
+    const again = planLookRestore(file, to);
+    if (again.status !== 'ready') throw Error(again.status);
+    expect(again.additions).toEqual([{ ...good, name: 'B' }]);
+    expect(again.commit(new Set([0])).status).toBe('saved');
+    expect(planLookRestore(file, to)).toEqual({ status: 'unchanged', skipped: 4 });
   });
 
   it('accepts only explicit selections that fit after matching existing looks', () => {
@@ -212,7 +240,7 @@ describe('named look backups', () => {
     expect(plan.commit(new Set([1])).status).toBe('saved');
     expect(loadLooks(to)[0].name).toBe('B');
     expect(loadLooks(to).slice(1)).toEqual(existing);
-    expect(planLookRestore(file, to)).toEqual({ status: 'full' });
+    expect(planLookRestore(file, to)).toEqual({ status: 'full', skipped: 0 });
   });
 
   it('selects same-name variants by row and refuses a stale confirmation', () => {

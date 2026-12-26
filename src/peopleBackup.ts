@@ -1,4 +1,4 @@
-import { selectedAdditions } from './backupSelection';
+import { readBackup, selectedAdditions } from './backupSelection';
 import { DEFAULT_OUTFIT } from './outfit';
 import { MAX_ROSTER_ENTRIES, currentEntry, makeEntry, type Roster, type RosterEntry } from './roster';
 import { decodeSeed, encodeSeed } from './seed';
@@ -15,9 +15,11 @@ export function exportPeople(roster: Roster): string {
 }
 
 type RestorePlan =
-  | { status: 'invalid' | 'unchanged' | 'full' }
+  | { status: 'invalid' }
+  | { status: 'unchanged' | 'full'; skipped: number }
   | {
       status: 'ready';
+      skipped: number;
       additions: RosterEntry[];
       capacity: number;
       replacesStarter: boolean;
@@ -28,16 +30,9 @@ type RestorePlan =
  *  at most once: two intentionally identical people survive a round trip,
  *  but importing the same backup twice never creates extra copies. */
 export function planRestore(roster: Roster, text: string): RestorePlan {
-  let data;
-  try {
-    data = JSON.parse(text);
-  } catch {
-    return { status: 'invalid' };
-  }
-  if (data?.format !== FORMAT || !Array.isArray(data.seeds) ||
-      !data.seeds.length || data.seeds.length > MAX_ROSTER_ENTRIES) {
-    return { status: 'invalid' };
-  }
+  const backup = readBackup(text, FORMAT, 'seeds', MAX_ROSTER_ENTRIES, decodeSeed);
+  if (!backup) return { status: 'invalid' };
+  const { items, skipped } = backup;
 
   const unmatched = roster.entries.map(entry => ({
     entry, seed: encodeSeed(decodeSeed(entry.seed)!),
@@ -45,9 +40,7 @@ export function planRestore(roster: Roster, text: string): RestorePlan {
   const starter = unmatched.length === 1 && unmatched[0].seed === encodeSeed(DEFAULT_OUTFIT);
   const additions: RosterEntry[] = [];
   let first: RosterEntry | undefined;
-  for (const raw of data.seeds) {
-    const person = decodeSeed(raw);
-    if (!person) return { status: 'invalid' };
+  for (const person of items) {
     const seed = encodeSeed(person);
     const index = unmatched.findIndex(e => e.seed === seed);
     if (index >= 0) {
@@ -59,18 +52,18 @@ export function planRestore(roster: Roster, text: string): RestorePlan {
       first ??= entry;
     }
   }
-  if (!additions.length) return { status: 'unchanged' };
+  if (!additions.length) return { status: 'unchanged', skipped };
 
   // A new device already has one default mannequin. Allow restoring all
   // 50 people there, with explicit confirmation of the replacement.
   const replacesStarter = starter && unmatched.length === 1;
   const kept = replacesStarter ? [] : roster.entries;
   const capacity = MAX_ROSTER_ENTRIES - kept.length;
-  if (capacity <= 0) return { status: 'full' };
+  if (capacity <= 0) return { status: 'full', skipped };
   return {
-    status: 'ready', additions, capacity, replacesStarter,
+    status: 'ready', additions, capacity, replacesStarter, skipped,
     apply(selected) {
-      const chosen = selectedAdditions(additions, capacity, selected);
+      const chosen = selectedAdditions(additions, capacity, skipped, selected);
       if (!chosen) return null;
       // Never activate an unchecked person on a fresh device.
       const currentId = starter && first?.id !== roster.currentId ? chosen[0].id : roster.currentId;

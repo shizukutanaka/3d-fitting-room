@@ -32,7 +32,7 @@ describe('portable people backups', () => {
     expect(next.entries).toHaveLength(MAX_ROSTER_ENTRIES);
     expect(exportPeople(next)).toEqual(backup);
     expect(next.entries.every(e => !source.entries.some(s => s.id === e.id))).toBe(true);
-    expect(planRestore(next, backup)).toEqual({ status: 'unchanged' });
+    expect(planRestore(next, backup)).toEqual({ status: 'unchanged', skipped: 0 });
   });
 
   it('keeps local selection and same-name variants, preserving intentional duplicates once', () => {
@@ -49,7 +49,7 @@ describe('portable people backups', () => {
     const next = plan.apply()!;
     expect(currentEntry(next)).toEqual(currentEntry(local));
     expect(next.entries.slice(0, 2)).toEqual(before.entries);
-    expect(planRestore(next, backup)).toEqual({ status: 'unchanged' });
+    expect(planRestore(next, backup)).toEqual({ status: 'unchanged', skipped: 0 });
     expect(local).toEqual(before);
   });
 
@@ -78,7 +78,7 @@ describe('portable people backups', () => {
     const next = plan.apply(new Set([2]))!;
     expect(next.entries).toEqual([...local.entries, plan.additions[2]]);
     expect(next.currentId).toBe(local.currentId);
-    expect(planRestore(next, backup)).toEqual({ status: 'full' });
+    expect(planRestore(next, backup)).toEqual({ status: 'full', skipped: 0 });
     expect(local).toEqual(before);
   });
 
@@ -94,13 +94,47 @@ describe('portable people backups', () => {
     expect(again.additions.map(e => e.seed)).toEqual([plan.additions[0].seed]);
   });
 
-  it('rejects unknown, empty, oversized and partly corrupt lists as a whole', () => {
+  it('requires an explicit selection when the active person and other rows cannot be read', () => {
+    const local = people('');
+    const before = structuredClone(local);
+    const [a, b] = people('A', 'B').entries;
+    const file = JSON.stringify({ format: 'fitting-room.people.v1', seeds: ['broken', a.seed, 42, b.seed] });
+    const plan = planRestore(local, file);
+    if (plan.status !== 'ready') throw Error(plan.status);
+    expect(plan.skipped).toBe(2);
+    expect(plan.replacesStarter).toBe(true);
+    expect(plan.apply()).toBeNull();
+    expect(plan.apply(new Set())).toBeNull();
+    expect(plan.apply(new Set([3]))).toBeNull();
+    const next = plan.apply(new Set([1]))!;
+    expect(next.entries).toHaveLength(1);
+    expect(currentEntry(next).seed).toBe(b.seed);
+    expect(local).toEqual(before);
+  });
+
+  it('counts unreadable rows separately from matches and keeps capacity and duplicate rules', () => {
+    const local = people(...Array.from({ length: MAX_ROSTER_ENTRIES - 1 }, (_, i) => String(i)));
+    const seed = currentEntry(local).seed;
+    const data = { format: 'fitting-room.people.v1', seeds: [seed, null, seed, 'broken'] };
+    const file = JSON.stringify(data);
+    const plan = planRestore(local, file);
+    if (plan.status !== 'ready') throw Error(plan.status);
+    expect(plan.skipped).toBe(2);
+    expect(plan.additions).toHaveLength(1);
+    const next = plan.apply(new Set([0]))!;
+    expect(next.currentId).toBe(local.currentId);
+    expect(planRestore(next, file)).toEqual({ status: 'unchanged', skipped: 2 });
+    data.seeds.push(seed);
+    expect(planRestore(next, JSON.stringify(data))).toEqual({ status: 'full', skipped: 2 });
+  });
+
+  it('rejects unknown, empty, oversized and wholly unreadable lists', () => {
     const local = people('Local');
     const before = structuredClone(local);
     const seed = encodeSeed(DEFAULT_OUTFIT);
     for (const text of [
       '{', 'null', '{}', JSON.stringify({ format: 'other', seeds: [seed] }),
-      ...[[], [seed, 42], [seed, 'broken'], Array(51).fill(seed)].map(seeds =>
+      ...[[], [null, 42, 'broken'], Array(51).fill(seed), [seed, ...Array(50).fill(null)]].map(seeds =>
         JSON.stringify({ format: 'fitting-room.people.v1', seeds })),
     ]) expect(planRestore(local, text)).toEqual({ status: 'invalid' });
     expect(local).toEqual(before);
