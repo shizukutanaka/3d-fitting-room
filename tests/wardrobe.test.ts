@@ -601,8 +601,35 @@ describe('wardrobe on the skinned mannequin (GLB garments, bone calibration)', {
     expect(sanitizeOutfit({ outerColor: '#123456' }).outerColor).toBe(DEFAULT_OUTFIT.outerColor);
   });
 
+  it.each(['a', 'b'] as const)('shares one skin across figure %s without extending the cached export skin', async (figure) => {
+    const rig = buildAvatar(DEFAULT_CHARACTER, figure);
+    await rig.ready;
+    const skins = new Set<THREE.Skeleton>();
+    rig.root.traverse((o) => {
+      if (o instanceof THREE.SkinnedMesh) skins.add(o.skeleton);
+    });
+    expect(skins.size).toBe(1);
+    const [skin] = skins;
+    const names = skin.bones.map((bone) => bone.name);
+    expect(names.filter((name) => name === 'hemFront_0')).toHaveLength(1);
+    expect(skin.boneInverses).toHaveLength(names.length);
+    expect(skin.boneMatrices).toHaveLength(names.length * 16);
+
+    const exported = buildAvatar(DEFAULT_CHARACTER, figure, 'standard', false);
+    await exported.ready;
+    const plain = (exported.root.getObjectByName('G_skirtLong') as THREE.SkinnedMesh).skeleton;
+    expect(plain).not.toBe(skin);
+    expect(plain.bones[0]).not.toBe(skin.bones[0]);
+    expect(plain.getBoneByName('hemFront_0')).toBeUndefined();
+    expect(plain.bones.map((bone) => bone.name)).toEqual(names.slice(0, plain.bones.length));
+    expect(plain.boneInverses).toHaveLength(plain.bones.length);
+  });
+
   it('switching figures disposes the replaced figure materials and owned garment geometries without breaking switching back', async () => {
     const { rig } = await dressed(DEFAULT_OUTFIT);
+    const skin = (rig.root.getObjectByName('G_skirtLong') as THREE.SkinnedMesh).skeleton;
+    skin.computeBoneTexture();
+    const disposeTexture = vi.spyOn(skin.boneTexture!, 'dispose');
     const disposedMats = new Set<THREE.Material>();
     const disposedGeos = new Set<THREE.BufferGeometry>();
     const mats: THREE.Material[] = [];
@@ -637,6 +664,8 @@ describe('wardrobe on the skinned mannequin (GLB garments, bone calibration)', {
     expect(ownedGarmentGeos.length).toBeGreaterThan(10);
     expect(sharedShoeGeos.length).toBe(3);
     await rig.setBody('b', 'standard');
+    expect(disposeTexture).toHaveBeenCalledTimes(1);
+    expect(skin.boneTexture).toBeNull();
     expect(disposedMats.size).toBe(mats.length);
     for (const g of ownedGarmentGeos) expect(disposedGeos.has(g)).toBe(true);
     for (const g of sharedShoeGeos) expect(disposedGeos.has(g)).toBe(false);
