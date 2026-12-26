@@ -239,7 +239,39 @@ interface MeshCorrectiveState {
   basePositions: Float32Array;
   channels: (SparseChannel | undefined)[];
   position: THREE.BufferAttribute;
+  ranges: THREE.BufferAttribute['updateRanges'];
   dirty: boolean;
+}
+
+// Splitting smaller gaps costs more WebGL calls than the saved bandwidth warrants.
+const MIN_UPLOAD_GAP = 6 * 1024 / Float32Array.BYTES_PER_ELEMENT;
+
+/** Include all channels, even ones now at rest: their previous displacement
+ *  must be cleared too. BufferAttribute counts components, not vertices. */
+function correctiveRanges(count: number, channels: MeshCorrectiveState['channels']): THREE.BufferAttribute['updateRanges'] {
+  const affected = new Uint8Array(count);
+  for (const channel of channels) {
+    if (channel) for (const offset of channel.offsets) affected[offset / 3] = 1;
+  }
+  const ranges: THREE.BufferAttribute['updateRanges'] = [];
+  for (let i = 0; i < count; i++) {
+    if (!affected[i]) continue;
+    const start = i * 3;
+    const last = ranges.at(-1);
+    if (last && start - last.start - last.count < MIN_UPLOAD_GAP) {
+      last.count = start + 3 - last.start;
+    } else {
+      ranges.push({ start, count: 3 });
+    }
+  }
+  return ranges;
+}
+
+/** Fitting may move vertices outside every channel. Keep the full range
+ *  pending even if animation ticks again before the next draw. */
+function queueFullUpload(position: THREE.BufferAttribute): void {
+  position.clearUpdateRanges();
+  position.addUpdateRange(0, position.array.length);
 }
 
 export interface NeuralCorrectiveRuntime {
@@ -363,6 +395,7 @@ export function createNeuralCorrectiveRuntime(
       position,
       basePositions: new Float32Array(position.array),
       channels,
+      ranges: correctiveRanges(position.count, channels),
       dirty: false,
     });
   }
@@ -412,6 +445,9 @@ export function createNeuralCorrectiveRuntime(
         const wasDirty = state.dirty;
         maxDisplacement = Math.max(maxDisplacement, writePositions(state));
         if (wasDirty || state.dirty) {
+          // Three.js clears these after upload. Pending ranges already
+          // cover every channel, including when a draw was skipped.
+          if (!state.position.updateRanges.length) state.position.updateRanges.push(...state.ranges);
           state.position.needsUpdate = true;
           updatedVertices += state.position.count;
         }
@@ -422,6 +458,7 @@ export function createNeuralCorrectiveRuntime(
       initialized = false;
       for (const state of states) {
         state.basePositions.set(state.position.array as Float32Array);
+        queueFullUpload(state.position);
         state.dirty = true;
       }
     },
@@ -429,6 +466,7 @@ export function createNeuralCorrectiveRuntime(
       initialized = false;
       for (const state of states) {
         (state.position.array as Float32Array).set(state.basePositions);
+        queueFullUpload(state.position);
         state.position.needsUpdate = true;
         state.dirty = false;
       }

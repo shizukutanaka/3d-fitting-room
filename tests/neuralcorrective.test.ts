@@ -65,7 +65,7 @@ describe('neural corrective network', () => {
 describe('neural corrective displacement fields', () => {
   const flexed = { ...NEUTRAL, leftElbowFlexion: 2 };
 
-  function elbowRig() {
+  function elbowRig(secondY = 1.45) {
     const upper = new THREE.Bone();
     upper.name = 'leftUpperArm';
     upper.position.set(0, 1.2, 0);
@@ -78,7 +78,7 @@ describe('neural corrective displacement fields', () => {
     const geo = new THREE.BufferGeometry();
     const positions = new Float32Array([
       0.04, 0.93, 0, // near elbow
-      0.04, 1.45, 0, // far up the body
+      0.04, secondY, 0, // far up the body
     ]);
     geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array([1, 0, 0, 1, 0, 0]), 3));
@@ -113,6 +113,25 @@ describe('neural corrective displacement fields', () => {
     }
     rt.reset();
     expect(positions[0]).toBe(originalX);
+  });
+
+  it('uploads the return to rest and refitted vertices outside the corrective range', () => {
+    const { rt, mesh, positions } = elbowRig(3);
+    const pos = mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
+    rt.apply(flexed);
+    const elbow = [{ start: 0, count: 3 }];
+    expect(pos.updateRanges).toEqual(elbow);
+    pos.clearUpdateRanges();
+    rt.apply(NEUTRAL);
+    expect(pos.updateRanges).toEqual(elbow);
+    rt.reset();
+    positions[4] += 0.01;
+    rt.captureBasePositions();
+    rt.apply(flexed);
+    expect(pos.updateRanges).toEqual([{ start: 0, count: positions.length }]);
+    pos.clearUpdateRanges();
+    rt.apply(flexed);
+    expect(pos.updateRanges).toEqual(elbow);
   });
 
   it('lags, rebounds and settles at the learned equilibrium independently of the step rate', () => {
@@ -222,6 +241,43 @@ describe('live avatar neural corrective integration', { timeout: 30000 }, () => 
         edits.push((performance.now() - mounted) / 20);
       }
       console.log(figure, 'median ms/remount', median(remounts), 'ms/edit', median(edits));
+    }
+  });
+
+  it.each(['a', 'b'] as const)('keeps sparse uploads in sync across skipped draws and refits on %s', async (figure) => {
+    const rig = buildAvatar(DEFAULT_OUTFIT.character, figure);
+    applyOutfit(rig, { ...DEFAULT_OUTFIT, outerStyle: 'jacket' });
+    await rig.ready;
+    const buffers = new Map<THREE.BufferAttribute, Float32Array>();
+    rig.root.traverseVisible((mesh) => {
+      if (!(mesh instanceof THREE.SkinnedMesh)) return;
+      const pos = mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
+      buffers.set(pos, new Float32Array(pos.array));
+      pos.clearUpdateRanges();
+    });
+    rig.applyPose('peace');
+    for (let frame = 1; frame <= 60; frame++) {
+      if (frame === 25) rig.setCharacter({ ...DEFAULT_CHARACTER, build: 1.15 });
+      if (frame === 30) rig.applyPose('stand');
+      rig.tick(frame / 90);
+      if (frame % 5 !== 0) continue;
+      let sent = 0;
+      let full = 0;
+      let calls = 0;
+      for (const [pos, gpu] of buffers) {
+        if (pos.updateRanges.length) full += gpu.length;
+        for (const { start, count } of pos.updateRanges) {
+          gpu.set(pos.array.subarray(start, start + count), start);
+          sent += count;
+          calls++;
+        }
+        pos.clearUpdateRanges();
+        expect(gpu.every((value, i) => value === pos.array[i])).toBe(true);
+      }
+      expect(sent).toBeGreaterThan(0);
+      if (frame === 25) expect(sent).toBe(full);
+      else expect(sent).toBeLessThan(full * 0.75);
+      expect(calls).toBeLessThanOrEqual(6);
     }
   });
 
