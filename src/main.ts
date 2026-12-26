@@ -3897,7 +3897,7 @@ async function startRoom(ready: Promise<void>): Promise<void> {
         if (!(obj instanceof THREE.SkinnedMesh)) return;
         if (obj.name.startsWith('G_') || obj.parent?.name.startsWith('G_')) garments.push(obj);
       });
-      const extras = buildWarmupItems(rig);
+      const { extras, retainedGeometries } = buildWarmupItems(rig);
       // Pumps stand on heel posts: plain (unskinned) meshes in the
       // shoe's material, which is a program variant of its own.
       const shoe = garments.find((g) => g.name === 'G_shoesLow' || g.parent?.name === 'G_shoesLow');
@@ -3909,6 +3909,7 @@ async function startRoom(ready: Promise<void>): Promise<void> {
       bridge.warmup = await warmUpScene(stage.renderer, stage.scene, stage.camera, {
         reveal: garments,
         extras,
+        retainedGeometries,
         extrasParent: rig.root,
       });
     } catch (err) {

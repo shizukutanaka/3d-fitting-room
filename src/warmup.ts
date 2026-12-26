@@ -44,6 +44,8 @@ export interface WarmupOptions {
   /** Extra objects drawn only for the warm-up (one of each
    *  accessory); attached to `extrasParent`, removed afterwards. */
   extras?: THREE.Object3D;
+  /** Geometry borrowed from the live wardrobe, not owned by the warm frame. */
+  retainedGeometries?: ReadonlySet<THREE.BufferGeometry>;
   extrasParent?: THREE.Object3D;
   /** Give up waiting for compilation after this long (ms); the app
    *  must open even if a driver never reports completion. */
@@ -146,7 +148,7 @@ export async function warmUpScene(
     if (options.extras) {
       parent.remove(options.extras);
       options.extras.traverse((obj) => {
-        if (obj instanceof THREE.Mesh) obj.geometry.dispose();
+        if (obj instanceof THREE.Mesh && !options.retainedGeometries?.has(obj.geometry)) obj.geometry.dispose();
       });
     }
   }
