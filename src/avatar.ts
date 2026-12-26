@@ -201,6 +201,18 @@ function fabricMaps(spec: FabricSpec): { map?: THREE.Texture; bump: THREE.Textur
   return t;
 }
 
+// Weld by position once per vertex, not twice per triangle edge.
+function weldedIndices(pos: THREE.BufferAttribute | THREE.InterleavedBufferAttribute): Uint32Array {
+  const weld = new Uint32Array(pos.count);
+  const first = new Map<string, number>();
+  for (let i = 0; i < pos.count; i++) {
+    const key = `${Math.round(pos.getX(i) * 1e5)},${Math.round(pos.getY(i) * 1e5)},${Math.round(pos.getZ(i) * 1e5)}`;
+    weld[i] = first.get(key) ?? i;
+    if (weld[i] === i) first.set(key, i);
+  }
+  return weld;
+}
+
 /** A garment's open edges (hems, cuffs, neckline, front opening) in
  *  UV space, four numbers per edge. Vertices are welded by position
  *  first, so a UV or normal seam does not count as an edge. */
@@ -209,22 +221,16 @@ export function openEdgeUvs(geometry: THREE.BufferGeometry): number[] {
   const uv = geometry.getAttribute('uv');
   const index = geometry.getIndex();
   if (!uv || !index) return [];
-  const welded = new Map<string, number>();
-  const id = (i: number) => {
-    const key = `${Math.round(pos.getX(i) * 1e5)},${Math.round(pos.getY(i) * 1e5)},${Math.round(pos.getZ(i) * 1e5)}`;
-    let w = welded.get(key);
-    if (w === undefined) welded.set(key, (w = welded.size));
-    return w;
-  };
-  const edges = new Map<string, { a: number; b: number; uses: number }>();
+  const weld = weldedIndices(pos);
+  const edges = new Map<number, { a: number; b: number; uses: number }>();
   for (let t = 0; t < index.count; t += 3) {
     for (let k = 0; k < 3; k++) {
       const a = index.getX(t + k);
       const b = index.getX(t + ((k + 1) % 3));
-      const wa = id(a);
-      const wb = id(b);
+      const wa = weld[a];
+      const wb = weld[b];
       if (wa === wb) continue;
-      const key = wa < wb ? `${wa}_${wb}` : `${wb}_${wa}`;
+      const key = Math.min(wa, wb) * pos.count + Math.max(wa, wb);
       const edge = edges.get(key);
       if (edge) edge.uses += 1;
       else edges.set(key, { a, b, uses: 1 });
@@ -558,6 +564,7 @@ function cellKey(x: number, y: number, z: number): number | string {
 export function keepGarmentsOutside(scene: THREE.Object3D): Map<string, GarmentFitField> {
   scene.updateMatrixWorld(true);
   const CELL = 0.04;
+  const cellOf = (x: number) => Math.floor(x / CELL);
   const grid = new Map<number | string, number[]>();
   const bp: number[] = [];
   const bn: number[] = [];
@@ -613,7 +620,7 @@ export function keepGarmentsOutside(scene: THREE.Object3D): Map<string, GarmentF
         bw[wStart + defaultPartIdx] = 1;
       }
       bx.push(x);
-      const key = cellKey(Math.floor(v.x / CELL), Math.floor(v.y / CELL), Math.floor(v.z / CELL));
+      const key = cellKey(cellOf(v.x), cellOf(v.y), cellOf(v.z));
       const cell = grid.get(key);
       if (cell) cell.push(k);
       else grid.set(key, [k]);
@@ -628,22 +635,45 @@ export function keepGarmentsOutside(scene: THREE.Object3D): Map<string, GarmentF
   const tall = maxY - minY;
   const inv = new THREE.Matrix4();
   const w = new THREE.Vector3();
-  const cellOf = (x: number, y: number, z: number) => [Math.floor(x / CELL), Math.floor(y / CELL), Math.floor(z / CELL)];
+  // The same neighbourhood is searched across garments and after each
+  // push. Cache candidates, not the nearest vertex: that depends on v.
+  const neighbours = new Map<number | string, number[]>();
+  function candidates(x: number, y: number, z: number) {
+    const key = cellKey(x, y, z);
+    const cached = neighbours.get(key);
+    if (cached) return cached;
+    const indices: number[] = [];
+    for (let dx = -1; dx <= 1; dx++)
+      for (let dy = -1; dy <= 1; dy++)
+        for (let dz = -1; dz <= 1; dz++) {
+          const cell = grid.get(cellKey(x + dx, y + dy, z + dz));
+          if (cell) for (const k of cell) indices.push(k);
+        }
+    neighbours.set(key, indices);
+    return indices;
+  }
   // The opaque base layer's thickness per cell, so the layers above it can
   // be ordered: base < top drawn in under an outer layer < outer layer.
   const baseGap = new Map<number | string, number>();
+  // Only queried after all base meshes have been fitted.
+  const nearbyGap = new Map<number | string, number>();
   const baseAround = (x: number, y: number, z: number) => {
-    const [cx, cy, cz] = cellOf(x, y, z);
+    const cx = cellOf(x), cy = cellOf(y), cz = cellOf(z);
+    const key = cellKey(cx, cy, cz);
+    const cached = nearbyGap.get(key);
+    if (cached !== undefined) return cached;
     let g = 0;
     for (let dx = -1; dx <= 1; dx++)
       for (let dy = -1; dy <= 1; dy++)
         for (let dz = -1; dz <= 1; dz++) g = Math.max(g, baseGap.get(cellKey(cx + dx, cy + dy, cz + dz)) ?? 0);
+    nearbyGap.set(key, g);
     return g;
   };
   garments.sort(([, a], [, b]) => Number(b === 'base') - Number(a === 'base'));
   for (const [m, id] of garments) {
     const isBase = id === 'base';
     const isOuter = OUTER_IDS.has(id);
+    const clearance = garmentClearance(id);
     const pos = m.geometry.getAttribute('position') as THREE.BufferAttribute;
     const clothes = !isBase && !/^(shoes|sneakers|boots)/.test(id);
     const bottom = clothes && !isOuter && !TOP_IDS.has(id);
@@ -665,7 +695,7 @@ export function keepGarmentsOutside(scene: THREE.Object3D): Map<string, GarmentF
         w.copy(v).applyMatrix4(inv);
         pos.setXYZ(i, w.x, w.y, w.z);
       }
-      const [cx, cy, cz] = cellOf(v.x, v.y, v.z);
+      const baseKey = isBase ? cellKey(cellOf(v.x), cellOf(v.y), cellOf(v.z)) : undefined;
       let bi = -1;
       let nx = 0;
       let ny = 0;
@@ -674,25 +704,18 @@ export function keepGarmentsOutside(scene: THREE.Object3D): Map<string, GarmentF
       let minClear = 0;
       // A push can bring another body vertex nearest: look again.
       for (let pass = 0; pass < 3; pass++) {
-        const [px, py, pz] = cellOf(v.x, v.y, v.z);
         let best = Infinity;
         bi = -1;
-        for (let dx = -1; dx <= 1; dx++)
-          for (let dy = -1; dy <= 1; dy++)
-            for (let dz = -1; dz <= 1; dz++) {
-              const cell = grid.get(cellKey(px + dx, py + dy, pz + dz));
-              if (!cell) continue;
-              for (const k of cell) {
-                const ex = v.x - bp[3 * k];
-                const ey = v.y - bp[3 * k + 1];
-                const ez = v.z - bp[3 * k + 2];
-                const d = ex * ex + ey * ey + ez * ez;
-                if (d < best) {
-                  best = d;
-                  bi = k;
-                }
-              }
-            }
+        for (const k of candidates(cellOf(v.x), cellOf(v.y), cellOf(v.z))) {
+          const ex = v.x - bp[3 * k];
+          const ey = v.y - bp[3 * k + 1];
+          const ez = v.z - bp[3 * k + 2];
+          const d = ex * ex + ey * ey + ez * ez;
+          if (d < best) {
+            best = d;
+            bi = k;
+          }
+        }
         if (bi < 0) break;
         nx = bn[3 * bi];
         ny = bn[3 * bi + 1];
@@ -701,14 +724,15 @@ export function keepGarmentsOutside(scene: THREE.Object3D): Map<string, GarmentF
         // Legwear clears the base layer's leg hems too; higher up it
         // stays close, under the hem of the top.
         const overBase = isOuter ? OUTER_OVER_BASE : bottom && bx[bi] >= LEG_EXTRA / 2 ? UNDER_OVER_BASE : -Infinity;
-        let clear = clothes ? Math.min(garmentClearance(id) + bx[bi], MAX_CLEARANCE) : garmentClearance(id);
+        let clear = clothes ? Math.min(clearance + bx[bi], MAX_CLEARANCE) : clearance;
         if (overBase !== -Infinity) clear = Math.max(clear, baseAround(v.x, v.y, v.z) + overBase + bx[bi]);
         minClear = clear;
         if (gap >= clear) break;
         const push = clear - gap;
         v.set(v.x + nx * push, v.y + ny * push, v.z + nz * push);
         gap = clear;
-        pos.setXYZ(i, ...w.copy(v).applyMatrix4(inv).toArray());
+        w.copy(v).applyMatrix4(inv);
+        pos.setXYZ(i, w.x, w.y, w.z);
       }
       if (fitRest && fitNorm && fitWeights && fitInward) {
         fitRest[3 * i] = pos.getX(i);
@@ -726,10 +750,7 @@ export function keepGarmentsOutside(scene: THREE.Object3D): Map<string, GarmentF
         }
       }
       if (bi < 0) continue;
-      if (isBase) {
-        const key = cellKey(cx, cy, cz);
-        baseGap.set(key, Math.max(baseGap.get(key) ?? 0, gap));
-      }
+      if (baseKey !== undefined) baseGap.set(baseKey, Math.max(baseGap.get(baseKey) ?? 0, gap));
       const target = under ? baseAround(v.x, v.y, v.z) + UNDER_OVER_BASE : Infinity;
       if (under && gap > target) {
         // Under a jacket/coat the top is drawn in between the base layer and
@@ -878,16 +899,9 @@ export function coveredByGarments(scene: THREE.Object3D): CoverMap {
     if (!gi || !gw || !index) continue;
     const world = new Float32Array(gp.count * 3);
     const bone = new Uint16Array(gp.count);
-    // Vertices split along UV and normal seams share a position:
-    // weld them, or every seam would read as an open edge.
-    const weld = new Uint32Array(gp.count);
-    const first = new Map<string, number>();
+    const weld = weldedIndices(gp);
     for (let i = 0; i < gp.count; i++) {
-      v.fromBufferAttribute(gp, i);
-      const at = `${Math.round(v.x * 1e5)},${Math.round(v.y * 1e5)},${Math.round(v.z * 1e5)}`;
-      weld[i] = first.get(at) ?? i;
-      if (weld[i] === i) first.set(at, i);
-      v.applyMatrix4(g.matrixWorld).toArray(world, 3 * i);
+      v.fromBufferAttribute(gp, i).applyMatrix4(g.matrixWorld).toArray(world, 3 * i);
       let top = 0;
       for (let k = 1; k < 4; k++) if (gw.getComponent(i, k) > gw.getComponent(i, top)) top = k;
       bone[i] = gi.getComponent(i, top);
@@ -982,27 +996,31 @@ function collapseSpikes(geo: THREE.BufferGeometry): void {
   const index = geo.getIndex();
   if (!index) return;
   const pos = geo.getAttribute('position') as THREE.BufferAttribute;
-  const minEdge = new Float32Array(pos.count).fill(Infinity);
-  const nbrs: number[][] = Array.from({ length: pos.count }, () => []);
+  // One short edge rules out a spike. Keep adjacency only for vertices
+  // whose edges are all long so far (undefined = unseen, null = ruled out).
+  const nbrs = new Array<number[] | null | undefined>(pos.count);
   const a = new THREE.Vector3();
   const b = new THREE.Vector3();
   for (let t = 0; t < index.count; t += 3) {
-    const tri = [index.getX(t), index.getX(t + 1), index.getX(t + 2)];
     for (let e = 0; e < 3; e++) {
-      const i = tri[e];
-      const j = tri[(e + 1) % 3];
-      const l = a.fromBufferAttribute(pos, i).distanceTo(b.fromBufferAttribute(pos, j));
-      if (l < minEdge[i]) minEdge[i] = l;
-      if (l < minEdge[j]) minEdge[j] = l;
-      nbrs[i].push(j);
-      nbrs[j].push(i);
+      const i = index.getX(t + e);
+      const j = index.getX(t + (e + 1) % 3);
+      if (nbrs[i] === null && nbrs[j] === null) continue;
+      const length = Math.fround(a.fromBufferAttribute(pos, i).distanceTo(b.fromBufferAttribute(pos, j)));
+      if (length <= 0.1) {
+        nbrs[i] = nbrs[j] = null;
+      } else {
+        if (nbrs[i] !== null) (nbrs[i] ??= []).push(j);
+        if (nbrs[j] !== null) (nbrs[j] ??= []).push(i);
+      }
     }
   }
   for (let i = 0; i < pos.count; i++) {
-    if (!(minEdge[i] > 0.1) || minEdge[i] === Infinity) continue;
+    const adjacent = nbrs[i];
+    if (!adjacent) continue;
     a.set(0, 0, 0);
-    for (const j of nbrs[i]) a.add(b.fromBufferAttribute(pos, j));
-    a.divideScalar(nbrs[i].length);
+    for (const j of adjacent) a.add(b.fromBufferAttribute(pos, j));
+    a.divideScalar(adjacent.length);
     pos.setXYZ(i, a.x, a.y, a.z);
   }
 }

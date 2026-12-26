@@ -100,7 +100,7 @@ const ctxStub: unknown = new Proxy(function () {}, {
 (globalThis as { document?: unknown }).document = {
   createElement: (tag: string) => (tag === 'canvas' ? canvasStub : {}),
 };
-const { buildAvatar, coveredByGarments } = await import('../src/avatar');
+const { buildAvatar, coveredByGarments, keepGarmentsOutside } = await import('../src/avatar');
 const { applyOutfit } = await import('../src/items');
 
 // The mannequin GLBs are real files under public/models; under node
@@ -122,6 +122,35 @@ globalThis.fetch = (async (input: RequestInfo | URL) => {
 }) as typeof fetch;
 
 describe('wardrobe on the skinned mannequin (GLB garments, bone calibration)', { timeout: 60000 }, () => {
+  it('fits each point to its own nearest normal and clears the thickest nearby lining', () => {
+    const scene = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.BufferGeometry());
+    body.geometry.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0.035, 0, 0], 3));
+    body.geometry.setAttribute('normal', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, -1], 3));
+    const jacket = new THREE.Mesh(new THREE.BufferGeometry());
+    jacket.name = 'G_jacket';
+    // Same 4 cm cell, opposite push directions.
+    jacket.geometry.setAttribute('position', new THREE.Float32BufferAttribute([0.001, 0, 0, 0.034, 0, 0], 3));
+    const base = new THREE.Mesh(new THREE.BufferGeometry());
+    base.name = 'G_base';
+    base.geometry.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0.02, 0, 0, 0.01], 3));
+    scene.add(body, jacket, base);
+    const fit = keepGarmentsOutside(scene).get('jacket')!;
+    expect(fit.restPos[2]).toBeCloseTo(0.031, 6);
+    expect(fit.restPos[5]).toBeCloseTo(-0.031, 6);
+  });
+
+  it('collapses only all-long-edge spikes, preserving short edges and unused vertices', () => {
+    const cloth = new THREE.Mesh(new THREE.BufferGeometry());
+    cloth.name = 'G_pants';
+    cloth.geometry.setAttribute('position', new THREE.Float32BufferAttribute([
+      0, 0.2, 0, -0.01, 0, 0, 0.03, 0, 0, 0.5, 0, 0,
+    ], 3));
+    cloth.geometry.setIndex([0, 1, 2]);
+    const fit = keepGarmentsOutside(cloth).get('pants')!;
+    expect(fit.restPos).toEqual(new Float32Array([0.01, 0, 0, -0.01, 0, 0, 0.03, 0, 0, 0.5, 0, 0]));
+  });
+
   it('tests coverage across cell boundaries in both directions without hiding hems or unrelated bones', () => {
     const scene = new THREE.Group();
     const cloth = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.4));
