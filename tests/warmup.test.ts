@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { depthVariantKey, materialTextures, warmDepthVariants, warmUpScene, type WarmupRenderer } from '../src/warmup';
+import { materialTextures, warmUpScene, type WarmupRenderer } from '../src/warmup';
 
 function tex(): THREE.Texture {
   const t = new THREE.Texture();
@@ -114,56 +114,59 @@ describe('shader / texture warm-up', () => {
     expect([...into]).toEqual([ok]);
   });
 
-  it('draws each kind of shadow caster alone, right after a caster of the other kind', () => {
-    const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera();
-    const mk = (skinned: boolean, opts: THREE.MeshStandardMaterialParameters, name: string) => {
-      const m = skinned
-        ? new THREE.SkinnedMesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial(opts))
-        : new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial(opts));
-      m.name = name;
-      m.castShadow = true;
-      scene.add(m);
-      return m;
+  it('selects a depth program for every shadow draw in a single warm frame', async () => {
+    const { scene, camera, worn, hidden, extras, extraMesh } = setup();
+    const skinned = new THREE.SkinnedMesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial());
+    const wall = new THREE.Mesh();
+    scene.add(skinned, wall);
+    const casters = [worn, hidden, skinned, extraMesh];
+    for (const mesh of casters) mesh.castShadow = true;
+    const wallHook = wall.onBeforeShadow;
+    const original = casters.map((mesh) => mesh.onBeforeShadow);
+    const depth = new THREE.MeshDepthMaterial();
+    const versions: number[] = [];
+    const { renderer } = fakeRenderer(scene);
+    renderer.shadowMap = { needsUpdate: false };
+    let frames = 0;
+    renderer.render = () => {
+      frames++;
+      expect(renderer.shadowMap?.needsUpdate).toBe(true);
+      expect(wall.onBeforeShadow).toBe(wallHook);
+      scene.traverseVisible((obj) => {
+        if (!(obj instanceof THREE.Mesh) || !obj.castShadow) return;
+        // A mesh can issue multiple shadow draws, one per material group.
+        for (let i = 0; i < (obj === hidden ? 2 : 1); i++) {
+          obj.onBeforeShadow(renderer as THREE.WebGLRenderer, scene, camera, camera, obj.geometry, depth, new THREE.Group());
+          versions.push(depth.version);
+        }
+      });
     };
-    const t = new THREE.Texture({} as HTMLImageElement);
-    mk(true, { map: t }, 'body');
-    mk(true, { map: t }, 'body-twin'); // same variant: drawn with it
-    mk(true, { map: t, side: THREE.DoubleSide }, 'skirt');
-    mk(false, {}, 'ears');
-    mk(false, { map: t }, 'bag');
-    const wall = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial());
-    wall.name = 'wall'; // not a caster
-    scene.add(wall);
-    const frames: string[] = [];
-    const renderer: WarmupRenderer = {
-      initTexture: () => undefined,
-      compileAsync: () => Promise.resolve(),
-      render: () => {
-        const names: string[] = [];
-        scene.traverseVisible((o) => {
-          if (o instanceof THREE.Mesh) names.push(o.name);
-        });
-        frames.push(names.join('+'));
-      },
-    };
-    expect(warmDepthVariants(renderer, scene, camera)).toBe(4);
-    expect(frames).toEqual(['ears', 'body+body-twin', 'ears', 'skirt', 'body', 'ears', 'body', 'bag']);
-    // Everything is visible again afterwards.
-    scene.traverse((o) => expect(o.visible).toBe(true));
-    expect(depthVariantKey(scene.getObjectByName('body') as THREE.Mesh)).toBe(
-      depthVariantKey(scene.getObjectByName('body-twin') as THREE.Mesh),
-    );
+    await warmUpScene(renderer, scene, camera, { reveal: [hidden], extras });
+    expect(frames).toBe(1);
+    expect(versions).toEqual([1, 2, 3, 4, 5]);
+    casters.forEach((mesh, i) => expect(mesh.onBeforeShadow).toBe(original[i]));
+    expect(hidden.visible).toBe(false);
+    expect(extras.parent).toBeNull();
   });
 
-  it('skips the depth pass warm-up when only one kind of caster exists', () => {
-    const scene = new THREE.Scene();
-    const m = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial());
-    m.castShadow = true;
-    scene.add(m);
-    let renders = 0;
-    const renderer: WarmupRenderer = { initTexture: () => undefined, compileAsync: () => Promise.resolve(), render: () => void (renders += 1) };
-    expect(warmDepthVariants(renderer, scene, new THREE.PerspectiveCamera())).toBe(0);
-    expect(renders).toBe(0);
+  it('calls the original shadow hook with its receiver and restores it even if it throws', async () => {
+    const { scene, camera, worn, hidden } = setup();
+    worn.castShadow = hidden.castShadow = true;
+    const depth = new THREE.MeshDepthMaterial();
+    const original = function (this: THREE.Mesh, ...args: Parameters<THREE.Mesh['onBeforeShadow']>) {
+      expect(this).toBe(worn);
+      expect(args[5]).toBe(depth);
+      throw new Error('shadow failed');
+    };
+    worn.onBeforeShadow = original;
+    const hiddenHook = hidden.onBeforeShadow;
+    const { renderer } = fakeRenderer(scene);
+    renderer.render = () => {
+      worn.onBeforeShadow(renderer as THREE.WebGLRenderer, scene, camera, camera, worn.geometry, depth, new THREE.Group());
+    };
+    await expect(warmUpScene(renderer, scene, camera, { reveal: [hidden] })).rejects.toThrow('shadow failed');
+    expect(worn.onBeforeShadow).toBe(original);
+    expect(hidden.onBeforeShadow).toBe(hiddenHook);
+    expect(hidden.visible).toBe(false);
   });
 });

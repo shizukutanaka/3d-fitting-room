@@ -3918,7 +3918,7 @@ async function startRoom(ready: Promise<void>): Promise<void> {
     // Visibility was restored to what it was before the warm-up;
     // re-apply in case the outfit changed meanwhile.
     applyOutfit(rig, outfit);
-    // The warm frames drew the shadow map from partial scenes.
+    // The warm frame included hidden garments and temporary accessories.
     stage.invalidateShadows();
     renderOptions();
     bridge.ready = true;
