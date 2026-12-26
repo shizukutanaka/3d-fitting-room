@@ -39,7 +39,7 @@ import {
   type GarmentFitField,
 } from './fitoffset';
 import { createNeuralCorrectiveRuntime, NEURAL_CORRECTIVE_GARMENTS, type NeuralCorrectiveRuntime } from './neuralcorrective';
-import { isDress, type BottomStyle, type OuterStyle, type PoseId, type ShoeStyle, type TopStyle } from './outfit';
+import { isDress, type AccessoryId, type BottomStyle, type OuterStyle, type PoseId, type ShoeStyle, type TopStyle } from './outfit';
 import {
   buildSpringBoneSpec,
   createSpringBoneRuntime,
@@ -85,6 +85,7 @@ export interface WornGarments {
   bottomColor: string;
   shoes: ShoeStyle;
   shoeColor: string;
+  accessory: AccessoryId;
 }
 
 export interface GarmentLength {
@@ -135,8 +136,9 @@ export interface AvatarRig {
   setCharacter(next: CharacterParams): void;
   /** Switch figure A/B and the calibration leg ratio. */
   setBody(figure: FigureId, legRatio: LegRatio): Promise<void>;
-  /** Optionally recalibrate in the same edit without refitting outgoing accessories. */
-  setGarments(worn: WornGarments, nextCharacter?: CharacterParams): void;
+  /** Apply the displayed character and clothes together. Returns whether
+   *  the draped accessory needs replacing or refitting. */
+  setGarments(worn: WornGarments, nextCharacter?: CharacterParams): boolean;
   /** Hem lengths of the worn garments relative to body landmarks. */
   garmentLengths(): GarmentLength[];
   /** Verification: while on, the figure is drawn flat black except
@@ -1450,7 +1452,7 @@ export function buildAvatar(
   // The stage podium's top surface sits at y=0.12 (see scene.ts).
   root.position.y = PODIUM_TOP;
 
-  let character = initial;
+  let character = { ...initial };
   let leg = legRatio;
   let current: LoadedFigure | null = null;
   let standY = 0;
@@ -1487,7 +1489,7 @@ export function buildAvatar(
       target = poseTargets(pose);
     },
     setCharacter(next) {
-      character = next;
+      character = { ...next };
       applyCharacter();
       if (current) rig.onMount?.();
     },
@@ -1505,15 +1507,28 @@ export function buildAvatar(
       return rig.ready;
     },
     setGarments(next, nextCharacter) {
-      const shoesChanged = worn?.shoes !== next.shoes;
-      if (nextCharacter) {
-        character = nextCharacter;
-        applyCharacter();
+      // The UI sends a fresh character even for a recolour. Recalibrating
+      // would reset the moving hem and neural corrections to their rest pose.
+      const sameFit =
+        worn?.top === next.top &&
+        worn.outer === next.outer &&
+        worn.bottom === next.bottom &&
+        worn.shoes === next.shoes &&
+        worn.accessory === next.accessory &&
+        (!nextCharacter || (Object.keys(nextCharacter) as (keyof CharacterParams)[]).every(
+          (key) => character[key] === nextCharacter[key],
+        ));
+      worn = { ...next };
+      if (!sameFit) {
+        if (nextCharacter) {
+          character = { ...nextCharacter };
+          applyCharacter();
+        } else {
+          applyHeels();
+        }
       }
-      worn = next;
       applyGarments();
-      // Recalibration already fitted the heels for the previous shoes.
-      if (!nextCharacter || shoesChanged) applyHeels();
+      return !sameFit;
     },
     garmentLengths() {
       if (!current || !scales || !worn) return [];

@@ -551,7 +551,7 @@ export function buildWarmupItems(rig: AvatarRig) {
  *  shown under it (the selection is kept); the base layer is part of
  *  the mannequin and is never removed (J-10). */
 export function applyOutfit(rig: AvatarRig, outfit: Outfit, shownCharacter?: Outfit['character']): void {
-  rig.setGarments({
+  const refit = rig.setGarments({
     top: outfit.topStyle,
     topColor: outfit.topColor,
     outer: outfit.outerStyle,
@@ -560,12 +560,13 @@ export function applyOutfit(rig: AvatarRig, outfit: Outfit, shownCharacter?: Out
     bottomColor: outfit.bottomColor,
     shoes: outfit.shoeStyle,
     shoeColor: outfit.shoeColor,
+    accessory: outfit.accessory,
   }, shownCharacter);
 
   equipHeadItem(rig.hatAnchor, headItem(rig.hatAnchor, outfit.hat, buildHat));
   equipHeadItem(rig.glassesAnchor, headItem(rig.glassesAnchor, outfit.glasses, buildGlasses));
 
-  applyAccessory(rig, outfit);
+  if (refit) applyAccessory(rig, outfit);
   // The drape is fitted to the loaded figure: refit when it (re)loads.
   rig.onMount = () => applyAccessory(rig, outfit);
 
