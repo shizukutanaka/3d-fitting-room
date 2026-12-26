@@ -10,6 +10,33 @@ import zlib from 'node:zlib';
 
 const SNAP = 2048;
 
+// Keep neighbouring triangles close for gzip without changing vertex IDs or winding.
+// The mannequin uses dedicated, tightly packed uint16 index buffers.
+function groupTriangles(json, bin) {
+  const groups = new Map();
+  for (const mesh of json.meshes ?? []) {
+    for (const prim of mesh.primitives) {
+      if (prim.indices === undefined) continue;
+      const material = json.materials?.[prim.material];
+      const opaqueTriangles = (prim.mode ?? 4) === 4 && (material?.alphaMode ?? 'OPAQUE') === 'OPAQUE';
+      // An accessor can be shared by multiple primitives.
+      groups.set(prim.indices, opaqueTriangles && groups.get(prim.indices) !== false);
+    }
+  }
+  for (const [id, eligible] of groups) {
+    const acc = json.accessors[id];
+    const view = json.bufferViews[acc.bufferView];
+    if (!eligible || acc.componentType !== 5123 || acc.sparse || acc.count % 3) continue;
+    if (!view || view.byteStride || view.byteLength !== acc.count * 2) continue;
+    if (json.accessors.some(other => other !== acc && other.bufferView === acc.bufferView)) continue;
+    const indices = new Uint16Array(bin.buffer, bin.byteOffset + (view.byteOffset ?? 0), acc.count);
+    const faces = [];
+    for (let i = 0; i < indices.length; i += 3) faces.push(indices.slice(i, i + 3));
+    faces.sort((a, b) => Math.min(...a) - Math.min(...b));
+    faces.forEach((face, i) => indices.set(face, 3 * i));
+  }
+}
+
 function optimizeGlb(filePath) {
   const before = fs.readFileSync(filePath);
   const beforeGz = zlib.gzipSync(before, { level: 9 }).length;
@@ -18,6 +45,7 @@ function optimizeGlb(filePath) {
   const json = JSON.parse(before.subarray(20, 20 + jsonLen).toString('utf8'));
   const binStart = 20 + jsonLen + 8;
   const bin = before.subarray(binStart);
+  groupTriangles(json, bin);
 
   // Classify each bufferView by usage so we can pack same-type views contiguously.
   const bvKind = new Map();
