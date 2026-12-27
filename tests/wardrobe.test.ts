@@ -163,6 +163,30 @@ describe('wardrobe on the skinned mannequin (GLB garments, bone calibration)', {
     expect(fit.restPos[4]).toBeCloseTo(0.011, 6);
   });
 
+  it.each([0, 30])('keeps body and lining neighbours across the grid edge without wrapping (x = %im)', (x) => {
+    const scene = new THREE.Group();
+    scene.position.x = x;
+    const body = new THREE.Mesh(new THREE.BufferGeometry());
+    // At the origin z = 0.28 is the edge. An unchecked flat index for
+    // the first point would wrap onto the second point in the next row.
+    body.geometry.setAttribute('position', new THREE.Float32BufferAttribute([
+      0, 0.01, 0.285, 0, 0.05, -0.275,
+    ], 3));
+    body.geometry.setAttribute('normal', new THREE.Float32BufferAttribute([1, 0, 0, 1, 0, 0], 3));
+    const base = new THREE.Mesh(new THREE.BufferGeometry());
+    base.name = 'G_base';
+    base.geometry.setAttribute('position', new THREE.Float32BufferAttribute([0.02, 0.01, 0.285], 3));
+    const jacket = new THREE.Mesh(new THREE.BufferGeometry());
+    jacket.name = 'G_jacket';
+    jacket.geometry.setAttribute('position', new THREE.Float32BufferAttribute([
+      0, 0.01, 0.275, 0, 0.05, -0.275,
+    ], 3));
+    scene.add(body, jacket, base);
+    const fit = keepGarmentsOutside(scene).get('jacket')!;
+    expect(fit.restPos[0]).toBeCloseTo(0.031, 6);
+    expect(fit.restPos[3]).toBeCloseTo(0.011, 6);
+  });
+
   it('resolves successive contacts across body meshes before writing the final position', () => {
     const scene = new THREE.Group();
     const first = new THREE.Mesh(new THREE.BufferGeometry());

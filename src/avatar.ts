@@ -610,7 +610,12 @@ function loadFigure(id: FigureId, ClothWorker?: new () => Worker): Promise<Figur
       const cover = bakedCoverage(gltf.scene) ?? coveredByGarments(gltf.scene);
       // Do not clone the encoded masks into each live and export rig.
       delete gltf.scene.userData.garmentCoverageV1;
-      if (creases) await creases;
+      if (creases) {
+        // Fitting can finish before the cloth worker. Prepare the shared
+        // mannequin texture before waiting for the garment normal maps.
+        satinRoughness();
+        await creases;
+      }
       return { scene: gltf.scene, cover, fitOffsets, neuralCache: {}, textures };
     }).finally(() => worker?.terminate()).catch(error => {
       assetCache.delete(id);
@@ -706,7 +711,24 @@ export function keepGarmentsOutside(
   scene.updateMatrixWorld(true);
   const CELL = 0.04;
   const cellOf = (x: number) => Math.floor(x / CELL);
-  const grid = new Map<number | string, number[]>();
+  // Direct lookup around a standing mannequin. Append occupied cells
+  // outside this box rather than wrapping or clipping the neighbourhood.
+  const width = 26, height = 48, depth = 14;
+  const slots = width * height * depth;
+  const overflow = new Map<number | string, number>();
+  function slot(x: number, y: number, z: number, create = false): number {
+    const ix = x + width / 2, iy = y + 2, iz = z + depth / 2;
+    if (ix >= 0 && ix < width && iy >= 0 && iy < height && iz >= 0 && iz < depth) {
+      return (ix * height + iy) * depth + iz;
+    }
+    const key = cellKey(x, y, z);
+    const cached = overflow.get(key);
+    if (cached !== undefined || !create) return cached ?? -1;
+    const i = slots + overflow.size;
+    overflow.set(key, i);
+    return i;
+  }
+  const grid = new Array<number[]>(slots);
   const bodies: THREE.Mesh[] = [];
   let bodyCount = 0;
   const fitFields = new Map<string, GarmentFitField>();
@@ -771,10 +793,8 @@ export function keepGarmentsOutside(
         bw[wStart + defaultPartIdx] = 1;
       }
       bx[k] = x;
-      const key = cellKey(cellOf(v.x), cellOf(v.y), cellOf(v.z));
-      const cell = grid.get(key);
-      if (cell) cell.push(k);
-      else grid.set(key, [k]);
+      const key = slot(cellOf(v.x), cellOf(v.y), cellOf(v.z), true);
+      (grid[key] ??= []).push(k);
     }
   }
   const tall = maxY - minY;
@@ -782,19 +802,19 @@ export function keepGarmentsOutside(
   const w = new THREE.Vector3();
   // The same neighbourhood is searched across garments and after each
   // push. Cache candidates, not the nearest vertex: that depends on v.
-  const neighbours = new Map<number | string, number[]>();
+  const neighbours = new Array<number[]>(slots);
   function candidates(x: number, y: number, z: number) {
-    const key = cellKey(x, y, z);
-    const cached = neighbours.get(key);
+    const key = slot(x, y, z, true);
+    const cached = neighbours[key];
     if (cached) return cached;
     const indices: number[] = [];
     for (let dx = -1; dx <= 1; dx++)
       for (let dy = -1; dy <= 1; dy++)
         for (let dz = -1; dz <= 1; dz++) {
-          const cell = grid.get(cellKey(x + dx, y + dy, z + dz));
+          const cell = grid[slot(x + dx, y + dy, z + dz)];
           if (cell) for (const k of cell) indices.push(k);
         }
-    neighbours.set(key, indices);
+    neighbours[key] = indices;
     return indices;
   }
   // Keep the hot search separate from garment setup so the first fit
@@ -820,17 +840,17 @@ export function keepGarmentsOutside(
   // be ordered: base < top drawn in under an outer layer < outer layer.
   // Scatter from the much smaller lining instead of gathering 27
   // neighbours for each cell occupied by the rest of the wardrobe.
-  const nearbyGap = new Map<number | string, number>();
+  const nearbyGap = new Array<number>(slots).fill(0);
   function recordBase(x: number, y: number, z: number, gap: number): void {
     for (let dx = -1; dx <= 1; dx++)
       for (let dy = -1; dy <= 1; dy++)
         for (let dz = -1; dz <= 1; dz++) {
-          const key = cellKey(x + dx, y + dy, z + dz);
-          if (gap > (nearbyGap.get(key) ?? 0)) nearbyGap.set(key, gap);
+          const key = slot(x + dx, y + dy, z + dz, true);
+          if (gap > (nearbyGap[key] ?? 0)) nearbyGap[key] = gap;
         }
   }
   const baseAround = (x: number, y: number, z: number) =>
-    nearbyGap.get(cellKey(cellOf(x), cellOf(y), cellOf(z))) ?? 0;
+    nearbyGap[slot(cellOf(x), cellOf(y), cellOf(z))] ?? 0;
   garments.sort(([, a], [, b]) => Number(b === 'base') - Number(a === 'base'));
   for (const [m, id] of garments) {
     const isBase = id === 'base';
