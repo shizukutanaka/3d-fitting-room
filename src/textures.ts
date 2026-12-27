@@ -247,10 +247,18 @@ const HEM_HALF_WIDTH_PX = 2.2;
  *  numbers (u0, v0, u1, v1) per edge; UVs outside 0..1 wrap. The map
  *  tiles, and the same seed always gives the same map. */
 export function garmentNormalData(hemEdges: ArrayLike<number>, seed: number, size = GARMENT_NORMAL_SIZE): Uint8Array<ArrayBuffer> {
-  const h = new Float32Array(size * size);
   const mask = size - 1;
   const powerOfTwo = (size & mask) === 0;
   const wrap = (i: number) => powerOfTwo ? (i & mask) : ((i % size) + size) % size;
+  const h = new Float32Array(size * size);
+  const hem = new Float32Array(size * size);
+  addWrinkles(h, size, wrap, seed);
+  addHems(hem, size, wrap, hemEdges);
+  for (let k = 0; k < h.length; k++) h[k] += hem[k];
+  return clothNormals(h, size);
+}
+
+function addWrinkles(h: Float32Array, size: number, wrap: (i: number) => number, seed: number): void {
   const rand = rng(seed);
   // Wrinkles: long, narrow ridges and valleys in loose clusters, so
   // some areas stay smooth.
@@ -289,8 +297,10 @@ export function garmentNormalData(hemEdges: ArrayLike<number>, seed: number, siz
       }
     }
   }
+}
+
+function addHems(hem: Float32Array, size: number, wrap: (i: number) => number, hemEdges: ArrayLike<number>): void {
   // Hems: a rounded ridge along every open edge.
-  const hem = new Float32Array(size * size);
   const r = HEM_HALF_WIDTH_PX;
   const invR2 = 1 / (r * r);
   for (let e = 0; e + 3 < hemEdges.length; e += 4) {
@@ -322,7 +332,9 @@ export function garmentNormalData(hemEdges: ArrayLike<number>, seed: number, siz
       }
     }
   }
-  for (let k = 0; k < h.length; k++) h[k] += hem[k];
+}
+
+function clothNormals(h: Float32Array, size: number): Uint8Array<ArrayBuffer> {
   const invTwoTexel = 1 / (2 * GARMENT_NORMAL_TEXEL_M * (GARMENT_NORMAL_SIZE / size));
   const out = new Uint8Array(size * size * 4);
   for (let y = 0; y < size; y++) {
