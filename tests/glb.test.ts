@@ -215,6 +215,30 @@ describe('GLB skin and extensions', () => {
     { ...PARTS[1] }, // unskinned part alongside
   ];
 
+  it('packs only the requested slices of shared vertex, skin and index buffers', () => {
+    const slice = (values: ArrayLike<number>) =>
+      new Float32Array([99, ...Array.from(values), 99]).subarray(1, -1);
+    const part = {
+      ...PARTS[0],
+      positions: slice(PARTS[0].positions),
+      normals: slice(PARTS[0].normals),
+      uvs: slice(PARTS[0].uvs!),
+      indices: new Uint16Array([99, 0, 1, 2, 0, 2, 3, 99]).subarray(1, -1),
+      skinJoints: new Uint8Array([99, ...Array(4).fill([0, 1, 0, 0]).flat(), 99]).subarray(1, -1),
+      skinWeights: slice(Array(4).fill([0.25, 0.75, 0, 0]).flat()),
+    };
+    const expected = buildGlb([{
+      ...PARTS[0],
+      skinJoints: Array.from(part.skinJoints),
+      skinWeights: Array.from(part.skinWeights),
+    }], MATERIALS, { generator: 'test', skin: SKIN });
+    const bytes = buildGlb([part], MATERIALS, {
+      generator: 'test',
+      skin: { ...SKIN, inverseBindMatrices: slice(SKIN.inverseBindMatrices) },
+    });
+    expect(bytes).toEqual(expected);
+  });
+
   it('emits bone nodes first, nested by parent, then part nodes under one root', () => {
     const json = parseGlb(buildGlb(SKINNED, MATERIALS, { generator: 't', skin: SKIN }))!.json as any;
     expect(json.nodes[0].name).toBe('hips');

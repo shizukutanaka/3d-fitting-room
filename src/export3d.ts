@@ -26,7 +26,7 @@
 // imports is ever written into these files.
 
 import * as THREE from 'three';
-import { buildAvatar, type AvatarRig, type FigureId } from './avatar';
+import { buildAvatar, createPoseSampler, type AvatarRig, type FigureId } from './avatar';
 import type { LegRatio } from './bodyscale';
 import { applyOutfit } from './items';
 import type { Outfit } from './outfit';
@@ -167,6 +167,10 @@ async function snapshotOutfit(
   let springExtension: Record<string, unknown> | undefined;
   let hemChains: SpringChainSpec[] = [];
   const hipsWorld = world[0];
+  const sample = createPoseSampler();
+  // VRM needs the exact hem bounds before assigning joints. Keep the
+  // baked positions from that pass rather than skinning the cloth twice.
+  const hemPositions = new Map<THREE.SkinnedMesh, Float32Array>();
 
   if (includeSpringBones) {
     const bonesMap: Record<string, Vec3Tuple> = {};
@@ -176,7 +180,6 @@ async function snapshotOutfit(
 
     // Measure the lowest/widest visible flowing garment below hips for hem chains.
     let flowingHem: FlowingHemBounds | null = null;
-    const tmpV = new THREE.Vector3();
     root.traverse((obj) => {
       if (!(obj instanceof THREE.SkinnedMesh) || !shown(obj, root) || !isFlowingHemGarment(obj.name)) return;
       const pos = obj.geometry.getAttribute('position');
@@ -184,14 +187,16 @@ async function snapshotOutfit(
       let minY = Infinity;
       let maxRx = 0;
       let maxRz = 0;
-      for (let i = 0; i < pos.count; i++) {
-        obj.getVertexPosition(i, tmpV).applyMatrix4(obj.matrixWorld);
+      const out = new Float32Array(pos.count * 3);
+      sample(obj, obj.matrixWorld, (tmpV, i) => {
+        tmpV.toArray(out, i * 3);
         if (tmpV.y < minY) minY = tmpV.y;
         if (tmpV.y <= hipsWorld.y + 0.02) {
           maxRx = Math.max(maxRx, Math.abs(tmpV.x - hipsWorld.x));
           maxRz = Math.max(maxRz, Math.abs(tmpV.z - hipsWorld.z));
         }
-      }
+      });
+      hemPositions.set(obj, out);
       if (minY < hipsWorld.y - 0.06) {
         if (!flowingHem) {
           flowingHem = { topY: hipsWorld.y, bottomY: minY, radiusX: maxRx, radiusZ: maxRz };
@@ -274,7 +279,6 @@ async function snapshotOutfit(
   };
 
   const parts: GlbPartDef[] = [];
-  const v = new THREE.Vector3();
   root.traverse((obj) => {
     if (!(obj instanceof THREE.Mesh) || !shown(obj, root)) return;
     const src = obj.geometry as THREE.BufferGeometry;
@@ -285,24 +289,23 @@ async function snapshotOutfit(
     const name = obj.name || `part-${parts.length + 1}`;
     if (obj instanceof THREE.SkinnedMesh) {
       const baked = new THREE.BufferGeometry();
-      const out = new Float32Array(pos.count * 3);
-      for (let i = 0; i < pos.count; i++) {
-        obj.getVertexPosition(i, v).applyMatrix4(obj.matrixWorld);
-        out.set([v.x, v.y, v.z], i * 3);
-      }
+      const hem = hemPositions.get(obj);
+      const out = hem ?? new Float32Array(pos.count * 3);
+      if (!hem) sample(obj, obj.matrixWorld, (v, i) => v.toArray(out, i * 3));
       baked.setAttribute('position', new THREE.BufferAttribute(out, 3));
-      if (src.index) baked.setIndex(src.index.clone());
+      if (src.index) baked.setIndex(src.index);
       baked.computeVertexNormals();
       const si = src.getAttribute('skinIndex');
       const sw = src.getAttribute('skinWeight');
       const skinJoints = new Uint8Array(pos.count * 4);
       const skinWeights = new Float32Array(pos.count * 4);
+      const boneJoints = obj.skeleton.bones.map(jointOf);
       for (let i = 0; i < pos.count; i++) {
         let sum = 0;
         for (let k = 0; k < 4; k++) {
           const w = sw.getComponent(i, k);
           if (w <= 0) continue;
-          skinJoints[i * 4 + k] = jointOf(obj.skeleton.bones[si.getComponent(i, k)]);
+          skinJoints[i * 4 + k] = boneJoints[si.getComponent(i, k)];
           skinWeights[i * 4 + k] = w;
           sum += w;
         }

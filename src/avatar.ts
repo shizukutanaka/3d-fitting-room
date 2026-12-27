@@ -1167,20 +1167,15 @@ function restPositions(meshes: THREE.SkinnedMesh[]): Float32Array {
   return pos;
 }
 
-function posedSurface(meshes: THREE.SkinnedMesh[], frame: THREE.Object3D): Surface {
-  const n = meshes.reduce((n, m) => n + m.geometry.getAttribute('position').count, 0);
-  const pos = new Float32Array(n * 3);
-  const heads = new Int32Array(SURF_COLS * SURF_ROWS).fill(-1);
-  const next = new Int32Array(n);
-  const toFrame = new THREE.Matrix4();
+/** Sample meshes in one fixed pose. Make a new sampler after moving
+ *  any bone. The visitor borrows the same vector for each vertex. */
+export function createPoseSampler() {
   const v = new THREE.Vector3();
   const base = new THREE.Vector3();
   const weighted = new THREE.Vector3();
   const transforms: THREE.Matrix4[] = [];
   let lastSkeleton: THREE.Skeleton | undefined;
-  let k = 0;
-  for (const m of meshes) {
-    toFrame.copy(frame.matrixWorld).invert().multiply(m.matrixWorld);
+  return (m: THREE.SkinnedMesh, toFrame: THREE.Matrix4, visit: (v: THREE.Vector3, i: number) => void) => {
     // As in SkinnedMesh.applyBoneTransform, but compute each bone matrix
     // once per surface sample instead of once per vertex influence.
     if (m.skeleton !== lastSkeleton) {
@@ -1192,18 +1187,34 @@ function posedSurface(meshes: THREE.SkinnedMesh[], frame: THREE.Object3D): Surfa
     }
     const { skinWeight, skinIndex } = m.geometry.attributes;
     const count = m.geometry.getAttribute('position').count;
-    for (let i = 0; i < count; i++, k++) {
+    for (let i = 0; i < count; i++) {
       THREE.Mesh.prototype.getVertexPosition.call(m, i, base).applyMatrix4(m.bindMatrix);
       v.set(0, 0, 0);
       for (let j = 0; j < 4; j++) {
         const weight = skinWeight.getComponent(i, j);
         if (weight) v.addScaledVector(weighted.copy(base).applyMatrix4(transforms[skinIndex.getComponent(i, j)]), weight);
       }
-      v.applyMatrix4(m.bindMatrixInverse).applyMatrix4(toFrame).toArray(pos, 3 * k);
+      visit(v.applyMatrix4(m.bindMatrixInverse).applyMatrix4(toFrame), i);
+    }
+  };
+}
+
+function posedSurface(meshes: THREE.SkinnedMesh[], frame: THREE.Object3D): Surface {
+  const n = meshes.reduce((n, m) => n + m.geometry.getAttribute('position').count, 0);
+  const pos = new Float32Array(n * 3);
+  const heads = new Int32Array(SURF_COLS * SURF_ROWS).fill(-1);
+  const next = new Int32Array(n);
+  const toFrame = new THREE.Matrix4();
+  const sample = createPoseSampler();
+  let k = 0;
+  for (const m of meshes) {
+    toFrame.copy(frame.matrixWorld).invert().multiply(m.matrixWorld);
+    sample(m, toFrame, (v) => {
+      v.toArray(pos, 3 * k);
       const key = surfaceKey(Math.floor(v.x / SURF_CELL), Math.floor(v.y / SURF_CELL));
       next[k] = heads[key];
-      heads[key] = k;
-    }
+      heads[key] = k++;
+    });
   }
   return { pos, heads, next };
 }

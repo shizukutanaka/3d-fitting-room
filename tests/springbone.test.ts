@@ -126,6 +126,32 @@ describe('VRMC_springBone spec builder', () => {
 });
 
 describe('VRM export VRMC_springBone integration', { timeout: 60000 }, () => {
+  it('bakes layered hems only once and matches Three.js skinning byte for byte', async () => {
+    const avatar = await import('../src/avatar');
+    const outfit: Outfit = { ...DEFAULT_OUTFIT, topStyle: 'dressLong', outerStyle: 'coat' };
+    const sample = avatar.createPoseSampler();
+    const sampled: string[] = [];
+    const sampler = vi.spyOn(avatar, 'createPoseSampler').mockReturnValue((mesh, frame, visit) => {
+      sampled.push(mesh.name);
+      sample(mesh, frame, visit);
+    });
+    try {
+      const actual = await exportVrm(outfit, 'b', 'long');
+      expect(sampled.filter((name) => name === 'G_dressLong')).toHaveLength(1);
+      expect(sampled.filter((name) => name === 'G_coat')).toHaveLength(1);
+      sampler.mockReturnValue((mesh, frame, visit) => {
+        const v = new THREE.Vector3();
+        for (let i = 0; i < mesh.geometry.attributes.position.count; i++) {
+          visit(mesh.getVertexPosition(i, v).applyMatrix4(frame), i);
+        }
+      });
+      const reference = await exportVrm(outfit, 'b', 'long');
+      expect(Buffer.from(actual.bytes).equals(reference.bytes)).toBe(true);
+    } finally {
+      sampler.mockRestore();
+    }
+  });
+
   it('writes VRMC_springBone with hem springs and reweighted skirt mesh', async () => {
     const outfit: Outfit = {
       ...DEFAULT_OUTFIT,

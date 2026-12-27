@@ -103,6 +103,15 @@ function align4(n: number): number {
   return (n + 3) & ~3;
 }
 
+// Keep views of already packed attributes until the final GLB copy.
+function bytesOf(array: Float32Array | Uint16Array | Uint32Array): Uint8Array {
+  return new Uint8Array(array.buffer, array.byteOffset, array.byteLength);
+}
+
+function floatBytes(values: ArrayLike<number>): Uint8Array {
+  return bytesOf(values instanceof Float32Array ? values : new Float32Array(values));
+}
+
 /** Serialize parts + materials into a complete GLB file. Throws
  *  on structurally invalid input (empty part list, mismatched
  *  attribute counts, out-of-range material/joint indices): an
@@ -151,9 +160,7 @@ export function buildGlb(
     type: 'VEC3' | 'VEC2' | 'VEC4',
     withMinMax: boolean,
   ): number => {
-    const arr = new Float32Array(values.length);
-    arr.set(values as ArrayLike<number>);
-    const view = pushView(new Uint8Array(arr.buffer), 34962);
+    const view = pushView(floatBytes(values), 34962);
     const perVertex = type === 'VEC3' ? 3 : type === 'VEC2' ? 2 : 4;
     const accessor: Record<string, unknown> = {
       bufferView: view,
@@ -218,16 +225,19 @@ export function buildGlb(
     if (part.skinJoints || part.joint !== undefined) {
       // Per-vertex weights, or rigid binding (every vertex belongs
       // wholly to one joint).
-      const joints = new Uint8Array(vertexCount * 4);
-      const weights = new Float32Array(vertexCount * 4);
+      let joints: Uint8Array;
+      let weights: ArrayLike<number>;
       if (part.skinJoints && part.skinWeights) {
-        joints.set(Array.from(part.skinJoints));
-        weights.set(Array.from(part.skinWeights));
+        joints = part.skinJoints instanceof Uint8Array ? part.skinJoints : new Uint8Array(part.skinJoints);
+        weights = part.skinWeights;
       } else {
+        joints = new Uint8Array(vertexCount * 4);
+        const rigid = new Float32Array(vertexCount * 4);
         for (let v = 0; v < vertexCount; v++) {
           joints[v * 4] = part.joint as number;
-          weights[v * 4] = 1;
+          rigid[v * 4] = 1;
         }
+        weights = rigid;
       }
       const jointView = pushView(joints, 34962);
       accessors.push({
@@ -249,9 +259,9 @@ export function buildGlb(
         throw new Error(`buildGlb: part ${i} (${part.name}) index out of range`);
       }
       const useUint = maxIndex > 0xffff;
-      const arr = useUint ? new Uint32Array(part.indices.length) : new Uint16Array(part.indices.length);
-      arr.set(part.indices as ArrayLike<number>);
-      const view = pushView(new Uint8Array(arr.buffer), 34963);
+      const IndexArray = useUint ? Uint32Array : Uint16Array;
+      const arr = part.indices instanceof IndexArray ? part.indices : new IndexArray(part.indices);
+      const view = pushView(bytesOf(arr), 34963);
       accessors.push({
         bufferView: view,
         componentType: useUint ? COMPONENT_UINT : COMPONENT_USHORT,
@@ -280,9 +290,7 @@ export function buildGlb(
       if (children.length) node.children = children;
       nodes.push(node);
     });
-    const ibm = new Float32Array(skin.inverseBindMatrices.length);
-    ibm.set(skin.inverseBindMatrices as ArrayLike<number>);
-    const ibmView = pushView(new Uint8Array(ibm.buffer), 34962);
+    const ibmView = pushView(floatBytes(skin.inverseBindMatrices), 34962);
     accessors.push({
       bufferView: ibmView,
       componentType: COMPONENT_FLOAT,
