@@ -119,6 +119,24 @@ describe('neural corrective displacement fields', () => {
     expect(b.positions).toEqual(rest);
   });
 
+  it('keeps each mesh’s sparse offsets, displacements and peak independent', () => {
+    const full = elbowRig(0.92);
+    const sparse = elbowRig(0.92);
+    const empty = elbowRig();
+    sparse.positions[1] = 2;
+    empty.positions[1] = 2;
+    const bones = new Map(full.mesh.skeleton.bones.map((bone) => [bone.name, bone]));
+    const cache: NeuralFieldCache = {};
+    createNeuralCorrectiveRuntime([full.mesh, sparse.mesh, empty.mesh], bones, cache);
+    const [a, b, c] = cache.fields!.map((field) => field.channels[outputIndex('leftElbow')]);
+    expect(a!.offsets).toEqual(new Uint32Array([0, 3]));
+    expect(a!.deltas.slice(0, 3)).toEqual(new Float32Array(full.rt.channelDisplacement(0, 'leftElbow', 0)));
+    expect(b!.offsets).toEqual(new Uint32Array([3]));
+    expect(b!.deltas).toEqual(a!.deltas.slice(3));
+    expect(b!.peak).toBeLessThan(a!.peak);
+    expect(c).toBeUndefined();
+  });
+
   it('blends normalized weights by bone role in different joint orders', () => {
     const { mesh } = elbowRig();
     const { mesh: mixed } = elbowRig();
