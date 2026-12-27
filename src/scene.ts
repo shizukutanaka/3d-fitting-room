@@ -13,6 +13,7 @@ import { mergeParts } from './mergeParts';
 import { blobShadowTexture, fabricTextures, neutralMap, plasterTexture, woodFloorTexture } from './textures';
 import { NO_MIRROR_LAYER, XR_QUALITY_STEPS, XR_VIEWPORT_SCALE_MIN, nextXrQualityLevelAfterScale, nextXrViewportScale, xrStartLevel } from './vr';
 import { MotionGate } from './shadowgate';
+import type { AvatarRig } from './avatar';
 
 export interface Stage {
   scene: THREE.Scene;
@@ -60,6 +61,7 @@ export interface Stage {
   /** Watch this subtree's bones: the shadow map is redrawn when
    *  they move (pose change, sway, spin, rescale). */
   watchShadowCasters(root: THREE.Object3D): void;
+  checkShadowCasters(): void;
   /** Shadow map redraw requests so far, and its current size / filter. */
   shadowStats(): { updates: number; mapPx: number; soft: boolean };
 }
@@ -315,6 +317,26 @@ export function limitMirrorFill(mirror: Reflector, fixedProps: THREE.Object3D[] 
       hidden.length = 0;
     }
   };
+}
+
+/** Run after camera and controller input. The springs update their own
+ *  descendants, so both shadows and the renderer can use this same pose. */
+export function renderAvatarFrame(
+  stage: Pick<Stage, 'scene' | 'camera' | 'checkShadowCasters'> & { renderer: Pick<THREE.WebGLRenderer, 'render'> },
+  rig: AvatarRig,
+  timeSec: number,
+  gaze: THREE.Vector3,
+): void {
+  const { scene, renderer, camera } = stage;
+  rig.tick(timeSec, gaze, scene);
+  stage.checkShadowCasters();
+  const autoUpdate = scene.matrixWorldAutoUpdate;
+  try {
+    scene.matrixWorldAutoUpdate = false;
+    renderer.render(scene, camera);
+  } finally {
+    scene.matrixWorldAutoUpdate = autoUpdate;
+  }
 }
 
 export function createStage(canvas: HTMLCanvasElement): Stage {
@@ -787,9 +809,8 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
   // autoUpdate is off; the map is redrawn when (a) a watched bone
   // moved more than SHADOW_MOVE_EPS since the map was last drawn,
   // (b) invalidateShadows() was called, or (c) the map's size /
-  // filter / light changed. Bone positions are read from
-  // matrixWorld as left by the previous frame's render, so the
-  // check costs a few dozen float compares and no matrix work.
+  // filter / light changed. Read the current pose after the hem
+  // simulation, without a second traversal of the avatar.
   const shadowGate = new MotionGate();
   let casterRoot: THREE.Object3D | null = null;
   let casterBones: THREE.Object3D[] = [];
@@ -977,7 +998,6 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
   }
 
   function tick(): void {
-    checkShadowCasters();
     // In VR the headset owns the camera; the orbit controls
     // would fight it for the same transform.
     if (!presenting) {
@@ -1043,6 +1063,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
       invalidateShadows();
     },
     watchShadowCasters,
+    checkShadowCasters,
     shadowStats,
   };
 }

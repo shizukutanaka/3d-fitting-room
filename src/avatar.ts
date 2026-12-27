@@ -155,7 +155,9 @@ export interface AvatarRig {
   maskedTriangles(): number;
   /** Current Verlet spring-bone state (active segments and max deflection). */
   springState(): { segments: number; maxDeflectionRad: number };
-  tick(timeSec: number, gazeTarget?: THREE.Vector3): void;
+  /** Pass the containing scene to prepare its world matrices for rendering
+   *  in the same traversal that prepares the hem simulation. */
+  tick(timeSec: number, gazeTarget?: THREE.Vector3, worldRoot?: THREE.Object3D): void;
 }
 
 // ---------- materials ----------
@@ -2082,8 +2084,11 @@ export function buildAvatar(
     a[2] += (b[2] - a[2]) * k;
   }
 
-  function tick(timeSec: number, gazeTarget?: THREE.Vector3): void {
-    if (!current) return;
+  function tick(timeSec: number, gazeTarget?: THREE.Vector3, worldRoot: THREE.Object3D = root): void {
+    if (!current) {
+      worldRoot.updateMatrixWorld(true);
+      return;
+    }
     const k = 0.12;
     easeVec3(now.ls, target.ls, k);
     easeVec3(now.rs, target.rs, k);
@@ -2126,10 +2131,8 @@ export function buildAvatar(
       breath: breathPhase,
     }, dt);
     current.group.rotation.y = Math.sin(timeSec * 0.31) * 0.015;
-    if (current.springs) {
-      root.updateMatrixWorld(true);
-      if (current.hemActive) current.springs.step(dt);
-    }
+    worldRoot.updateMatrixWorld(true);
+    if (current.hemActive) current.springs?.step(dt);
   }
 
   rig.ready = mount(figure);
