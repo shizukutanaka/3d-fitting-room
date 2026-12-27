@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { SATIN_CAVITY_ROUGHNESS, SATIN_RIDGE_ROUGHNESS, applySatinRoughness, applySkinWrap, satinRoughnessChunk } from '../src/avatar';
@@ -32,6 +33,15 @@ describe('mannequin satin roughness variation', () => {
 
 describe('roughness variation map', () => {
   const size = ROUGHNESS_VARIATION_SIZE;
+
+  // Original per-pixel interpolation for cloth, satin and an odd-sized tile.
+  it.each([
+    [23, 0.8, size, '1e2f0d4b3353ab606b65086855d651dccd7b920fb0599476d55e701af77ba449'],
+    [41, 0.7, size, '3995189838dce0d17ddb54e09a93809f52a3eb5ffd49978d5cb3727e04591ce1'],
+    [0, 0, 127, '23d4655ea6303f98aa202caa310b21c4645765e10e01760be83209dac5583e5f'],
+  ] as const)('matches the original RGBA bytes for seed %i', (seed, min, width, expected) => {
+    expect(createHash('sha256').update(roughnessVariationData(seed, min, width)).digest('hex')).toBe(expected);
+  });
 
   it('is deterministic per seed', () => {
     expect(roughnessVariationData(3)).toEqual(roughnessVariationData(3));

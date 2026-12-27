@@ -71,18 +71,24 @@ function addWrinkles(h: Float32Array, size: number, wrap: (i: number) => number,
     const acrossMax = width * 4;
     const reachX = Math.ceil(half * Math.abs(dx) + acrossMax * Math.abs(dy));
     const reachY = Math.ceil(half * Math.abs(dy) + acrossMax * Math.abs(dx));
-    for (let j = -reachY; j <= reachY; j++) {
+    // Opposite offsets give identical heights. On small tiles a wrinkle
+    // can wrap onto itself, so keep the original accumulation order there.
+    const mirror = 2 * Math.max(reachX, reachY) < size;
+    for (let j = mirror ? 0 : -reachY; j <= reachY; j++) {
       const jdy = j * dy;
       const jdx = j * dx;
       const row = wrap(y0i + j) * size;
-      for (let i = -reachX; i <= reachX; i++) {
+      const opposite = wrap(y0i - j) * size;
+      for (let i = mirror && j === 0 ? 0 : -reachX; i <= reachX; i++) {
         const along = i * dx + jdy;
         const a = Math.abs(along) * invHalf;
         if (a >= 1) continue;
         const across = jdx - i * dy;
         if (Math.abs(across) > acrossMax) continue;
         const t = 1 - a * a;
-        h[row + wrap(x0i + i)] += amp * t * t * Math.exp(-(across * across) * invTwoW2);
+        const height = amp * t * t * Math.exp(-(across * across) * invTwoW2);
+        h[row + wrap(x0i + i)] += height;
+        if (mirror && (i !== 0 || j !== 0)) h[opposite + wrap(x0i - i)] += height;
       }
     }
   }
