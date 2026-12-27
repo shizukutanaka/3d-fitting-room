@@ -9,10 +9,27 @@
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" href="./icons/icon-192.png">
 <link rel="apple-touch-icon" href="./icons/icon-192.png">
+<script id="figure-preload">
+  // Match loadFigureChoice before the app bundle arrives. Static links
+  // would fetch A even when the saved figure is B.
+  (() => {
+    let figure = 'a';
+    try {
+      if (localStorage.getItem('fittingRoom.figure.v1') === 'b') figure = 'b';
+    } catch {
+      // Storage may be blocked.
+    }
+    for (const suffix of ['.glb', '-normal.webp', '-ao.webp']) {
+      const link = document.createElement('link');
+      link.rel = 'preload';
+      link.as = suffix === '.glb' ? 'fetch' : 'image';
+      link.crossOrigin = 'anonymous';
+      link.href = './models/mannequin-' + figure + suffix;
+      document.head.appendChild(link);
+    }
+  })();
+</script>
 <link rel="stylesheet" href="/src/style.css">
-<link rel="preload" href="./models/mannequin-a.glb" as="fetch" crossorigin="anonymous">
-<link rel="preload" href="./models/mannequin-a-normal.webp" as="image" crossorigin="anonymous">
-<link rel="preload" href="./models/mannequin-a-ao.webp" as="image" crossorigin="anonymous">
 </head>
 <body>
 <canvas id="gl" aria-label="3D avatar stage"></canvas>
