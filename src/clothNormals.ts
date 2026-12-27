@@ -36,18 +36,33 @@ const HEM_HALF_WIDTH_PX = 2.2;
  *  numbers (u0, v0, u1, v1) per edge; UVs outside 0..1 wrap. The map
  *  tiles, and the same seed always gives the same map. */
 export function garmentNormalData(hemEdges: ArrayLike<number>, seed: number, size = GARMENT_NORMAL_SIZE): Uint8Array<ArrayBuffer> {
-  const mask = size - 1;
-  const powerOfTwo = (size & mask) === 0;
-  const wrap = (i: number) => powerOfTwo ? (i & mask) : ((i % size) + size) % size;
-  const h = new Float32Array(size * size);
-  const hem = new Float32Array(size * size);
-  addWrinkles(h, size, wrap, seed);
-  addHems(hem, size, wrap, hemEdges);
-  for (let k = 0; k < h.length; k++) h[k] += hem[k];
-  return clothNormals(h, size);
+  return generateMap(hemEdges, seed, size, new Float32Array(size * size));
 }
 
-function addWrinkles(h: Float32Array, size: number, wrap: (i: number) => number, seed: number): void {
+/** Reuse the height field across the worker batch. Only the independent
+ *  RGBA buffers are transferred back to the renderer. */
+export function garmentNormalBatch(inputs: readonly ClothInput[]): Uint8Array<ArrayBuffer>[] {
+  const size = GARMENT_NORMAL_SIZE;
+  const h = new Float32Array(size * size);
+  return inputs.map(({ edges, seed }) => generateMap(edges, seed, size, h.fill(0)));
+}
+
+function generateMap(hemEdges: ArrayLike<number>, seed: number, size: number, h: Float32Array): Uint8Array<ArrayBuffer> {
+  const hem = new Float32Array(size * size);
+  addWrinkles(h, size, seed);
+  addHems(hem, size, hemEdges);
+  for (let k = 0; k < h.length; k++) h[k] += hem[k];
+  // A float and an RGBA texel both take four bytes. The hem is already
+  // merged into h, so overwrite its storage with the finished map.
+  return clothNormals(h, size, new Uint8Array(hem.buffer));
+}
+
+function wrap(i: number, size: number): number {
+  const mask = size - 1;
+  return (size & mask) === 0 ? (i & mask) : ((i % size) + size) % size;
+}
+
+function addWrinkles(h: Float32Array, size: number, seed: number): void {
   const rand = rng(seed);
   // Wrinkles: long, narrow ridges and valleys in loose clusters, so
   // some areas stay smooth.
@@ -74,12 +89,26 @@ function addWrinkles(h: Float32Array, size: number, wrap: (i: number) => number,
     // Opposite offsets give identical heights. On small tiles a wrinkle
     // can wrap onto itself, so keep the original accumulation order there.
     const mirror = 2 * Math.max(reachX, reachY) < size;
+    // Project the two clipping tests onto each scanline. Round outwards
+    // and keep the exact tests below for samples on the boundary.
+    // Only dx can be negative (angle is in [0, pi)).
+    const signedHalf = dx < 0 ? -half : half;
     for (let j = mirror ? 0 : -reachY; j <= reachY; j++) {
       const jdy = j * dy;
       const jdx = j * dx;
-      const row = wrap(y0i + j) * size;
-      const opposite = wrap(y0i - j) * size;
-      for (let i = mirror && j === 0 ? 0 : -reachX; i <= reachX; i++) {
+      const row = wrap(y0i + j, size) * size;
+      const opposite = wrap(y0i - j, size) * size;
+      let lo = mirror && j === 0 ? 0 : -reachX;
+      let hi = reachX;
+      if (Math.abs(dx) > 1e-6) {
+        lo = Math.max(lo, Math.floor((-signedHalf - jdy) / dx));
+        hi = Math.min(hi, Math.ceil((signedHalf - jdy) / dx));
+      }
+      if (dy > 1e-6) {
+        lo = Math.max(lo, Math.floor((jdx - acrossMax) / dy));
+        hi = Math.min(hi, Math.ceil((jdx + acrossMax) / dy));
+      }
+      for (let i = lo; i <= hi; i++) {
         const along = i * dx + jdy;
         const a = Math.abs(along) * invHalf;
         if (a >= 1) continue;
@@ -87,14 +116,14 @@ function addWrinkles(h: Float32Array, size: number, wrap: (i: number) => number,
         if (Math.abs(across) > acrossMax) continue;
         const t = 1 - a * a;
         const height = amp * t * t * Math.exp(-(across * across) * invTwoW2);
-        h[row + wrap(x0i + i)] += height;
-        if (mirror && (i !== 0 || j !== 0)) h[opposite + wrap(x0i - i)] += height;
+        h[row + wrap(x0i + i, size)] += height;
+        if (mirror && (i !== 0 || j !== 0)) h[opposite + wrap(x0i - i, size)] += height;
       }
     }
   }
 }
 
-function addHems(hem: Float32Array, size: number, wrap: (i: number) => number, hemEdges: ArrayLike<number>): void {
+function addHems(hem: Float32Array, size: number, hemEdges: ArrayLike<number>): void {
   // Hems: a rounded ridge along every open edge.
   const r = HEM_HALF_WIDTH_PX;
   const invR2 = 1 / (r * r);
@@ -112,7 +141,7 @@ function addHems(hem: Float32Array, size: number, wrap: (i: number) => number, h
     const xMax = Math.ceil(Math.max(ax, bx) + r);
     for (let y = yMin; y <= yMax; y++) {
       const py = y - ay;
-      const row = wrap(y) * size;
+      const row = wrap(y, size) * size;
       for (let x = xMin; x <= xMax; x++) {
         const px = x - ax;
         const rawT = (px * ex + py * ey) * invLen2;
@@ -121,7 +150,7 @@ function addHems(hem: Float32Array, size: number, wrap: (i: number) => number, h
         const oy = py - t * ey;
         const d2 = (ox * ox + oy * oy) * invR2;
         if (d2 >= 1) continue;
-        const k = row + wrap(x);
+        const k = row + wrap(x, size);
         const v = HEM_HEIGHT_M * (1 - d2);
         if (v > hem[k]) hem[k] = v;
       }
@@ -129,9 +158,11 @@ function addHems(hem: Float32Array, size: number, wrap: (i: number) => number, h
   }
 }
 
-function clothNormals(h: Float32Array, size: number): Uint8Array<ArrayBuffer> {
+const FLAT_NORMAL = new Uint32Array(new Uint8Array([128, 128, 255, 255]).buffer)[0];
+
+function clothNormals(h: Float32Array, size: number, out: Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuffer> {
   const invTwoTexel = 1 / (2 * GARMENT_NORMAL_TEXEL_M * (GARMENT_NORMAL_SIZE / size));
-  const out = new Uint8Array(size * size * 4);
+  const pixels = new Uint32Array(out.buffer);
   for (let y = 0; y < size; y++) {
     const row = y * size;
     const rowUp = (y === 0 ? size - 1 : y - 1) * size;
@@ -143,8 +174,7 @@ function clothNormals(h: Float32Array, size: number): Uint8Array<ArrayBuffer> {
       const ny = -(h[rowDn + x] - h[rowUp + x]) * invTwoTexel;
       const o = (row + x) * 4;
       if (nx === 0 && ny === 0) {
-        out[o] = out[o + 1] = 128;
-        out[o + 2] = out[o + 3] = 255;
+        pixels[row + x] = FLAT_NORMAL;
         continue;
       }
       const inv = 1 / Math.sqrt(nx * nx + ny * ny + 1);
