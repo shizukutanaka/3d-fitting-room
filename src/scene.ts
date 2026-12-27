@@ -216,8 +216,9 @@ export function frameFlatCamera(camera: THREE.PerspectiveCamera, width: number, 
 
 /** Reflector projects the entire camera view into a texture, but only the
  *  rectangle enclosing the glass is sampled. Scissor that target alone;
- *  keep its full resolution, viewport and projection for the mirror shader. */
-export function limitMirrorFill(mirror: Reflector): void {
+ *  keep its full resolution, viewport and projection for the mirror shader.
+ *  Only pass props whose world bounds will never change. */
+export function limitMirrorFill(mirror: Reflector, fixedProps: THREE.Object3D[] = []): void {
   const reflect = mirror.onBeforeRender;
   const target = mirror.getRenderTarget();
   // The mirror samples only colour. Keep depth testing, not the MSAA depth copy.
@@ -230,6 +231,32 @@ export function limitMirrorFill(mirror: Reflector): void {
   const viewport = new THREE.Vector4();
   const bounds = new THREE.Box2();
   const pixel = new THREE.Vector2();
+  const props = fixedProps.map((obj) => ({ obj, box: new THREE.Box3().setFromObject(obj) }));
+  const hidden: THREE.Object3D[] = [];
+  const flipX = new THREE.Matrix4().makeScale(-1, 1, 1);
+  const flipZ = new THREE.Matrix4().makeScale(1, 1, -1);
+  const crop = new THREE.Matrix4();
+  const inverse = new THREE.Matrix4();
+
+  function hideOutsideGlass(camera: THREE.Camera): void {
+    // Map the padded scissor to clip space. Reflect in glass space,
+    // then reverse camera X before the (possibly asymmetric) projection.
+    const { z: w, w: h } = target.scissor;
+    const x = target.scissor.x - target.viewport.x;
+    const y = target.scissor.y - target.viewport.y;
+    crop.makeScale(target.width / w, target.height / h, 1)
+      .setPosition((target.width - 2 * x - w) / w, (target.height - 2 * y - h) / h, 0);
+    inverse.copy(mirror.matrixWorld).invert();
+    clip.copy(crop).multiply(camera.projectionMatrix).multiply(flipX)
+      .multiply(view).multiply(flipZ).multiply(inverse);
+    frustum.setFromProjectionMatrix(clip);
+    for (const { obj, box } of props) {
+      if (obj.visible && !frustum.intersectsBox(box)) {
+        hidden.push(obj);
+        obj.visible = false;
+      }
+    }
+  }
 
   mirror.onBeforeRender = function (renderer, scene, camera, geometry, material, group) {
     // Three.js culls a sphere, which can still touch the view long after
@@ -272,7 +299,21 @@ export function limitMirrorFill(mirror: Reflector): void {
       const top = Math.min(height, Math.ceil(bounds.max.y * height) + padY);
       target.scissor.set(target.viewport.x + x, target.viewport.y + y, right - x, top - y);
     }
-    reflect.call(this, renderer, scene, camera, geometry, material, group);
+    // The outer pass has already updated the whole scene for both eyes.
+    // Reflector still positions its own virtual camera for each eye.
+    const autoUpdate = scene.matrixWorldAutoUpdate;
+    try {
+      scene.matrixWorldAutoUpdate = false;
+      // Keep all programs in the small warm-up viewport.
+      if (target.scissorTest && width === target.width && height === target.height) {
+        hideOutsideGlass(camera);
+      }
+      reflect.call(this, renderer, scene, camera, geometry, material, group);
+    } finally {
+      scene.matrixWorldAutoUpdate = autoUpdate;
+      for (const obj of hidden) obj.visible = true;
+      hidden.length = 0;
+    }
   };
 }
 
@@ -502,7 +543,6 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
     color: 0xc9ced2,
   });
   mirror.position.set(0, 1.42, -2.575);
-  limitMirrorFill(mirror);
   scene.add(mirror);
   // The frame's four bars are instances of one unit box (one draw
   // call); layoutMirror() below places and sizes them. The frame
@@ -680,6 +720,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
   for (const p of leafPivots) plant.remove(p);
   plant.add(leaves);
   scene.add(plant);
+  limitMirrorFill(mirror, [rack, plant]);
 
   function resize(): void {
     if (presenting) return;

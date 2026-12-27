@@ -3,15 +3,16 @@ import { Reflector } from 'three/addons/objects/Reflector.js';
 import { describe, expect, it, vi } from 'vitest';
 import { limitMirrorFill, MIRROR_FLAT_PX, MIRROR_XR_PX } from '../src/scene';
 
-function setup() {
+function setup(props: THREE.Object3D[] = []) {
   const scene = new THREE.Scene();
+  for (const prop of props) scene.add(prop);
   const mirror = new Reflector(new THREE.PlaneGeometry(1.5, 2.36), {
     textureWidth: MIRROR_FLAT_PX,
     textureHeight: MIRROR_FLAT_PX,
   });
   mirror.position.set(0, 1.43, -2.575);
   mirror.updateMatrixWorld();
-  limitMirrorFill(mirror);
+  limitMirrorFill(mirror, props);
   const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 60);
   camera.position.set(0, 1.32, 3.9);
   camera.lookAt(0, 0.94, 0);
@@ -29,10 +30,63 @@ function setup() {
     camera.updateMatrixWorld();
     mirror.onBeforeRender(renderer, scene, camera, mirror.geometry, mirror.material as THREE.Material, new THREE.Group());
   }
-  return { camera, mirror, target, draw, render: renderer.render };
+  return { scene, camera, mirror, target, draw, render: vi.mocked(renderer.render) };
 }
 
 describe('mirror fill bounds', () => {
+  it('reuses the outer world matrices for each eye and restores automatic updates', () => {
+    const { scene, draw, render, camera } = setup();
+    const update = vi.spyOn(scene, 'updateMatrixWorld');
+    render.mockImplementation(() => {
+      if (scene.matrixWorldAutoUpdate) scene.updateMatrixWorld();
+    });
+    for (const sign of [-1, 1]) {
+      camera.position.x = sign * 0.032;
+      camera.projectionMatrix.elements[8] = sign * 0.09;
+      draw();
+      expect(scene.matrixWorldAutoUpdate).toBe(true);
+    }
+    expect(render).toHaveBeenCalledTimes(2);
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('skips fixed props outside the glass, but keeps them for warm-up and when reflected', () => {
+    const prop = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.5, 0.2));
+    prop.position.set(-2, 1.1, -1.3);
+    const { camera, draw, render, target } = setup([prop]);
+    const seen: boolean[] = [];
+    render.mockImplementation(() => { seen.push(prop.visible); });
+    target.viewport.set(0, 0, 32, 32);
+    draw();
+    target.viewport.set(0, 0, target.width, target.height);
+    draw();
+    expect(prop.visible).toBe(true);
+    camera.position.set(2, 1.1, -1.3);
+    camera.lookAt(0, 1.1, -2.575);
+    camera.projectionMatrix.elements[8] = 0.1;
+    draw();
+    expect(seen).toEqual([true, false, true]);
+    expect(prop.visible).toBe(true);
+  });
+
+  it.each([true, false])('restores matrix mode %s and prop visibility after a failed reflection', (auto) => {
+    const prop = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.5, 0.2));
+    prop.position.set(2, 1, -1.3);
+    const hidden = prop.clone();
+    hidden.visible = false;
+    const { scene, draw, render } = setup([prop, hidden]);
+    scene.matrixWorldAutoUpdate = auto;
+    render.mockImplementation(() => {
+      expect(prop.visible).toBe(false);
+      expect(scene.matrixWorldAutoUpdate).toBe(false);
+      throw new Error('reflection failed');
+    });
+    expect(draw).toThrow('reflection failed');
+    expect(scene.matrixWorldAutoUpdate).toBe(auto);
+    expect(prop.visible).toBe(true);
+    expect(hidden.visible).toBe(false);
+  });
+
   it('skips the reflection when only the bounding sphere is on screen and resumes on return', () => {
     const { camera, mirror, draw, render } = setup();
     camera.position.set(3.9, 1.32, 0);
