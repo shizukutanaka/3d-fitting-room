@@ -10,7 +10,7 @@ import { bakeCoverage } from '../tools/bake-coverage';
 
 describe('M3 transfer budget & mannequin GLB integrity', () => {
   for (const id of ['a', 'b'] as const) {
-    it(`bakes coverage and garment edges into mannequin-${id} without changing the geometry`, async () => {
+    it(`bakes coverage, fitted bounds and garment edges into mannequin-${id} without changing the geometry`, async () => {
       const original = readFileSync(new URL(`../public/models/mannequin-${id}.glb`, import.meta.url));
       const baked = await bakeCoverage(original);
       expect(gzipSync(baked, { level: 9 }).length).toBeLessThan(600 * 1024);
@@ -31,6 +31,25 @@ describe('M3 transfer budget & mannequin GLB integrity', () => {
         expect(read).not.toHaveBeenCalled();
         read.mockRestore();
       }
+      const tee = (scene.getObjectByName('G_tee') as THREE.Mesh).geometry;
+      const sphere = vi.spyOn(tee, 'computeBoundingSphere');
+      const fields = keepGarmentsOutside(scene);
+      expect(sphere).not.toHaveBeenCalled();
+      sphere.mockRestore();
+      for (const [name, original] of fitted) {
+        const field = fields.get(name)!;
+        for (const key of ['restPos', 'localNormal', 'partWeights', 'maxInward'] as const) {
+          expect(field[key], name + '/' + key).toEqual(original[key]);
+        }
+      }
+      scene.traverse((mesh) => {
+        if (!(mesh instanceof THREE.Mesh) || !mesh.name.startsWith('G_')) return;
+        const original = (source.scene.getObjectByName(mesh.name) as THREE.Mesh).geometry;
+        expect(mesh.geometry.boundingSphere, mesh.name).toEqual(original.boundingSphere);
+        expect(mesh.geometry.attributes.position.array, mesh.name).toEqual(original.attributes.position.array);
+        expect(mesh.geometry.morphAttributes.position?.[0].array, mesh.name)
+          .toEqual(original.morphAttributes.position?.[0].array);
+      });
       const actual = bakedCoverage(scene);
       for (const kind of ['body', 'base'] as const) {
         expect(actual?.[kind].size).toBe(expected[kind].size);
@@ -77,4 +96,19 @@ describe('M3 transfer budget & mannequin GLB integrity', () => {
       expect(skinnedCount).toBeGreaterThanOrEqual(10);
     });
   }
+
+  it('rescans spikes and bounds when the fitted geometry hints are damaged', () => {
+    const scene = new THREE.Group();
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0.01, 0, 0, 2, 0, 0], 3));
+    geo.setIndex([0, 1, 2]);
+    const shirt = new THREE.Mesh(geo);
+    shirt.name = 'G_tee';
+    scene.add(shirt);
+    const hints = { count: 3, indices: 3, spikes: [], sphere: [0, 0, 0, 42] };
+    geo.userData.fitHintsV1 = { hints, checksum: fnv1a32(JSON.stringify(hints)) ^ 1 };
+    keepGarmentsOutside(scene);
+    expect(geo.attributes.position.getX(2)).toBeCloseTo(0.005);
+    expect(geo.boundingSphere!.radius).toBeCloseTo(0.005);
+  });
 });
