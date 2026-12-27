@@ -29,6 +29,7 @@ import {
   type SourceJoints,
 } from './bodyscale';
 import { skinColorForTone, type CharacterParams } from './character';
+import { GARMENT_NORMAL_SIZE, garmentNormalData, type ClothInput } from './clothNormals';
 import { fnv1a32 } from './genetics';
 import {
   FIT_PART_COUNT,
@@ -263,11 +264,11 @@ function bakedOpenEdges(geometry: THREE.BufferGeometry, count: number): Uint8Arr
 
 /** A garment's open edges (hems, cuffs, neckline, front opening) in
  *  UV space, four numbers per edge. Use the original triangle's UVs. */
-export function openEdgeUvs(geometry: THREE.BufferGeometry): number[] {
+export function openEdgeUvs(geometry: THREE.BufferGeometry, baked?: Uint8Array): number[] {
   const uv = geometry.getAttribute('uv');
   const index = geometry.getIndex();
   if (!uv || !index) return [];
-  const bits = bakedOpenEdges(geometry, index.count) ?? openEdgeBits(geometry);
+  const bits = baked ?? bakedOpenEdges(geometry, index.count) ?? openEdgeBits(geometry);
   const out: number[] = [];
   for (let i = 0; i < index.count; i++) {
     if (!(bits[i >> 3] & (1 << (i & 7)))) continue;
@@ -278,30 +279,73 @@ export function openEdgeUvs(geometry: THREE.BufferGeometry): number[] {
   return out;
 }
 
-// One wrinkle-and-hem normal map per garment geometry; rigs (and the
-// export rig) share it.
-const creaseCache = new Map<string, THREE.Texture>();
-function creaseNormalMap(id: string, geometry: THREE.BufferGeometry): THREE.Texture {
-  let tex = creaseCache.get(geometry.uuid);
-  if (!tex) {
-    let seed = 7;
-    for (let i = 0; i < id.length; i++) seed = (seed * 31 + id.charCodeAt(i)) >>> 0;
-    // A garment whose UVs span more than one tile (long skirts, the
-    // open-front shells) is squeezed into one, so a hem cannot wrap
-    // round and show up across the middle of the cloth.
-    const uv = geometry.getAttribute('uv');
-    const box = new THREE.Box2();
-    const point = new THREE.Vector2();
-    for (let i = 0; i < uv.count; i++) box.expandByPoint(point.set(uv.getX(i), uv.getY(i)));
-    const repeat = new THREE.Vector2(1 / Math.max(1, box.max.x - box.min.x), 1 / Math.max(1, box.max.y - box.min.y));
-    const offset = new THREE.Vector2(repeat.x < 1 ? -box.min.x * repeat.x : 0, repeat.y < 1 ? -box.min.y * repeat.y : 0);
-    const edges = openEdgeUvs(geometry).map((x, i) => (i % 2 === 0 ? x * repeat.x + offset.x : x * repeat.y + offset.y));
-    tex = garmentNormalTexture(edges, seed);
-    tex.repeat.copy(repeat);
-    tex.offset.copy(offset);
-    creaseCache.set(geometry.uuid, tex);
-  }
+// Rigs and exports share one texture per source geometry.
+const creaseCache = new WeakMap<THREE.BufferGeometry, THREE.Texture>();
+
+function creaseInput(id: string, geometry: THREE.BufferGeometry, baked?: Uint8Array) {
+  let seed = 7;
+  for (let i = 0; i < id.length; i++) seed = (seed * 31 + id.charCodeAt(i)) >>> 0;
+  // A garment whose UVs span more than one tile (long skirts, the
+  // open-front shells) is squeezed into one, so a hem cannot wrap
+  // round and show up across the middle of the cloth.
+  const uv = geometry.getAttribute('uv');
+  const box = new THREE.Box2();
+  const point = new THREE.Vector2();
+  for (let i = 0; i < uv.count; i++) box.expandByPoint(point.set(uv.getX(i), uv.getY(i)));
+  const repeat = new THREE.Vector2(1 / Math.max(1, box.max.x - box.min.x), 1 / Math.max(1, box.max.y - box.min.y));
+  const offset = new THREE.Vector2(repeat.x < 1 ? -box.min.x * repeat.x : 0, repeat.y < 1 ? -box.min.y * repeat.y : 0);
+  const edges = openEdgeUvs(geometry, baked).map((x, i) => (i % 2 === 0 ? x * repeat.x + offset.x : x * repeat.y + offset.y));
+  return { geometry, repeat, offset, edges, seed };
+}
+
+function cacheCrease({ geometry, repeat, offset }: ReturnType<typeof creaseInput>, data: Uint8Array<ArrayBuffer>) {
+  const tex = garmentNormalTexture(data);
+  tex.repeat.copy(repeat);
+  tex.offset.copy(offset);
+  creaseCache.set(geometry, tex);
   return tex;
+}
+
+function creaseNormalMap(id: string, geometry: THREE.BufferGeometry): THREE.Texture {
+  const cached = creaseCache.get(geometry);
+  if (cached) return cached;
+  const input = creaseInput(id, geometry);
+  return cacheCrease(input, garmentNormalData(input.edges, input.seed));
+}
+
+/** Baked edge indices already describe the fitted mesh. UVs don't change
+ *  during fitting, so only these maps can be computed before it finishes. */
+async function prepareCreases(scene: THREE.Object3D, worker: Worker, started: () => void): Promise<void> {
+  const inputs: ReturnType<typeof creaseInput>[] = [];
+  scene.traverse((o) => {
+    if (!(o instanceof THREE.SkinnedMesh)) return;
+    const name = o.name.startsWith('G_') ? o.name : o.parent?.name;
+    if (!name?.startsWith('G_') || !FABRIC[name.slice(2)]?.crease) return;
+    const geometry = o.geometry;
+    const bits = geometry.index && bakedOpenEdges(geometry, geometry.index.count);
+    if (bits) inputs.push(creaseInput(name.slice(2), geometry, bits));
+  });
+  if (!inputs.length) return;
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const maps = await new Promise<Uint8Array<ArrayBuffer>[] | null>((resolve) => {
+      timeout = setTimeout(() => resolve(null), 250);
+      worker.onerror = worker.onmessageerror = (event: Event) => {
+        event.preventDefault();
+        resolve(null);
+      };
+      worker.onmessage = ({ data }) => data === 'started' ? started() : resolve(data);
+      worker.postMessage(inputs.map(({ edges, seed }): ClothInput => ({ edges, seed })));
+    });
+    if (!Array.isArray(maps) || maps.length !== inputs.length) return;
+    for (const [i, map] of maps.entries()) {
+      if (map instanceof Uint8Array && map.length === GARMENT_NORMAL_SIZE ** 2 * 4) cacheCrease(inputs[i], map);
+    }
+  } catch {
+    // A blocked worker or failed transfer leaves the synchronous path intact.
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 /** three.js reads either a normal map or a bump map, never both.
@@ -525,7 +569,7 @@ interface FigureAsset {
 }
 
 const assetCache = new Map<FigureId, Promise<FigureAsset>>();
-function loadFigure(id: FigureId): Promise<FigureAsset> {
+function loadFigure(id: FigureId, ClothWorker?: new () => Worker): Promise<FigureAsset> {
   let p = assetCache.get(id);
   if (!p) {
     const base = `${import.meta.env.BASE_URL}models/mannequin-${id}`;
@@ -536,17 +580,41 @@ function loadFigure(id: FigureId): Promise<FigureAsset> {
         t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
         return t;
       }).catch(() => null);
+    // Start the inline worker during asset loading, once per source figure.
+    let worker: Worker | undefined;
+    try {
+      if (ClothWorker) {
+        worker = new ClothWorker();
+        worker.onerror = (event) => {
+          event.preventDefault();
+          worker?.terminate();
+          worker = undefined;
+        };
+      }
+    } catch {
+      // Some browsers block blob workers. Generate maps on demand instead.
+    }
     p = Promise.all([
       new GLTFLoader().loadAsync(`${base}.glb`),
       tex(`${base}-normal.webp`, false),
       tex(`${base}-ao.webp`, false),
-    ]).then(([gltf, normal, ao]) => {
+    ]).then(async ([gltf, normal, ao]) => {
+      let creases: Promise<void> | undefined;
+      if (worker) {
+        // Yield until the worker starts. Otherwise the synchronous fit
+        // can delay message dispatch and serialize the two passes.
+        let started!: () => void;
+        const ready = new Promise<void>((resolve) => { started = resolve; });
+        creases = prepareCreases(gltf.scene, worker, started);
+        await Promise.race([ready, creases]);
+      }
       const fitOffsets = keepGarmentsOutside(gltf.scene);
       const cover = bakedCoverage(gltf.scene) ?? coveredByGarments(gltf.scene);
       // Do not clone the encoded masks into each live and export rig.
       delete gltf.scene.userData.garmentCoverageV1;
+      if (creases) await creases;
       return { scene: gltf.scene, normal, ao, cover, fitOffsets, neuralCache: {} };
-    }).catch(error => {
+    }).finally(() => worker?.terminate()).catch(error => {
       assetCache.delete(id);
       throw error;
     });
@@ -1516,6 +1584,8 @@ export function buildAvatar(
   legRatio: LegRatio = 'standard',
   /** Static exports keep the whole body and never run the live solvers. */
   live = true,
+  /** Injected by the browser entry point; the GLB baker imports this module without Vite. */
+  ClothWorker?: new () => Worker,
 ): AvatarRig {
   const root = new THREE.Group();
   root.name = 'avatar';
@@ -1641,7 +1711,7 @@ export function buildAvatar(
   };
 
   async function mount(fig: FigureId): Promise<void> {
-    const asset = await loadFigure(fig);
+    const asset = await loadFigure(fig, ClothWorker);
     if (figure !== fig) return;
     const loaded = prepare(fig, asset);
     if (current) {

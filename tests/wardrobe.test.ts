@@ -12,6 +12,8 @@ import {
 } from '../src/outfit';
 import { decodeSeed, encodeSeed } from '../src/seed';
 import { DEFAULT_CHARACTER } from '../src/character';
+import type { ClothInput } from '../src/clothNormals';
+import { bakeCoverage } from '../tools/bake-coverage';
 
 function seedFromBytes(prefix: string, bytes: number[]): string {
   return prefix + Buffer.from(bytes).toString('base64url');
@@ -403,15 +405,100 @@ describe('wardrobe on the skinned mannequin (GLB garments, bone calibration)', {
     expect(points).toEqual([mesh.getVertexPosition(0, new THREE.Vector3()).applyMatrix4(frame)]);
   });
 
+  let baked: Uint8Array<ArrayBuffer> | undefined;
+  async function loadWithWorker(worker: new () => unknown) {
+    baked ??= new Uint8Array(await bakeCoverage(readFileSync(new URL('../public/models/mannequin-a.glb', import.meta.url))));
+    vi.resetModules();
+    const { buildAvatar: fresh } = await import('../src/avatar');
+    const request = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(baked));
+    try {
+      const rig = fresh(DEFAULT_CHARACTER, 'a', 'standard', true, worker as new () => Worker);
+      await rig.ready;
+      return { rig, fresh };
+    } finally {
+      request.mockRestore();
+    }
+  }
+
+  it('shares worker maps across rigs and regenerates missing maps after fitting', async () => {
+    const reference = buildAvatar(DEFAULT_CHARACTER);
+    await reference.ready;
+    const maps: Uint8Array[] = [];
+    const terminate = vi.fn();
+    const scope = {} as {
+      onmessage(event: { data: ClothInput[] }): void;
+      postMessage(data: 'started' | Uint8Array[]): void;
+    };
+    class ClothWorker {
+      terminate = terminate;
+      onmessage!: (event: { data: unknown }) => void;
+      postMessage(batch: ClothInput[]) {
+        scope.postMessage = (data) => {
+          if (data !== 'started') {
+            maps.push(...data);
+            data[0] = new Uint8Array(1);
+          }
+          this.onmessage({ data });
+        };
+        scope.onmessage({ data: batch });
+      }
+    }
+    vi.stubGlobal('self', scope);
+    try {
+      await import('../src/clothWorker');
+      const { rig, fresh } = await loadWithWorker(ClothWorker);
+      const clone = fresh(DEFAULT_CHARACTER);
+      await clone.ready;
+      expect(terminate).toHaveBeenCalledTimes(1);
+      expect(maps).toHaveLength(12);
+      let reused = 0;
+      for (const style of [...TOP_STYLES, ...OUTER_STYLES, ...BOTTOM_STYLES]) {
+        if (style === 'none') continue;
+        const texture = (root: THREE.Group) => {
+          const mesh = root.getObjectByName('G_' + style) as THREE.Mesh;
+          return (mesh.material as THREE.MeshPhysicalMaterial).normalMap!;
+        };
+        const actual = texture(rig.root);
+        const expected = texture(reference.root);
+        expect(actual).toBe(texture(clone.root));
+        expect(actual.repeat).toEqual(expected.repeat);
+        expect(actual.offset).toEqual(expected.offset);
+        expect(Buffer.compare(actual.image.data, expected.image.data), style).toBe(0);
+        if (maps.includes(actual.image.data)) reused++;
+      }
+      expect(reused).toBe(maps.length - 1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it.each(['error', 'timeout'] as const)('finishes loading after a cloth worker %s', async (failure) => {
+    const terminate = vi.fn();
+    class FailedWorker {
+      terminate = terminate;
+      onerror!: (event: Event) => void;
+      postMessage() {
+        if (failure === 'error') this.onerror(new Event('error'));
+      }
+    }
+    const { rig } = await loadWithWorker(FailedWorker);
+    const tee = rig.root.getObjectByName('G_tee') as THREE.Mesh;
+    expect((tee.material as THREE.MeshPhysicalMaterial).normalMap).toBeInstanceOf(THREE.DataTexture);
+    expect(terminate).toHaveBeenCalledTimes(1);
+  });
+
   it('retries a failed GLB request and ignores a late switch after reselecting the original', async () => {
     // Use an isolated asset cache even when another test loaded both models.
     vi.resetModules();
     const { buildAvatar } = await import('../src/avatar');
-    const rig = buildAvatar(DEFAULT_CHARACTER);
+    const terminate = vi.fn();
+    const worker = vi.fn(() => ({ terminate }) as unknown as Worker);
+    const rig = buildAvatar(DEFAULT_CHARACTER, 'a', 'standard', true, worker);
     await rig.ready;
     const request = vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(new Error('offline'));
     try {
       await expect(rig.setBody('b', 'standard')).rejects.toThrow('offline');
+      expect(terminate).toHaveBeenCalledTimes(2);
       expect(rig.figure()).toBe('a');
       const pending = rig.setBody('b', 'standard');
       await rig.setBody('a', 'standard');
