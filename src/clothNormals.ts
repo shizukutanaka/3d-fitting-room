@@ -93,7 +93,11 @@ function addWrinkles(h: Float32Array, size: number, seed: number): void {
     // and keep the exact tests below for samples on the boundary.
     // Only dx can be negative (angle is in [0, pi)).
     const signedHalf = dx < 0 ? -half : half;
-    for (let j = mirror ? 0 : -reachY; j <= reachY; j++) {
+    // Keep the hot scanline loop separate from wrinkle setup so a fresh
+    // worker can optimize it during its only batch.
+    for (let j = mirror ? 0 : -reachY; j <= reachY; j++) drawRow(j);
+
+    function drawRow(j: number) {
       const jdy = j * dy;
       const jdx = j * dx;
       const row = wrap(y0i + j, size) * size;
