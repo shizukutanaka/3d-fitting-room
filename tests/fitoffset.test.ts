@@ -59,6 +59,37 @@ describe('body-linked fit offset math (backlog #12)', () => {
     expect(outerOffsets[chestIdx]).toBeCloseTo(o2[chestIdx] * OUTER_FIT_MULTIPLIER, 6);
   });
 
+  it('restores a shared fit after motion and invalidates it for every body part', () => {
+    const field: GarmentFitField = {
+      id: 'tee',
+      isOuter: false,
+      restPos: new Float32Array([1, 2, 3]),
+      localNormal: new Float32Array([0, 0, 1]),
+      partWeights: Float32Array.from(FIT_PARTS, (_, i) => (i + 1) / 28),
+      maxInward: new Float32Array([0.01]),
+    };
+    const offsets = new Float32Array(FIT_PART_COUNT);
+    const live = new Float32Array(3);
+    const clone = new Float32Array(3);
+    let expected = 0;
+    for (let i = 0; i < FIT_PART_COUNT; i++) {
+      offsets[i] = (i + 1) * 0.001;
+      expected += field.partWeights[i] * offsets[i];
+      expect(applyFitField(field, offsets, live)).toBe(expected);
+      const fitted = new Float32Array([1, 2, 3 + expected]);
+      expect(live).toEqual(fitted);
+      live.fill(0);
+      expect(applyFitField(field, offsets.slice(), clone)).toBe(expected);
+      expect(clone).toEqual(fitted);
+      expect(live).toEqual(new Float32Array(3));
+    }
+    const other = { ...field, restPos: new Float32Array([4, 5, 6]) };
+    applyFitField(other, offsets, clone);
+    expect(clone).toEqual(new Float32Array([4, 5, 6 + expected]));
+    expect(applyFitField(field, offsets.fill(0), live)).toBe(0);
+    expect(live).toEqual(field.restPos);
+  });
+
   it('clamps inward pull to maxInward (#5 safety floor) and outward push to MAX_FIT_OFFSET_M', () => {
     const chestIdx = fitPartIndex('chest');
     const weights = new Float32Array(2 * FIT_PART_COUNT);
