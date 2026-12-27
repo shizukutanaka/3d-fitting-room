@@ -111,6 +111,53 @@ function shown(obj: THREE.Object3D, top: THREE.Object3D): boolean {
   return true;
 }
 
+/** Match BufferGeometry.computeVertexNormals on packed, posed positions.
+ *  Keep triangle order and round each accumulated normal to float32. */
+export function bakedNormals(positions: Float32Array, index: THREE.BufferAttribute | null): Float32Array {
+  const normals = new Float32Array(positions.length);
+  function accumulate(offset: number, x: number, y: number, z: number) {
+    normals[offset] += x;
+    normals[offset + 1] += y;
+    normals[offset + 2] += z;
+  }
+
+  const count = index ? index.count : positions.length / 3;
+  for (let i = 0; i < count; i += 3) {
+    const a = 3 * (index ? index.getX(i) : i);
+    const b = 3 * (index ? index.getX(i + 1) : i + 1);
+    const c = 3 * (index ? index.getX(i + 2) : i + 2);
+    const cbx = positions[c] - positions[b];
+    const cby = positions[c + 1] - positions[b + 1];
+    const cbz = positions[c + 2] - positions[b + 2];
+    const abx = positions[a] - positions[b];
+    const aby = positions[a + 1] - positions[b + 1];
+    const abz = positions[a + 2] - positions[b + 2];
+    const x = cby * abz - cbz * aby;
+    const y = cbz * abx - cbx * abz;
+    const z = cbx * aby - cby * abx;
+    if (index) {
+      accumulate(a, x, y, z);
+      accumulate(b, x, y, z);
+      accumulate(c, x, y, z);
+    } else {
+      // Unshared vertices take the face normal directly, including signed zeros.
+      normals[a] = normals[b] = normals[c] = x;
+      normals[a + 1] = normals[b + 1] = normals[c + 1] = y;
+      normals[a + 2] = normals[b + 2] = normals[c + 2] = z;
+    }
+  }
+  for (let i = 0; i < normals.length; i += 3) {
+    const x = normals[i];
+    const y = normals[i + 1];
+    const z = normals[i + 2];
+    const inv = 1 / (Math.sqrt(x * x + y * y + z * z) || 1);
+    normals[i] = x * inv;
+    normals[i + 1] = y * inv;
+    normals[i + 2] = z * inv;
+  }
+  return normals;
+}
+
 interface Snapshot {
   parts: GlbPartDef[];
   materials: GlbMaterialDef[];
@@ -288,13 +335,10 @@ async function snapshotOutfit(
     const uv = src.getAttribute('uv');
     const name = obj.name || `part-${parts.length + 1}`;
     if (obj instanceof THREE.SkinnedMesh) {
-      const baked = new THREE.BufferGeometry();
       const hem = hemPositions.get(obj);
       const out = hem ?? new Float32Array(pos.count * 3);
       if (!hem) sample(obj, obj.matrixWorld, (v, i) => v.toArray(out, i * 3));
-      baked.setAttribute('position', new THREE.BufferAttribute(out, 3));
-      if (src.index) baked.setIndex(src.index);
-      baked.computeVertexNormals();
+      const normals = bakedNormals(out, src.index);
       const si = src.getAttribute('skinIndex');
       const sw = src.getAttribute('skinWeight');
       const skinJoints = new Uint8Array(pos.count * 4);
@@ -318,14 +362,13 @@ async function snapshotOutfit(
       parts.push({
         name,
         positions: out,
-        normals: baked.getAttribute('normal').array,
+        normals,
         uvs: uv ? uv.array : undefined,
         indices: src.index ? src.index.array : undefined,
         material,
         skinJoints,
         skinWeights,
       });
-      baked.dispose();
     } else {
       const geo = src.clone();
       geo.applyMatrix4(obj.matrixWorld);
