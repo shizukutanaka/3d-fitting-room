@@ -667,9 +667,11 @@ interface FitHints {
   indices: number;
   spikes: number[][];
   sphere: number[];
+  // Moved shoe vertex followed by the body vertex used for each push.
+  shoePushes?: number[][];
 }
 
-function takeFitHints(geo: THREE.BufferGeometry): FitHints | undefined {
+function takeFitHints(geo: THREE.BufferGeometry, bodyCount: number): FitHints | undefined {
   const data = geo.userData.fitHintsV1;
   // Valid only for the original, not the fitted, positions.
   delete geo.userData.fitHintsV1;
@@ -680,6 +682,15 @@ function takeFitHints(geo: THREE.BufferGeometry): FitHints | undefined {
       || !Array.isArray(hints.sphere) || hints.sphere.length !== 4
       || !hints.sphere.every(Number.isFinite) || hints.sphere[3] < 0
       || fnv1a32(JSON.stringify(hints)) !== data.checksum) return;
+  if (hints.shoePushes !== undefined) {
+    if (!Array.isArray(hints.shoePushes)) return;
+    let previous = -1;
+    for (const row of hints.shoePushes) {
+      if (!Array.isArray(row) || row.length < 2 || row.length > 4 || row[0] <= previous
+          || row.some((k, i) => !Number.isInteger(k) || k < 0 || k >= (i === 0 ? hints.count : bodyCount))) return;
+      previous = row[0];
+    }
+  }
   return hints;
 }
 
@@ -826,8 +837,9 @@ export function keepGarmentsOutside(
     const isOuter = OUTER_IDS.has(id);
     const clearance = garmentClearance(id);
     const pos = m.geometry.getAttribute('position') as THREE.BufferAttribute;
-    const hints = capture ? undefined : takeFitHints(m.geometry);
+    const hints = capture ? undefined : takeFitHints(m.geometry, bodyCount);
     const footwear = /^(shoes|sneakers|boots)/.test(id);
+    const shoePushes: number[][] | undefined = capture && footwear ? [] : undefined;
     const clothes = !isBase && !footwear;
     const bottom = clothes && !isOuter && !TOP_IDS.has(id);
     const spikes = footwear ? [] : hints?.spikes ?? findSpikes(m.geometry);
@@ -847,7 +859,7 @@ export function keepGarmentsOutside(
     const fitWeights = clothes ? new Float32Array(pos.count * FIT_PART_COUNT) : null;
     const fitInward = clothes ? new Float32Array(pos.count) : null;
     const invLin = new THREE.Matrix3().setFromMatrix4(inv);
-    function fitVertex(i: number): void {
+    function fitVertex(i: number, pushes?: number[]): void {
       v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld);
       if (dress) fitDressSeams(v, maxY, m.geometry, i, spine);
       let moved = dress;
@@ -859,8 +871,9 @@ export function keepGarmentsOutside(
       let gap = 0;
       let minClear = 0;
       // A push can bring another body vertex nearest: look again.
-      for (let pass = 0; pass < 3; pass++) {
-        bi = nearest(v);
+      const passes = pushes ? pushes.length - 1 : 3;
+      for (let pass = 0; pass < passes; pass++) {
+        bi = pushes ? pushes[pass + 1] : nearest(v);
         if (bi < 0) break;
         nx = bn[3 * bi];
         ny = bn[3 * bi + 1];
@@ -873,6 +886,10 @@ export function keepGarmentsOutside(
         if (overBase !== -Infinity) clear = Math.max(clear, baseAround(v.x, v.y, v.z) + overBase + bx[bi]);
         minClear = clear;
         if (gap >= clear) break;
+        if (shoePushes) {
+          if (pass === 0) shoePushes.push([i]);
+          shoePushes[shoePushes.length - 1].push(bi);
+        }
         const push = clear - gap;
         v.set(v.x + nx * push, v.y + ny * push, v.z + nz * push);
         gap = clear;
@@ -912,7 +929,13 @@ export function keepGarmentsOutside(
         under[3 * i + 2] = w.z - pos.getZ(i);
       }
     }
-    for (let i = 0; i < pos.count; i++) fitVertex(i);
+    // Shoes have neither fit fields nor layering. Only vertices pushed
+    // during baking need any work, with the same normals in the same order.
+    if (footwear && hints?.shoePushes) {
+      for (const row of hints.shoePushes) fitVertex(row[0], row);
+    } else {
+      for (let i = 0; i < pos.count; i++) fitVertex(i);
+    }
     pos.needsUpdate = true;
     if (under) {
       m.geometry.morphAttributes.position = [new THREE.BufferAttribute(under, 3)];
@@ -936,7 +959,7 @@ export function keepGarmentsOutside(
       m.geometry.computeBoundingSphere();
       if (capture && m.geometry.index) {
         const { center, radius } = m.geometry.boundingSphere!;
-        capture(m, { count: pos.count, indices: m.geometry.index.count, spikes, sphere: [...center, radius] }, clothes);
+        capture(m, { count: pos.count, indices: m.geometry.index.count, spikes, sphere: [...center, radius], shoePushes }, clothes);
       }
     }
   }

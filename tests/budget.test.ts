@@ -68,9 +68,22 @@ describe('M3 transfer budget & mannequin GLB integrity', () => {
       }
       const tee = (scene.getObjectByName('G_tee') as THREE.Mesh).geometry;
       const sphere = vi.spyOn(tee, 'computeBoundingSphere');
+      const shoes = ['shoesLow', 'sneakers', 'boots'].map(name => {
+        const geo = (scene.getObjectByName('G_' + name) as THREE.Mesh).geometry;
+        const moved = geo.userData.fitHintsV1.hints.shoePushes.length;
+        const position = geo.getAttribute('position');
+        expect(moved).toBeGreaterThan(0);
+        expect(moved).toBeLessThan(position.count);
+        return { moved, read: vi.spyOn(position, 'getX') };
+      });
+      expect(tee.userData.fitHintsV1.hints.shoePushes).toBeUndefined();
       const fields = keepGarmentsOutside(scene);
       expect(sphere).not.toHaveBeenCalled();
       sphere.mockRestore();
+      for (const { moved, read } of shoes) {
+        expect(read).toHaveBeenCalledTimes(moved);
+        read.mockRestore();
+      }
       for (const [name, original] of fitted) {
         const field = fields.get(name)!;
         for (const key of ['restPos', 'localNormal', 'partWeights', 'maxInward'] as const) {
@@ -131,6 +144,30 @@ describe('M3 transfer budget & mannequin GLB integrity', () => {
       expect(skinnedCount).toBeGreaterThanOrEqual(10);
     });
   }
+
+  it.each([
+    { shoePushes: undefined },
+    { shoePushes: [[0, 1]] },
+    { shoePushes: [[1, 0]] },
+    { shoePushes: [[0, 0], [0, 0]] },
+    { shoePushes: [[0, 0, 0, 0, 0]] },
+  ])('fits footwear normally for old or invalid push hints: $shoePushes', ({ shoePushes }) => {
+    const scene = new THREE.Group();
+    const body = new THREE.BufferGeometry();
+    body.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0], 3));
+    body.setAttribute('normal', new THREE.Float32BufferAttribute([0, 0, 1], 3));
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0], 3));
+    geo.setIndex([0, 0, 0]);
+    const shoe = new THREE.Mesh(geo);
+    shoe.name = 'G_boots';
+    scene.add(new THREE.Mesh(body), shoe);
+    const hints = { count: 1, indices: 3, spikes: [], sphere: [0, 0, 0, 42], shoePushes };
+    geo.userData.fitHintsV1 = { hints, checksum: fnv1a32(JSON.stringify(hints)) };
+    keepGarmentsOutside(scene);
+    expect(geo.attributes.position.getZ(0)).toBeCloseTo(0.003, 6);
+    if (shoePushes) expect(geo.boundingSphere!.radius).toBe(0);
+  });
 
   it('rescans spikes and bounds when the fitted geometry hints are damaged', () => {
     const scene = new THREE.Group();
