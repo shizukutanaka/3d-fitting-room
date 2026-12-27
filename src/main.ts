@@ -1842,9 +1842,9 @@ function renderOptions(): void {
       );
     }
 
-    // Face, hairstyle, hair and eye colour do not show on the
-    // mannequin, so they have no controls; the values stay in the
-    // seed for compatibility (DESIGN.md §26).
+    // Facial proportions still do not reshape the baked mannequin, so
+    // they have no controls; every character value stays in the seed
+    // for compatibility (DESIGN.md §26).
 
     // seed: this person + outfit as one short string. Copy it out,
     // or paste someone else's in — everything resolves on-device.

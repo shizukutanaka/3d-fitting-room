@@ -8,9 +8,11 @@
 // the same skeleton. Garments therefore follow every pose and every
 // Body Scale Calibration change without clipping.
 //
-// Style: a boutique display mannequin (sculpted face, satin finish,
-// no hair or painted eyes). The body is the jig that holds the
-// clothes; the clothes are what the user came to see.
+// Style: a boutique display mannequin (sculpted face, satin finish)
+// given enough cues to read as a person at first glance: procedural
+// hair, warm sclerae, irises and brows layered rigidly onto the head.
+// The body remains the jig that holds the clothes; the clothes are
+// what the user came to see.
 //
 // LEGAL-ETHICS.md: adult proportions only, no gender label (figures
 // are "A"/"B"), chest and groin detail smoothed away in the bake, and
@@ -28,9 +30,10 @@ import {
   type LengthLabel,
   type SourceJoints,
 } from './bodyscale';
-import { skinColorForTone, type CharacterParams } from './character';
+import { skinColorForTone, type CharacterParams, type HairStyleId } from './character';
 import { GARMENT_NORMAL_SIZE, garmentNormalData, type ClothInput } from './clothNormals';
 import { fnv1a32 } from './genetics';
+import { mergeParts } from './mergeParts';
 import {
   FIT_PART_COUNT,
   applyFitField,
@@ -55,7 +58,7 @@ import {
   type SpringBoneRuntime,
   type Vec3Tuple,
 } from './springbone';
-import { fabricTextures, garmentNormalTexture, leatherTextures, neutralMap, ribbedBump, roughnessVariationTexture } from './textures';
+import { fabricTextures, garmentNormalTexture, hairTextures, irisTexture, leatherTextures, neutralMap, ribbedBump, roughnessVariationTexture } from './textures';
 
 export type FigureId = 'a' | 'b';
 export const FIGURES: readonly FigureId[] = ['a', 'b'];
@@ -452,20 +455,18 @@ export function applySatinRoughness(material: THREE.MeshPhysicalMaterial): void 
   };
 }
 
-/** Eyes sit a shade below the body tone so the sculpted iris reads. */
-const EYE_SHADE = 0.78;
-
-/** Lacquered eyes: the sculpted eyeballs take the body tone but a
- *  high gloss, so they catch a highlight instead of reading as
- *  empty sockets. No texture (the body bake does not cover them). */
+/** Warm, lacquered sclerae. The GLB already carries sculpted eyeball
+ *  geometry; coloring it differently from the satin skin is what keeps
+ *  the face from reading as a blank mould. Iris detail is layered on
+ *  by the procedural face overlay below. */
 function eyeMaterial(): THREE.MeshPhysicalMaterial {
   return new THREE.MeshPhysicalMaterial({
     name: 'eye',
-    color: MANNEQUIN_BASE.clone(),
-    roughness: 0.22,
+    color: '#f0e8dc',
+    roughness: 0.18,
     metalness: 0,
-    clearcoat: 1,
-    clearcoatRoughness: 0.06,
+    clearcoat: 0.8,
+    clearcoatRoughness: 0.08,
     envMapIntensity: 0.9,
   });
 }
@@ -517,6 +518,292 @@ export function createHairMaterial(
 
 function isHairMesh(obj: THREE.Object3D, matName: string): boolean {
   return obj.name.startsWith('H_') || !!obj.parent?.name.startsWith('H_') || /hair/i.test(matName);
+}
+
+// ---------- procedural face finish ----------
+// The production GLB is deliberately bald and monochrome. These rigid,
+// head-mounted overlays supply the few high-signal cues the baked mesh
+// lacks — hair, irises and brows — without touching its skinned body or
+// adding another asset download. Distances are head-anchor metres; the
+// anchor keeps world-aligned axes at rest (attachAnchors).
+
+function faceMesh(
+  geo: THREE.BufferGeometry,
+  material: THREE.Material,
+  x = 0,
+  y = 0,
+  z = 0,
+): THREE.Mesh {
+  const m = new THREE.Mesh(geo, material);
+  m.position.set(x, y, z);
+  m.castShadow = true;
+  m.receiveShadow = true;
+  return m;
+}
+
+interface HairCapProfile {
+  front: number;
+  side: number;
+  back: number;
+}
+
+const HAIR_CAP_PROFILE: Record<HairStyleId, HairCapProfile> = {
+  bob: { front: 1.36, side: 0.42, back: 0.84 },
+  long: { front: 1.36, side: 0.42, back: 0.9 },
+  short: { front: 1.3, side: 0.34, back: 0.58 },
+  ponytail: { front: 1.36, side: 0.4, back: 0.76 },
+  bun: { front: 1.36, side: 0.4, back: 0.76 },
+};
+
+/** Scalp shell with a face opening. theta runs from the crown downward;
+ *  its lower limit depends on azimuth, so the hairline is high at the
+ *  forehead, lower at the temples, and lowest at the nape. */
+export function scalpCapGeometry(profile: HairCapProfile): THREE.BufferGeometry {
+  const rows = 28;
+  const cols = 56;
+  const rx = 0.096;
+  const ry = 0.105;
+  const rz = 0.098;
+  const cy = 0.108;
+  // The sculpted cranium is asymmetric front-to-back: its forehead is
+  // much farther forward than a centered ellipsoid, while the nape is
+  // not correspondingly farther back. This center keeps the shell on
+  // the skin at the hairline instead of sinking into the forehead.
+  const cz = -0.014;
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  for (let r = 0; r <= rows; r++) {
+    const v = r / rows;
+    for (let c = 0; c <= cols; c++) {
+      const u = c / cols;
+      const phi = u * Math.PI * 2;
+      const sp = Math.sin(phi);
+      const cp = Math.cos(phi);
+      const side = sp * sp;
+      const back = Math.max(0, -cp);
+      let thetaMax = profile.front + profile.side * side + profile.back * back;
+      thetaMax += 0.035 * Math.cos(phi * 2) + 0.018 * Math.sin(phi * 3 + 0.4) * (0.25 + 0.75 * side);
+      const theta = 0.025 + v * (thetaMax - 0.025);
+      const micro = 1 + 0.005 * Math.sin(phi * 19 + v * 11) + 0.003 * Math.sin(phi * 7 - v * 17);
+      positions.push(
+        rx * Math.sin(theta) * sp * micro,
+        cy + ry * Math.cos(theta) * micro,
+        cz + rz * Math.sin(theta) * cp * micro,
+      );
+      uvs.push(u, v);
+    }
+  }
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const a = r * (cols + 1) + c;
+      const b = a + 1;
+      const d = (r + 1) * (cols + 1) + c;
+      const e = d + 1;
+      indices.push(a, d, b, b, d, e);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function addHairMass(group: THREE.Group, style: HairStyleId, material: THREE.Material): void {
+  if (style === 'bob') {
+    const back = faceMesh(new THREE.SphereGeometry(1, 32, 20), material, 0, 0.004, -0.054);
+    back.scale.set(0.073, 0.074, 0.038);
+    group.add(back);
+    for (const side of [-1, 1]) {
+      const lock = faceMesh(new THREE.SphereGeometry(1, 20, 14), material, side * 0.067, 0.012, 0.019);
+      lock.scale.set(0.022, 0.064, 0.012);
+      lock.rotation.z = -side * 0.055;
+      group.add(lock);
+    }
+  } else if (style === 'long') {
+    const back = faceMesh(new THREE.CapsuleGeometry(0.052, 0.25, 7, 20), material, 0, -0.09, -0.064);
+    back.scale.x = 1.32;
+    back.scale.z = 0.62;
+    group.add(back);
+    for (const side of [-1, 1]) {
+      const lock = faceMesh(new THREE.CapsuleGeometry(0.015, 0.15, 5, 14), material, side * 0.073, -0.052, 0.006);
+      lock.scale.z = 0.75;
+      lock.rotation.z = -side * 0.035;
+      group.add(lock);
+    }
+  } else if (style === 'short') {
+    const nape = faceMesh(new THREE.SphereGeometry(1, 24, 16), material, 0, 0.045, -0.061);
+    nape.scale.set(0.068, 0.05, 0.032);
+    group.add(nape);
+  } else if (style === 'ponytail') {
+    const base = faceMesh(new THREE.SphereGeometry(0.025, 16, 12), material, 0, 0.151, -0.072);
+    base.scale.z = 0.8;
+    const band = faceMesh(new THREE.TorusGeometry(0.021, 0.0045, 8, 20), material, 0, 0.15, -0.076);
+    band.rotation.x = 1.12;
+    const tail = faceMesh(new THREE.CapsuleGeometry(0.021, 0.17, 6, 16), material, 0, 0.045, -0.09);
+    tail.rotation.x = -0.22;
+    tail.scale.z = 0.78;
+    group.add(base, band, tail);
+  } else if (style === 'bun') {
+    const bun = faceMesh(new THREE.SphereGeometry(0.034, 20, 14), material, 0, 0.165, -0.068);
+    bun.scale.z = 0.82;
+    const wrap = faceMesh(new THREE.TorusGeometry(0.03, 0.004, 8, 22), material, 0, 0.16, -0.07);
+    wrap.rotation.x = 1.2;
+    group.add(bun, wrap);
+  }
+}
+
+/** Tapered bang ribbons. They overlap at the root but end at slightly
+ *  different heights, avoiding the solid headband edge a single fringe
+ *  sheet produces. */
+function bangsGeometry(): THREE.BufferGeometry {
+  const rows = 5;
+  const locks = 7;
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  let base = 0;
+  for (let lock = 0; lock < locks; lock++) {
+    const lu = lock / (locks - 1) * 2 - 1;
+    const center = lu * 0.061;
+    const width = 0.017 - Math.abs(lu) * 0.003;
+    const drop = 0.018 + 0.011 * Math.pow(Math.abs(lu), 0.8) + 0.002 * Math.sin(lock * 2.1);
+    for (let r = 0; r <= rows; r++) {
+      const v = r / rows;
+      const taper = 1 - v * 0.58;
+      const sway = lu * 0.004 * v;
+      const y = 0.151 - v * drop + 0.002 * lu * lu;
+      const z = 0.0715 + 0.006 * (1 - lu * lu) - 0.0015 * v;
+      positions.push(
+        center + sway - width * taper, y, z,
+        center + sway + width * taper, y, z,
+      );
+      uvs.push(lock / locks, v, (lock + 1) / locks, v);
+    }
+    for (let r = 0; r < rows; r++) {
+      const a = base + r * 2;
+      indices.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
+    }
+    base += (rows + 1) * 2;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function buildHairOverlay(style: HairStyleId, material: THREE.Material): THREE.Group {
+  const group = new THREE.Group();
+  group.name = `hair-${style}`;
+  const cap = faceMesh(scalpCapGeometry(HAIR_CAP_PROFILE[style]), material);
+  cap.castShadow = true;
+  const bangs = faceMesh(bangsGeometry(), material);
+  bangs.castShadow = false;
+  group.add(cap, bangs);
+  addHairMass(group, style, material);
+  group.add(browMesh(-1, material), browMesh(1, material));
+  const parts: THREE.Mesh[] = [];
+  group.traverse((obj) => {
+    if (obj instanceof THREE.Mesh) parts.push(obj);
+  });
+  if (parts.length > 1) {
+    const merged = mergeParts(parts, group, material);
+    merged.name = `hair-${style}-merged`;
+    merged.castShadow = true;
+    merged.receiveShadow = true;
+    for (const part of parts) part.removeFromParent();
+    group.add(merged);
+  }
+  return group;
+}
+
+function disposeTreeGeometry(root: THREE.Object3D): void {
+  root.traverse((obj) => {
+    if (obj instanceof THREE.Mesh) obj.geometry.dispose();
+  });
+}
+
+interface EyeDetail {
+  group: THREE.Group;
+  iris: THREE.Group;
+}
+
+function buildEyeDetail(side: -1 | 1, irisMat: THREE.Material): EyeDetail {
+  const group = new THREE.Group();
+  const iris = new THREE.Group();
+  const disc = faceMesh(new THREE.CircleGeometry(0.0058, 24), irisMat, 0, 0, 0.01255);
+  disc.castShadow = false;
+  iris.add(disc);
+  group.add(iris);
+  group.userData.side = side;
+  return { group, iris };
+}
+
+function browMesh(side: -1 | 1, material: THREE.Material): THREE.Mesh {
+  const curve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(side * 0.017, 0.121, 0.071),
+    new THREE.Vector3(side * 0.027, 0.1265, 0.073),
+    new THREE.Vector3(side * 0.039, 0.126, 0.0705),
+    new THREE.Vector3(side * 0.049, 0.122, 0.0655),
+  ]);
+  const brow = faceMesh(new THREE.TubeGeometry(curve, 12, 0.0017, 6, false), material);
+  brow.castShadow = false;
+  return brow;
+}
+
+interface FaceOverlay {
+  root: THREE.Group;
+  hair: THREE.Group;
+  hairMat: THREE.MeshPhysicalMaterial;
+  irisMat: THREE.MeshPhysicalMaterial;
+  eyeL: EyeDetail;
+  eyeR: EyeDetail;
+  style: HairStyleId;
+}
+
+function buildFaceOverlay(character: CharacterParams): FaceOverlay {
+  const root = new THREE.Group();
+  root.name = 'face-overlay';
+  const hairMat = createHairMaterial(character.hairColor, hairTextures());
+  hairMat.roughness = 0.68;
+  hairMat.sheen = 0.18;
+  hairMat.bumpScale = 0.025;
+  hairMat.envMapIntensity = 0.45;
+  const irisMat = new THREE.MeshPhysicalMaterial({
+    name: 'iris',
+    color: character.eyeColor,
+    map: irisTexture(),
+    roughness: 0.16,
+    clearcoat: 0.8,
+    clearcoatRoughness: 0.08,
+    envMapIntensity: 0.9,
+  });
+  const eyeL = buildEyeDetail(-1, irisMat);
+  const eyeR = buildEyeDetail(1, irisMat);
+  const lipMat = new THREE.MeshPhysicalMaterial({
+    name: 'lip-tint',
+    color: '#ad6f62',
+    roughness: 0.46,
+    clearcoat: 0.16,
+    clearcoatRoughness: 0.3,
+    envMapIntensity: 0.45,
+    transparent: true,
+    opacity: 0.48,
+    depthWrite: false,
+  });
+  const upperLip = faceMesh(new THREE.SphereGeometry(1, 18, 10), lipMat, 0, 0.0455, 0.0925);
+  upperLip.scale.set(0.012, 0.0021, 0.002);
+  upperLip.castShadow = false;
+  const lowerLip = faceMesh(new THREE.SphereGeometry(1, 18, 10), lipMat, 0, 0.0405, 0.0938);
+  lowerLip.scale.set(0.0105, 0.0028, 0.0022);
+  lowerLip.castShadow = false;
+  const hair = buildHairOverlay(character.hairStyle, hairMat);
+  root.add(hair, eyeL.group, eyeR.group, upperLip, lowerLip);
+  return { root, hair, hairMat, irisMat, eyeL, eyeR, style: character.hairStyle };
 }
 
 // ---- skin wrap lighting ----
@@ -1677,6 +1964,8 @@ export function buildAvatar(
   const shoesAnchor = new THREE.Group();
   head.add(hatAnchor, glassesAnchor);
   root.add(head, neckAnchor, bagAnchor, torsoAnchor, bottomAnchor, shoesAnchor);
+  const faceOverlay = buildFaceOverlay(initial);
+  head.add(faceOverlay.root);
   // The stage podium's top surface sits at y=0.12 (see scene.ts).
   root.position.y = PODIUM_TOP;
 
@@ -1955,6 +2244,33 @@ export function buildAvatar(
     return loaded;
   }
 
+  function layoutFaceOverlay(eye: THREE.Box3, hb: THREE.Vector3): void {
+    // The GLB stores both eyeballs in one primitive. Their centers sit at
+    // about 37% of the combined width out from the midline; measuring the
+    // box keeps the overlay aligned across figures A/B.
+    const width = eye.max.x - eye.min.x;
+    const centerX = width * 0.367;
+    const centerY = (eye.min.y + eye.max.y) / 2 - hb.y;
+    const centerZ = (eye.min.z + eye.max.z) / 2 - hb.z;
+    const scale = THREE.MathUtils.clamp(width / 0.0898, 0.9, 1.1);
+    faceOverlay.eyeL.group.position.set(-centerX, centerY, centerZ);
+    faceOverlay.eyeR.group.position.set(centerX, centerY, centerZ);
+    faceOverlay.eyeL.group.scale.setScalar(scale);
+    faceOverlay.eyeR.group.scale.setScalar(scale);
+  }
+
+  function refreshFaceOverlay(): void {
+    faceOverlay.hairMat.color.set(character.hairColor);
+    faceOverlay.irisMat.color.set(character.eyeColor);
+    if (faceOverlay.style !== character.hairStyle) {
+      faceOverlay.root.remove(faceOverlay.hair);
+      disposeTreeGeometry(faceOverlay.hair);
+      faceOverlay.hair = buildHairOverlay(character.hairStyle, faceOverlay.hairMat);
+      faceOverlay.root.add(faceOverlay.hair);
+      faceOverlay.style = character.hairStyle;
+    }
+  }
+
   function attachAnchors(f: LoadedFigure): void {
     // Anchors are placed at rest (identity root, unscaled bones) in
     // world space and then attached, so they inherit pose and
@@ -2001,6 +2317,7 @@ export function buildAvatar(
     hatAnchor.scale.set(sx, sy, sz);
     hatAnchor.position.set(0, sliceY - hb.y + 0.12 * sy, (cran.minZ + cran.maxZ) / 2 - hb.z + 0.002 * sz);
     glassesAnchor.position.set(0, (eye.min.y + eye.max.y) / 2 - hb.y, eye.max.z - hb.z + 0.006);
+    layoutFaceOverlay(eye, hb);
     const neck = f.bones.get('neck')!.getWorldPosition(new THREE.Vector3());
     place(neckAnchor, f.bones.get('upperChest')!, 0, neck.y - 0.005, neck.z + 0.005);
     const hips = f.bones.get('hips')!.getWorldPosition(new THREE.Vector3());
@@ -2078,9 +2395,10 @@ export function buildAvatar(
     b('spine')?.scale.setScalar(s.spine);
     b('neck')?.scale.setScalar(s.neck);
     b('head')?.scale.setScalar(s.head);
-    // The satin finish takes a hint of the chosen tone.
-    f.body.color.copy(MANNEQUIN_BASE).lerp(new THREE.Color(skinColorForTone(character.skinTone)), 0.35);
-    f.eye.color.copy(f.body.color).multiplyScalar(EYE_SHADE);
+    // The satin finish takes a hint of the chosen tone; the sclerae stay
+    // warm white so the overlay irises read as eyes rather than sockets.
+    f.body.color.copy(MANNEQUIN_BASE).lerp(new THREE.Color(skinColorForTone(character.skinTone)), 0.55);
+    refreshFaceOverlay();
     // Restore the last clean bind positions before recalibrating. Otherwise
     // the corrective pass already applied this frame would be captured as
     // the new baseline on every pose/character refresh and accumulate.
@@ -2305,6 +2623,10 @@ export function buildAvatar(
       gazePitch *= 0.95;
     }
     setJoint(j.head, now.head[0] + gazePitch, now.head[1] + gazeYaw, now.head[2]);
+    // The head already turns toward the camera; the irises add only the
+    // small residual movement, which keeps eye contact without a doll stare.
+    faceOverlay.eyeL.iris.rotation.set(-gazePitch * 0.28, gazeYaw * 0.34, 0);
+    faceOverlay.eyeR.iris.rotation.set(-gazePitch * 0.28, gazeYaw * 0.34, 0);
     const dt = lastTickSec === null ? 0 : timeSec - lastTickSec;
     lastTickSec = timeSec;
     current.neural?.apply({
