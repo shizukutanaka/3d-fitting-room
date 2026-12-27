@@ -257,27 +257,6 @@ interface MeshCorrectiveState {
 // Splitting smaller gaps costs more WebGL calls than the saved bandwidth warrants.
 const MIN_UPLOAD_GAP = 6 * 1024 / Float32Array.BYTES_PER_ELEMENT;
 
-/** Include all channels, even ones now at rest: their previous displacement
- *  must be cleared too. BufferAttribute counts components, not vertices. */
-function correctiveRanges(count: number, channels: MeshCorrectiveState['channels']): THREE.BufferAttribute['updateRanges'] {
-  const affected = new Uint8Array(count);
-  for (const channel of channels) {
-    if (channel) for (const offset of channel.offsets) affected[offset / 3] = 1;
-  }
-  const ranges: THREE.BufferAttribute['updateRanges'] = [];
-  for (let i = 0; i < count; i++) {
-    if (!affected[i]) continue;
-    const start = i * 3;
-    const last = ranges.at(-1);
-    if (last && start - last.start - last.count < MIN_UPLOAD_GAP) {
-      last.count = start + 3 - last.start;
-    } else {
-      ranges.push({ start, count: 3 });
-    }
-  }
-  return ranges;
-}
-
 /** Fitting may move vertices outside every channel. Keep the full range
  *  pending even if animation ticks again before the next draw. */
 function queueFullUpload(position: THREE.BufferAttribute): void {
@@ -300,89 +279,102 @@ export interface NeuralCorrectiveRuntime {
   channelDisplacement(meshIndex: number, outputName: string, vertexIndex: number): [number, number, number];
 }
 
-const DISTAL = 1;
-const PROXIMAL = 2;
+interface BindChannel {
+  def: ChannelDef;
+  output: number;
+  center: THREE.Vector3;
+  axis: THREE.Vector3;
+}
 
-function buildChannel(
-  mesh: THREE.SkinnedMesh,
-  def: ChannelDef,
-  bonePositions: ReadonlyMap<string, THREE.Vector3>,
-  indices: ReadonlyMap<string, number>,
-): SparseChannel | undefined {
-  const center = bonePositions.get(def.centerBone);
-  const axisStart = bonePositions.get(def.axisStartBone);
-  const axisEnd = bonePositions.get(def.axisEndBone);
-  const pos = mesh.geometry.getAttribute('position') as THREE.BufferAttribute | undefined;
-  if (!center || !axisStart || !axisEnd || !pos) return;
-  const axis = axisEnd.clone().sub(axisStart);
-  if (axis.lengthSq() < 1e-10) return;
-  axis.normalize();
+function buildCorrectiveField(mesh: THREE.SkinnedMesh, active: readonly BindChannel[]): CorrectiveField {
+  const { position, normal, skinIndex, skinWeight } = mesh.geometry.attributes;
+  const channels = new Array<SparseChannel | undefined>(NEURAL_OUTPUT_COUNT).fill(undefined);
+  const ranges: THREE.BufferAttribute['updateRanges'] = [];
+  if (!mesh.skeleton || !skinIndex || !skinWeight || !active.length) return { channels, ranges };
 
-  const normal = mesh.geometry.getAttribute('normal') as THREE.BufferAttribute | undefined;
-  const skinIndex = mesh.geometry.getAttribute('skinIndex') as THREE.BufferAttribute | undefined;
-  const skinWeight = mesh.geometry.getAttribute('skinWeight') as THREE.BufferAttribute | undefined;
-  if (!skinIndex || !skinWeight) return;
-  // Look up the joint's role before reading and normalizing its weight.
-  const roles = new Uint8Array(mesh.skeleton.bones.length);
-  for (const name of def.distalBones) {
-    const index = indices.get(name);
-    if (index !== undefined) roles[index] |= DISTAL;
-  }
-  for (const name of def.proximalBones) {
-    const index = indices.get(name);
-    if (index !== undefined) roles[index] |= PROXIMAL;
-  }
-  const offsets: number[] = [];
-  const deltas: number[] = [];
-  let peak = 0;
+  // Each joint contributes to zero or more channels. Accumulate distal and
+  // proximal weights separately so scaling happens after the four slots sum.
+  const indices = new Map(mesh.skeleton.bones.map((bone, index) => [bone.name, index]));
+  const roles: number[][] = [];
+  const sums = new Float64Array(active.length * 2);
+  const builders = active.map(({ def, output, center, axis }, c) => {
+    for (const name of def.distalBones) {
+      const index = indices.get(name);
+      if (index !== undefined) (roles[index] ??= []).push(2 * c);
+    }
+    for (const name of def.proximalBones) {
+      const index = indices.get(name);
+      if (index !== undefined) (roles[index] ??= []).push(2 * c + 1);
+    }
+    return { def, output, center, axis, offsets: [] as number[], deltas: [] as number[], peak: 0 };
+  });
 
   const p = new THREE.Vector3();
-  const toVertex = new THREE.Vector3();
   const radial = new THREE.Vector3();
   const dir = new THREE.Vector3();
   const n = new THREE.Vector3();
-  for (let i = 0; i < pos.count; i++) {
-    let distal = 0;
-    let proximal = 0;
+  function addVertex(i: number): void {
+    sums.fill(0);
+    let weighted = false;
     for (let k = 0; k < 4; k++) {
-      const role = roles[skinIndex.getComponent(i, k)];
-      if (!role) continue;
+      const targets = roles[skinIndex.getComponent(i, k)];
+      if (!targets) continue;
       const weight = skinWeight.getComponent(i, k);
       if (weight <= 0) continue;
-      if (role & DISTAL) distal += weight;
-      if (role & PROXIMAL) proximal += weight;
+      weighted = true;
+      for (let j = 0; j < targets.length; j++) sums[targets[j]] += weight;
     }
-    const influence = clamp(distal + proximal * def.proximalScale, 0, 1);
-    if (influence < 0.015) continue;
+    if (!weighted) return;
+    p.fromBufferAttribute(position, i).applyMatrix4(mesh.bindMatrix);
+    let affected = false;
+    for (let c = 0; c < builders.length; c++) {
+      const channel = builders[c];
+      const { def, center, axis } = channel;
+      const influence = clamp(sums[2 * c] + sums[2 * c + 1] * def.proximalScale, 0, 1);
+      if (influence < 0.015) continue;
+      radial.copy(p).sub(center);
+      const axial = radial.dot(axis);
+      radial.addScaledVector(axis, -axial);
+      const radialLen = radial.length();
+      const width = axial >= 0 ? def.downstreamWidth : def.upstreamWidth;
+      const axialWeight = Math.exp(-0.5 * (axial / width) ** 2);
+      const radialExcess = Math.max(0, radialLen - def.radius);
+      const radialWeight = radialExcess === 0 ? 1 : Math.exp(-0.5 * (radialExcess / def.radialFalloff) ** 2);
+      const weight = axialWeight * radialWeight * influence;
+      if (weight < 0.01) continue;
 
-    p.fromBufferAttribute(pos, i).applyMatrix4(mesh.bindMatrix);
-    toVertex.copy(p).sub(center);
-    const axial = toVertex.dot(axis);
-    radial.copy(toVertex).addScaledVector(axis, -axial);
-    const radialLen = radial.length();
-    const width = axial >= 0 ? def.downstreamWidth : def.upstreamWidth;
-    const axialWeight = Math.exp(-0.5 * (axial / width) ** 2);
-    const radialExcess = Math.max(0, radialLen - def.radius);
-    const radialWeight = radialExcess === 0 ? 1 : Math.exp(-0.5 * (radialExcess / def.radialFalloff) ** 2);
-    const weight = axialWeight * radialWeight * influence;
-    if (weight < 0.01) continue;
+      if (!normal) n.copy(radial).normalize();
+      else if (!affected) n.fromBufferAttribute(normal, i).transformDirection(mesh.bindMatrix);
+      if (radialLen > 1e-6) {
+        radial.divideScalar(radialLen);
+        dir.copy(n).multiplyScalar(1 - def.radialMix).addScaledVector(radial, def.radialMix);
+      } else {
+        dir.copy(n);
+      }
+      if (dir.lengthSq() < 1e-10) continue;
+      const length = def.maxDisplacement * weight;
+      dir.normalize().multiplyScalar(length);
+      channel.peak = Math.max(channel.peak, length);
+      channel.offsets.push(i * 3);
+      channel.deltas.push(dir.x, dir.y, dir.z);
+      affected = true;
+    }
 
-    if (normal) n.fromBufferAttribute(normal, i).transformDirection(mesh.bindMatrix);
-    else n.copy(radial).normalize();
-    if (radialLen > 1e-6) {
-      radial.divideScalar(radialLen);
-      dir.copy(n).multiplyScalar(1 - def.radialMix).addScaledVector(radial, def.radialMix);
+    // Include all channels, even those at rest: old displacement must be cleared.
+    if (!affected) return;
+    const start = i * 3;
+    const last = ranges.at(-1);
+    if (last && start - last.start - last.count < MIN_UPLOAD_GAP) {
+      last.count = start + 3 - last.start;
     } else {
-      dir.copy(n);
+      ranges.push({ start, count: 3 });
     }
-    if (dir.lengthSq() < 1e-10) continue;
-    const length = def.maxDisplacement * weight;
-    dir.normalize().multiplyScalar(length);
-    peak = Math.max(peak, length);
-    offsets.push(i * 3);
-    deltas.push(dir.x, dir.y, dir.z);
   }
-  if (offsets.length) return { offsets: new Uint32Array(offsets), deltas: new Float32Array(deltas), peak };
+  for (let i = 0; i < position.count; i++) addVertex(i);
+  for (const { output, offsets, deltas, peak } of builders) {
+    if (offsets.length) channels[output] = { offsets: new Uint32Array(offsets), deltas: new Float32Array(deltas), peak };
+  }
+  return { channels, ranges };
 }
 
 /** Compile once in bind pose, after hem reweighting but before character
@@ -391,22 +383,28 @@ function buildNeuralCorrectiveFields(
   meshes: readonly THREE.SkinnedMesh[],
   bones: ReadonlyMap<string, THREE.Bone>,
 ): readonly CorrectiveField[] {
-  const bonePositions = new Map<string, THREE.Vector3>();
-  const tmp = new THREE.Vector3();
-  for (const [name, bone] of bones) {
-    bone.getWorldPosition(tmp);
-    bonePositions.set(name, tmp.clone());
+  const positions = new Map<string, THREE.Vector3>();
+  function joint(name: string) {
+    const bone = bones.get(name);
+    if (!bone) return;
+    const cached = positions.get(name);
+    if (cached) return cached;
+    const position = bone.getWorldPosition(new THREE.Vector3());
+    positions.set(name, position);
+    return position;
   }
-  return meshes.map((mesh) => {
-    const channels: (SparseChannel | undefined)[] = [];
-    const indices = new Map(mesh.skeleton?.bones.map((bone, index) => [bone.name, index]));
-    for (const def of CHANNEL_DEFS) {
-      const index = outputIndex.get(def.output);
-      if (index === undefined) continue;
-      channels[index] = buildChannel(mesh, def, bonePositions, indices);
-    }
-    return { channels, ranges: correctiveRanges(mesh.geometry.attributes.position.count, channels) };
-  });
+  const active: BindChannel[] = [];
+  for (const def of CHANNEL_DEFS) {
+    const output = outputIndex.get(def.output);
+    const center = joint(def.centerBone);
+    const start = joint(def.axisStartBone);
+    const end = joint(def.axisEndBone);
+    if (output === undefined || !center || !start || !end) continue;
+    const axis = end.clone().sub(start);
+    if (axis.lengthSq() < 1e-10) continue;
+    active.push({ def, output, center, axis: axis.normalize() });
+  }
+  return meshes.map((mesh) => buildCorrectiveField(mesh, active));
 }
 
 /** Bind in the same traversal order as the original asset. Each clone

@@ -132,6 +132,51 @@ describe('neural corrective displacement fields', () => {
     expect(rt.channelDisplacement(1, 'leftElbow', 0)[0]).toBeCloseTo(full * (120 + 0.7 * 80) / 255, 8);
   });
 
+  it('reads each influence once for overlapping elbow and shoulder fields', () => {
+    const { mesh, rt: reference } = elbowRig();
+    const [upper, lower] = mesh.skeleton.bones;
+    const { geometry } = mesh;
+    const indices = new THREE.Uint16BufferAttribute([1, 1, 0, 0, 0, 0, 0, 0], 4);
+    const weights = new THREE.Uint8BufferAttribute([128, 127, 0, 0, 0, 0, 0, 0], 4, true);
+    geometry.setAttribute('skinIndex', indices);
+    geometry.setAttribute('skinWeight', weights);
+    const indexRead = vi.spyOn(indices, 'getComponent');
+    const weightRead = vi.spyOn(weights, 'getComponent');
+    const rt = createNeuralCorrectiveRuntime([mesh], new Map([[upper.name, upper], [lower.name, lower]]));
+    expect(indexRead).toHaveBeenCalledTimes(8);
+    expect(weightRead).toHaveBeenCalledTimes(8);
+    for (const output of ['leftElbow', 'leftShoulder']) {
+      const full = reference.channelDisplacement(0, output, 0);
+      expect(full[0]).toBeGreaterThan(0);
+      expect(rt.channelDisplacement(0, output, 0)).toEqual(full);
+      expect(rt.channelDisplacement(0, output, 1)).toEqual([0, 0, 0]);
+    }
+  });
+
+  it('derives a separate radial direction for each joint when normals are absent', () => {
+    const { mesh } = elbowRig();
+    const [upper, lower] = mesh.skeleton.bones;
+    const chest = new THREE.Bone();
+    chest.name = 'chest';
+    chest.position.set(0, 0.92, 0);
+    const spine = new THREE.Bone();
+    spine.name = 'spine';
+    const top = new THREE.Bone();
+    top.name = 'upperChest';
+    top.position.set(1, 0, 0);
+    mesh.bind(new THREE.Skeleton([chest, lower]));
+    mesh.geometry.deleteAttribute('normal');
+    mesh.geometry.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(new Uint16Array(8), 4));
+    const bones = new Map([upper, lower, chest, spine, top].map((b) => [b.name, b]));
+    const rt = createNeuralCorrectiveRuntime([mesh], bones);
+    const shoulder = rt.channelDisplacement(0, 'leftShoulder', 0);
+    const breath = rt.channelDisplacement(0, 'chestBreath', 0);
+    expect(shoulder[0]).toBeGreaterThan(0);
+    expect(shoulder[1]).toBeCloseTo(0, 8);
+    expect(breath[0]).toBeCloseTo(0, 8);
+    expect(breath[1]).toBeGreaterThan(0);
+  });
+
   it('builds localized elbow displacement on a skinned test mesh', () => {
     const { rt, positions } = elbowRig();
     const near = rt.channelDisplacement(0, 'leftElbow', 0);
