@@ -603,10 +603,8 @@ export function keepGarmentsOutside(scene: THREE.Object3D): Map<string, GarmentF
   const CELL = 0.04;
   const cellOf = (x: number) => Math.floor(x / CELL);
   const grid = new Map<number | string, number[]>();
-  const bp: number[] = [];
-  const bn: number[] = [];
-  const bx: number[] = [];
-  const bw: number[] = [];
+  const bodies: THREE.Mesh[] = [];
+  let bodyCount = 0;
   const fitFields = new Map<string, GarmentFitField>();
   const defaultPartIdx = fitPartIndex('default');
   const garments: [THREE.Mesh, string][] = [];
@@ -621,9 +619,20 @@ export function keepGarmentsOutside(scene: THREE.Object3D): Map<string, GarmentF
       garments.push([m, gname.slice(2)]);
       return;
     }
+    if (!m.geometry.hasAttribute('normal')) return;
+    bodies.push(m);
+    bodyCount += m.geometry.getAttribute('position').count;
+  });
+  const bp = new Float64Array(3 * bodyCount);
+  const bn = new Float64Array(3 * bodyCount);
+  const bx = new Float64Array(bodyCount);
+  const bw = new Float64Array(bodyCount * FIT_PART_COUNT);
+  let minY = Infinity;
+  let maxY = -Infinity;
+  let bodyIndex = 0;
+  for (const m of bodies) {
     const pos = m.geometry.getAttribute('position');
     const nor = m.geometry.getAttribute('normal');
-    if (!nor) return;
     nm.getNormalMatrix(m.matrixWorld);
     const si = m.geometry.getAttribute('skinIndex');
     const sw = m.geometry.getAttribute('skinWeight');
@@ -631,15 +640,16 @@ export function keepGarmentsOutside(scene: THREE.Object3D): Map<string, GarmentF
     const extra = bones.map((b) => PART_EXTRA.find(([re]) => re.test(b.name))?.[1] ?? 0);
     const boneParts = bones.map((b) => fitPartIndex(fitPartForBone(b.name)));
     for (let i = 0; i < pos.count; i++) {
+      const k = bodyIndex++;
       v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld);
       n.fromBufferAttribute(nor, i).applyMatrix3(nm).normalize();
-      const k = bp.length / 3;
-      bp.push(v.x, v.y, v.z);
-      bn.push(n.x, n.y, n.z);
+      v.toArray(bp, k * 3);
+      n.toArray(bn, k * 3);
+      if (v.y < minY) minY = v.y;
+      if (v.y > maxY) maxY = v.y;
       // Weighted by the skin weights, so the gap and part weights blend between parts.
       let x = 0;
-      const wStart = bw.length;
-      for (let p = 0; p < FIT_PART_COUNT; p++) bw.push(0);
+      const wStart = k * FIT_PART_COUNT;
       let wSum = 0;
       if (si && sw) {
         for (let c = 0; c < 4; c++) {
@@ -656,18 +666,12 @@ export function keepGarmentsOutside(scene: THREE.Object3D): Map<string, GarmentF
       } else {
         bw[wStart + defaultPartIdx] = 1;
       }
-      bx.push(x);
+      bx[k] = x;
       const key = cellKey(cellOf(v.x), cellOf(v.y), cellOf(v.z));
       const cell = grid.get(key);
       if (cell) cell.push(k);
       else grid.set(key, [k]);
     }
-  });
-  let minY = Infinity;
-  let maxY = -Infinity;
-  for (let k = 1; k < bp.length; k += 3) {
-    if (bp[k] < minY) minY = bp[k];
-    if (bp[k] > maxY) maxY = bp[k];
   }
   const tall = maxY - minY;
   const inv = new THREE.Matrix4();
@@ -710,21 +714,19 @@ export function keepGarmentsOutside(scene: THREE.Object3D): Map<string, GarmentF
   }
   // The opaque base layer's thickness per cell, so the layers above it can
   // be ordered: base < top drawn in under an outer layer < outer layer.
-  const baseGap = new Map<number | string, number>();
-  // Only queried after all base meshes have been fitted.
+  // Scatter from the much smaller lining instead of gathering 27
+  // neighbours for each cell occupied by the rest of the wardrobe.
   const nearbyGap = new Map<number | string, number>();
-  const baseAround = (x: number, y: number, z: number) => {
-    const cx = cellOf(x), cy = cellOf(y), cz = cellOf(z);
-    const key = cellKey(cx, cy, cz);
-    const cached = nearbyGap.get(key);
-    if (cached !== undefined) return cached;
-    let g = 0;
+  function recordBase(x: number, y: number, z: number, gap: number): void {
     for (let dx = -1; dx <= 1; dx++)
       for (let dy = -1; dy <= 1; dy++)
-        for (let dz = -1; dz <= 1; dz++) g = Math.max(g, baseGap.get(cellKey(cx + dx, cy + dy, cz + dz)) ?? 0);
-    nearbyGap.set(key, g);
-    return g;
-  };
+        for (let dz = -1; dz <= 1; dz++) {
+          const key = cellKey(x + dx, y + dy, z + dz);
+          if (gap > (nearbyGap.get(key) ?? 0)) nearbyGap.set(key, gap);
+        }
+  }
+  const baseAround = (x: number, y: number, z: number) =>
+    nearbyGap.get(cellKey(cellOf(x), cellOf(y), cellOf(z))) ?? 0;
   garments.sort(([, a], [, b]) => Number(b === 'base') - Number(a === 'base'));
   for (const [m, id] of garments) {
     const isBase = id === 'base';
@@ -744,14 +746,11 @@ export function keepGarmentsOutside(scene: THREE.Object3D): Map<string, GarmentF
     const fitWeights = clothes ? new Float32Array(pos.count * FIT_PART_COUNT) : null;
     const fitInward = clothes ? new Float32Array(pos.count) : null;
     const invLin = new THREE.Matrix3().setFromMatrix4(inv);
-    for (let i = 0; i < pos.count; i++) {
+    function fitVertex(i: number): void {
       v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld);
-      if (dress) {
-        fitDressSeams(v, maxY, m.geometry, i, spine);
-        w.copy(v).applyMatrix4(inv);
-        pos.setXYZ(i, w.x, w.y, w.z);
-      }
-      const baseKey = isBase ? cellKey(cellOf(v.x), cellOf(v.y), cellOf(v.z)) : undefined;
+      if (dress) fitDressSeams(v, maxY, m.geometry, i, spine);
+      let moved = dress;
+      const { x: startX, y: startY, z: startZ } = v;
       let bi = -1;
       let nx = 0;
       let ny = 0;
@@ -776,6 +775,9 @@ export function keepGarmentsOutside(scene: THREE.Object3D): Map<string, GarmentF
         const push = clear - gap;
         v.set(v.x + nx * push, v.y + ny * push, v.z + nz * push);
         gap = clear;
+        moved = true;
+      }
+      if (moved) {
         w.copy(v).applyMatrix4(inv);
         pos.setXYZ(i, w.x, w.y, w.z);
       }
@@ -794,8 +796,8 @@ export function keepGarmentsOutside(scene: THREE.Object3D): Map<string, GarmentF
           fitInward[i] = Math.max(0, gap - minClear);
         }
       }
-      if (bi < 0) continue;
-      if (baseKey !== undefined) baseGap.set(baseKey, Math.max(baseGap.get(baseKey) ?? 0, gap));
+      if (bi < 0) return;
+      if (isBase) recordBase(cellOf(startX), cellOf(startY), cellOf(startZ), gap);
       const target = under ? baseAround(v.x, v.y, v.z) + UNDER_OVER_BASE : Infinity;
       if (under && gap > target) {
         // Under a jacket/coat the top is drawn in between the base layer and
@@ -809,6 +811,7 @@ export function keepGarmentsOutside(scene: THREE.Object3D): Map<string, GarmentF
         under[3 * i + 2] = w.z - pos.getZ(i);
       }
     }
+    for (let i = 0; i < pos.count; i++) fitVertex(i);
     pos.needsUpdate = true;
     if (under) {
       m.geometry.morphAttributes.position = [new THREE.BufferAttribute(under, 3)];
