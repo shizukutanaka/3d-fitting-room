@@ -6,6 +6,11 @@
 
 import * as THREE from 'three';
 
+/** White multiplies colour and roughness by one. Use the same texel
+ *  for plain surfaces that can share an existing mapped shader. */
+export const neutralMap = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+neutralMap.needsUpdate = true;
+
 function canvasTexture(
   size: number,
   draw: (ctx: CanvasRenderingContext2D, size: number) => void,
