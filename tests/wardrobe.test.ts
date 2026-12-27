@@ -101,7 +101,7 @@ const ctxStub: unknown = new Proxy(function () {}, {
 (globalThis as { document?: unknown }).document = {
   createElement: (tag: string) => (tag === 'canvas' ? canvasStub : {}),
 };
-const { buildAvatar, coveredByGarments, keepGarmentsOutside } = await import('../src/avatar');
+const { buildAvatar, coveredByGarments, createPoseSampler, keepGarmentsOutside } = await import('../src/avatar');
 const { applyOutfit } = await import('../src/items');
 
 // The mannequin GLBs are real files under public/models; under node
@@ -307,14 +307,26 @@ describe('wardrobe on the skinned mannequin (GLB garments, bone calibration)', {
     const toRoot = rig.root.matrixWorld.clone().invert();
     const neck = rig.root.getObjectByName('neck')!.getWorldPosition(new THREE.Vector3()).applyMatrix4(toRoot);
     const vertices: THREE.Vector3[] = [];
+    const sample = createPoseSampler();
     rig.root.traverseVisible((m) => {
       if (!(m instanceof THREE.SkinnedMesh)) return;
       const transform = toRoot.clone().multiply(m.matrixWorld);
       const count = m.geometry.getAttribute('position').count;
+      const offset = vertices.length;
+      const original = vi.spyOn(m, 'getVertexPosition');
+      sample(m, transform, (p) => vertices.push(p.clone()));
+      expect(original).not.toHaveBeenCalled();
+      original.mockRestore();
+      expect(vertices.length - offset).toBe(count);
+      const expected = new THREE.Vector3();
+      let maxError = 0;
       for (let i = 0; i < count; i++) {
-        const p = m.getVertexPosition(i, new THREE.Vector3()).applyMatrix4(transform);
-        vertices.push(p.set(Math.fround(p.x), Math.fround(p.y), Math.fround(p.z)));
+        const p = vertices[offset + i];
+        m.getVertexPosition(i, expected).applyMatrix4(transform);
+        maxError = Math.max(maxError, p.distanceTo(expected));
+        p.set(Math.fround(p.x), Math.fround(p.y), Math.fround(p.z));
       }
+      expect(maxError, m.name).toBe(0);
     });
     const reference = (x: number, y: number) => {
       for (const r of [0.012, 0.024, 0.04]) {
@@ -331,6 +343,24 @@ describe('wardrobe on the skinned mannequin (GLB garments, bone calibration)', {
         expect(fit.frontZ(x, y)).toBe(reference(x, y));
       }
     }
+  });
+
+  it('keeps nonstandard interleaved skin weights on the Three.js path', () => {
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute([1, 2, 3], 3));
+    geometry.setAttribute('skinIndex', new THREE.Uint8BufferAttribute([0, 1, 0, 0], 4));
+    const data = new THREE.InterleavedBuffer(new Uint8Array([99, 85, 170, 0, 0]), 5);
+    geometry.setAttribute('skinWeight', new THREE.InterleavedBufferAttribute(data, 4, 1, true));
+    const mesh = new THREE.SkinnedMesh(geometry);
+    const bones = [new THREE.Bone(), new THREE.Bone()];
+    mesh.bind(new THREE.Skeleton(bones));
+    bones[1].position.y = 3;
+    bones[1].updateMatrixWorld();
+    const frame = new THREE.Matrix4().makeTranslation(0, 0, 2);
+    const sample = createPoseSampler();
+    const points: THREE.Vector3[] = [];
+    sample(mesh, frame, (p) => points.push(p.clone()));
+    expect(points).toEqual([mesh.getVertexPosition(0, new THREE.Vector3()).applyMatrix4(frame)]);
   });
 
   it('retries a failed GLB request and ignores a late switch after reselecting the original', async () => {

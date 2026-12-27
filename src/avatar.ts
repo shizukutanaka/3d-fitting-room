@@ -1172,8 +1172,9 @@ function restPositions(meshes: THREE.SkinnedMesh[]): Float32Array {
 export function createPoseSampler() {
   const v = new THREE.Vector3();
   const base = new THREE.Vector3();
-  const weighted = new THREE.Vector3();
+  const identity = new THREE.Matrix4();
   const transforms: THREE.Matrix4[] = [];
+  let affine = true;
   let lastSkeleton: THREE.Skeleton | undefined;
   return (m: THREE.SkinnedMesh, toFrame: THREE.Matrix4, visit: (v: THREE.Vector3, i: number) => void) => {
     // As in SkinnedMesh.applyBoneTransform, but compute each bone matrix
@@ -1181,20 +1182,44 @@ export function createPoseSampler() {
     if (m.skeleton !== lastSkeleton) {
       lastSkeleton = m.skeleton;
       const { bones, boneInverses } = lastSkeleton;
+      affine = true;
       for (let j = 0; j < bones.length; j++) {
-        (transforms[j] ??= new THREE.Matrix4()).multiplyMatrices(bones[j].matrixWorld, boneInverses[j]);
+        const transform = (transforms[j] ??= new THREE.Matrix4());
+        const e = transform.multiplyMatrices(bones[j].matrixWorld, boneInverses[j]).elements;
+        if (e[3] !== 0 || e[7] !== 0 || e[11] !== 0 || e[15] !== 1) affine = false;
       }
     }
-    const { skinWeight, skinIndex } = m.geometry.attributes;
-    const count = m.geometry.getAttribute('position').count;
-    for (let i = 0; i < count; i++) {
-      THREE.Mesh.prototype.getVertexPosition.call(m, i, base).applyMatrix4(m.bindMatrix);
-      v.set(0, 0, 0);
-      for (let j = 0; j < 4; j++) {
-        const weight = skinWeight.getComponent(i, j);
-        if (weight) v.addScaledVector(weighted.copy(base).applyMatrix4(transforms[skinIndex.getComponent(i, j)]), weight);
+    const { skinWeight, skinIndex, position } = m.geometry.attributes;
+    // The packaged meshes have byte weights; reweighted hems use floats.
+    // Leave other layouts and non-affine transforms to Three.js.
+    const packed =
+      skinIndex instanceof THREE.BufferAttribute && skinIndex.itemSize === 4 && !skinIndex.normalized &&
+      skinIndex.array instanceof Uint8Array &&
+      skinWeight instanceof THREE.BufferAttribute && skinWeight.itemSize === 4 &&
+      (skinWeight.normalized ? skinWeight.array instanceof Uint8Array : skinWeight.array instanceof Float32Array);
+    if (!affine || !packed) {
+      for (let i = 0; i < position.count; i++) visit(m.getVertexPosition(i, v).applyMatrix4(toFrame), i);
+      return;
+    }
+    const needsBind = !m.bindMatrix.equals(identity);
+    const hasMorph = m.morphTargetInfluences?.some((weight) => weight !== 0);
+    const divisor = skinWeight.normalized ? 255 : 1;
+    const weights = skinWeight.array, indices = skinIndex.array;
+    for (let i = 0; i < position.count; i++) {
+      if (hasMorph) THREE.Mesh.prototype.getVertexPosition.call(m, i, base);
+      else base.fromBufferAttribute(position, i);
+      if (needsBind) base.applyMatrix4(m.bindMatrix);
+      const { x, y, z } = base;
+      let vx = 0, vy = 0, vz = 0;
+      for (let j = i * 4; j < i * 4 + 4; j++) {
+        const weight = weights[j] / divisor;
+        if (!weight) continue;
+        const e = transforms[indices[j]].elements;
+        vx += (e[0] * x + e[4] * y + e[8] * z + e[12]) * weight;
+        vy += (e[1] * x + e[5] * y + e[9] * z + e[13]) * weight;
+        vz += (e[2] * x + e[6] * y + e[10] * z + e[14]) * weight;
       }
-      visit(v.applyMatrix4(m.bindMatrixInverse).applyMatrix4(toFrame), i);
+      visit(v.set(vx, vy, vz).applyMatrix4(m.bindMatrixInverse).applyMatrix4(toFrame), i);
     }
   };
 }
@@ -1927,20 +1952,24 @@ export function buildAvatar(
     const shoe = f.garments.get('shoesLow')!;
     const pos = shoe.geometry.getAttribute('position');
     const toRoot = root.matrixWorld.clone().invert();
-    const pts: THREE.Vector3[] = [];
-    for (let i = 0; i < pos.count; i++) {
-      pts.push(shoe.getVertexPosition(i, new THREE.Vector3()).applyMatrix4(shoe.matrixWorld).applyMatrix4(toRoot));
-    }
+    const pts = new Float64Array(pos.count * 3);
+    const sample = createPoseSampler();
+    sample(shoe, shoe.matrixWorld, (v, i) => v.applyMatrix4(toRoot).toArray(pts, 3 * i));
     for (const side of ['left', 'right']) {
       const fx = root.worldToLocal(f.bones.get(`${side}Foot`)!.getWorldPosition(new THREE.Vector3())).x;
-      const mine = pts.filter((p) => Math.abs(p.x - fx) < 0.06);
-      if (!mine.length) continue;
-      const back = Math.min(...mine.map((p) => p.z));
-      const heel = mine.filter((p) => p.z < back + 0.03);
-      const top = heel.reduce((lo, p) => (p.y < lo.y ? p : lo));
-      if (top.y < 0.01) continue;
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.005, top.y + 0.004, 14), mat);
-      post.position.set(top.x, (top.y + 0.004) / 2, back + 0.016);
+      let back = Infinity;
+      for (let i = 0; i < pts.length; i += 3) {
+        if (Math.abs(pts[i] - fx) < 0.06) back = Math.min(back, pts[i + 2]);
+      }
+      let top = -1;
+      for (let i = 0; i < pts.length; i += 3) {
+        if (Math.abs(pts[i] - fx) >= 0.06 || pts[i + 2] >= back + 0.03) continue;
+        if (top < 0 || pts[i + 1] < pts[top + 1]) top = i;
+      }
+      if (top < 0 || pts[top + 1] < 0.01) continue;
+      const height = pts[top + 1] + 0.004;
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.005, height, 14), mat);
+      post.position.set(pts[top], height / 2, back + 0.016);
       post.castShadow = true;
       heels.add(post);
     }
