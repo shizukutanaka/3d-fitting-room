@@ -279,26 +279,30 @@ export interface NeuralCorrectiveRuntime {
   channelDisplacement(meshIndex: number, outputName: string, vertexIndex: number): [number, number, number];
 }
 
-interface BindChannel {
+interface ChannelBuilder extends SparseChannel {
+  count: number;
   def: ChannelDef;
   output: number;
   center: THREE.Vector3;
   axis: THREE.Vector3;
 }
 
-function buildCorrectiveField(mesh: THREE.SkinnedMesh, active: readonly BindChannel[]): CorrectiveField {
+function buildCorrectiveField(mesh: THREE.SkinnedMesh, builders: readonly ChannelBuilder[]): CorrectiveField {
   const { position, normal, skinIndex, skinWeight } = mesh.geometry.attributes;
   const channels = new Array<SparseChannel | undefined>(NEURAL_OUTPUT_COUNT).fill(undefined);
   const ranges: THREE.BufferAttribute['updateRanges'] = [];
-  if (!mesh.skeleton || !skinIndex || !skinWeight || !active.length) return { channels, ranges };
+  if (!mesh.skeleton || !skinIndex || !skinWeight || !builders.length) return { channels, ranges };
 
   // Each joint contributes to zero or more channels. Accumulate distal and
   // proximal weights separately so scaling happens after the four slots sum.
   const indices = new Map(mesh.skeleton.bones.map((bone, index) => [bone.name, index]));
   const roles: number[][] = [];
-  const sums = new Float64Array(active.length * 2);
-  const touched = new Uint32Array(active.length);
-  const builders = active.map(({ def, output, center, axis }, c) => {
+  const sums = new Float64Array(builders.length * 2);
+  const touched = new Uint32Array(builders.length);
+  builders.forEach((builder, c) => {
+    builder.count = 0;
+    builder.peak = 0;
+    const { def } = builder;
     for (const name of def.distalBones) {
       const index = indices.get(name);
       if (index !== undefined) (roles[index] ??= []).push(2 * c);
@@ -307,11 +311,59 @@ function buildCorrectiveField(mesh: THREE.SkinnedMesh, active: readonly BindChan
       const index = indices.get(name);
       if (index !== undefined) (roles[index] ??= []).push(2 * c + 1);
     }
-    return { def, output, center, axis, offsets: [] as number[], deltas: [] as number[], peak: 0 };
   });
 
   const p = new THREE.Vector3();
   const n = new THREE.Vector3();
+  function addContribution(i: number, c: number, affected: boolean): boolean {
+    const channel = builders[c];
+    const { def, center, axis } = channel;
+    const influence = clamp(sums[2 * c] + sums[2 * c + 1] * def.proximalScale, 0, 1);
+    sums[2 * c] = sums[2 * c + 1] = 0;
+    if (influence < 0.015) return false;
+    let x = p.x - center.x;
+    let y = p.y - center.y;
+    let z = p.z - center.z;
+    const axial = x * axis.x + y * axis.y + z * axis.z;
+    const width = axial >= 0 ? def.downstreamWidth : def.upstreamWidth;
+    const axialWeight = Math.exp(-0.5 * (axial / width) ** 2);
+    // Radial falloff can only reduce the weight.
+    if (axialWeight * influence < 0.01) return false;
+    x -= axis.x * axial;
+    y -= axis.y * axial;
+    z -= axis.z * axial;
+    const radialLen = Math.sqrt(x * x + y * y + z * z);
+    const radialExcess = Math.max(0, radialLen - def.radius);
+    const radialWeight = radialExcess === 0 ? 1 : Math.exp(-0.5 * (radialExcess / def.radialFalloff) ** 2);
+    const weight = axialWeight * radialWeight * influence;
+    if (weight < 0.01) return false;
+
+    if (!normal) n.set(x, y, z).normalize();
+    else if (!affected) n.fromBufferAttribute(normal, i).transformDirection(mesh.bindMatrix);
+    if (radialLen > 1e-6) {
+      const inv = 1 / radialLen;
+      const mix = def.radialMix;
+      x = n.x * (1 - mix) + x * inv * mix;
+      y = n.y * (1 - mix) + y * inv * mix;
+      z = n.z * (1 - mix) + z * inv * mix;
+    } else {
+      x = n.x;
+      y = n.y;
+      z = n.z;
+    }
+    const lengthSq = x * x + y * y + z * z;
+    if (lengthSq < 1e-10) return false;
+    const length = def.maxDisplacement * weight;
+    const scale = 1 / Math.sqrt(lengthSq);
+    channel.peak = Math.max(channel.peak, length);
+    const slot = channel.count++;
+    channel.offsets[slot] = i * 3;
+    channel.deltas[slot * 3] = x * scale * length;
+    channel.deltas[slot * 3 + 1] = y * scale * length;
+    channel.deltas[slot * 3 + 2] = z * scale * length;
+    return true;
+  }
+
   function addVertex(i: number): void {
     let count = 0;
     for (let k = 0; k < 4; k++) {
@@ -332,50 +384,7 @@ function buildCorrectiveField(mesh: THREE.SkinnedMesh, active: readonly BindChan
     p.fromBufferAttribute(position, i).applyMatrix4(mesh.bindMatrix);
     let affected = false;
     for (let j = 0; j < count; j++) {
-      const c = touched[j];
-      const channel = builders[c];
-      const { def, center, axis } = channel;
-      const influence = clamp(sums[2 * c] + sums[2 * c + 1] * def.proximalScale, 0, 1);
-      sums[2 * c] = sums[2 * c + 1] = 0;
-      if (influence < 0.015) continue;
-      let x = p.x - center.x;
-      let y = p.y - center.y;
-      let z = p.z - center.z;
-      const axial = x * axis.x + y * axis.y + z * axis.z;
-      const width = axial >= 0 ? def.downstreamWidth : def.upstreamWidth;
-      const axialWeight = Math.exp(-0.5 * (axial / width) ** 2);
-      // Radial falloff can only reduce the weight.
-      if (axialWeight * influence < 0.01) continue;
-      x -= axis.x * axial;
-      y -= axis.y * axial;
-      z -= axis.z * axial;
-      const radialLen = Math.sqrt(x * x + y * y + z * z);
-      const radialExcess = Math.max(0, radialLen - def.radius);
-      const radialWeight = radialExcess === 0 ? 1 : Math.exp(-0.5 * (radialExcess / def.radialFalloff) ** 2);
-      const weight = axialWeight * radialWeight * influence;
-      if (weight < 0.01) continue;
-
-      if (!normal) n.set(x, y, z).normalize();
-      else if (!affected) n.fromBufferAttribute(normal, i).transformDirection(mesh.bindMatrix);
-      if (radialLen > 1e-6) {
-        const inv = 1 / radialLen;
-        const mix = def.radialMix;
-        x = n.x * (1 - mix) + x * inv * mix;
-        y = n.y * (1 - mix) + y * inv * mix;
-        z = n.z * (1 - mix) + z * inv * mix;
-      } else {
-        x = n.x;
-        y = n.y;
-        z = n.z;
-      }
-      const lengthSq = x * x + y * y + z * z;
-      if (lengthSq < 1e-10) continue;
-      const length = def.maxDisplacement * weight;
-      const scale = 1 / Math.sqrt(lengthSq);
-      channel.peak = Math.max(channel.peak, length);
-      channel.offsets.push(i * 3);
-      channel.deltas.push(x * scale * length, y * scale * length, z * scale * length);
-      affected = true;
+      if (addContribution(i, touched[j], affected)) affected = true;
     }
 
     // Include all channels, even those at rest: old displacement must be cleared.
@@ -389,8 +398,8 @@ function buildCorrectiveField(mesh: THREE.SkinnedMesh, active: readonly BindChan
     }
   }
   for (let i = 0; i < position.count; i++) addVertex(i);
-  for (const { output, offsets, deltas, peak } of builders) {
-    if (offsets.length) channels[output] = { offsets: new Uint32Array(offsets), deltas: new Float32Array(deltas), peak };
+  for (const { output, offsets, deltas, peak, count } of builders) {
+    if (count) channels[output] = { offsets: offsets.slice(0, count), deltas: deltas.slice(0, count * 3), peak };
   }
   return { channels, ranges };
 }
@@ -411,7 +420,10 @@ function buildNeuralCorrectiveFields(
     positions.set(name, position);
     return position;
   }
-  const active: BindChannel[] = [];
+  // A channel gets at most one entry per vertex. Reuse the largest
+  // mesh's capacity, copying only the populated prefix into each field.
+  const capacity = meshes.reduce((max, mesh) => Math.max(max, mesh.geometry.attributes.position.count), 0);
+  const builders: ChannelBuilder[] = [];
   for (const def of CHANNEL_DEFS) {
     const output = outputIndex.get(def.output);
     const center = joint(def.centerBone);
@@ -420,9 +432,14 @@ function buildNeuralCorrectiveFields(
     if (output === undefined || !center || !start || !end) continue;
     const axis = end.clone().sub(start);
     if (axis.lengthSq() < 1e-10) continue;
-    active.push({ def, output, center, axis: axis.normalize() });
+    builders.push({
+      def, output, center, axis: axis.normalize(),
+      offsets: new Uint32Array(capacity),
+      deltas: new Float32Array(capacity * 3),
+      count: 0, peak: 0,
+    });
   }
-  return meshes.map((mesh) => buildCorrectiveField(mesh, active));
+  return meshes.map((mesh) => buildCorrectiveField(mesh, builders));
 }
 
 /** Bind in the same traversal order as the original asset. Each clone
