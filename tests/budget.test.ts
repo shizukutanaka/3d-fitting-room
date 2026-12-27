@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
 import { gzipSync } from 'node:zlib';
 import { describe, expect, it, vi } from 'vitest';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -7,6 +8,40 @@ import { bakedCoverage, coveredByGarments, keepGarmentsOutside, openEdgeUvs } fr
 import { fnv1a32 } from '../src/genetics';
 import { parseGlb } from '../src/glb';
 import { bakeCoverage } from '../tools/bake-coverage';
+
+describe('initial figure preload', () => {
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const script = html.match(/<script id="figure-preload">([\s\S]*?)<\/script>/)![1];
+
+  it.each([
+    [null, 'a'],
+    ['a', 'a'],
+    ['b', 'b'],
+    ['../other', 'a'],
+    ['blocked', 'a'],
+  ])('preloads only the selected model and maps for saved value %s', (saved, figure) => {
+    const links: HTMLLinkElement[] = [];
+    const getItem = vi.fn(() => {
+      if (saved === 'blocked') throw new Error('storage denied');
+      return saved;
+    });
+    runInNewContext(script, {
+      localStorage: { getItem },
+      document: {
+        createElement: () => ({}),
+        head: { appendChild: (link: HTMLLinkElement) => links.push(link) },
+      },
+    });
+    expect(getItem).toHaveBeenCalledWith('fittingRoom.figure.v1');
+    expect(html).not.toMatch(/<link\b[^>]*models\/mannequin-/i);
+    const base = './models/mannequin-' + figure;
+    expect(links).toEqual([
+      { rel: 'preload', as: 'fetch', crossOrigin: 'anonymous', href: base + '.glb' },
+      { rel: 'preload', as: 'image', crossOrigin: 'anonymous', href: base + '-normal.webp' },
+      { rel: 'preload', as: 'image', crossOrigin: 'anonymous', href: base + '-ao.webp' },
+    ]);
+  });
+});
 
 describe('M3 transfer budget & mannequin GLB integrity', () => {
   for (const id of ['a', 'b'] as const) {
