@@ -572,6 +572,7 @@ function loadFigure(id: FigureId, ClothWorker?: new () => Worker): Promise<Figur
   let p = assetCache.get(id);
   if (!p) {
     const base = `${import.meta.env.BASE_URL}models/mannequin-${id}`;
+    const query = import.meta.env.MODEL_QUERY ?? '';
     const tl = new THREE.TextureLoader();
     const tex = (url: string, srgb: boolean) =>
       tl.loadAsync(url).then((t) => {
@@ -593,8 +594,8 @@ function loadFigure(id: FigureId, ClothWorker?: new () => Worker): Promise<Figur
     } catch {
       // Some browsers block blob workers. Generate maps on demand instead.
     }
-    const model = new GLTFLoader().loadAsync(`${base}.glb`);
-    const textures = Promise.all([tex(`${base}-normal.webp`, false), tex(`${base}-ao.webp`, false)]);
+    const model = new GLTFLoader().loadAsync(`${base}.glb${query}`);
+    const textures = Promise.all([tex(`${base}-normal.webp${query}`, false), tex(`${base}-ao.webp${query}`, false)]);
     p = model.then(async (gltf) => {
       let creases: Promise<void> | undefined;
       if (worker) {

@@ -24,7 +24,7 @@
       link.rel = 'preload';
       link.as = suffix === '.glb' ? 'fetch' : 'image';
       link.crossOrigin = 'anonymous';
-      link.href = './models/mannequin-' + figure + suffix;
+      link.href = './models/mannequin-' + figure + suffix + '%MODEL_QUERY%';
       document.head.appendChild(link);
     }
   })();
