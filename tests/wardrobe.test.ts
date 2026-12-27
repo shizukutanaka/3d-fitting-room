@@ -141,6 +141,46 @@ describe('wardrobe on the skinned mannequin (GLB garments, bone calibration)', {
     expect(fit.restPos[5]).toBeCloseTo(-0.031, 6);
   });
 
+  it('keeps lining clearance around its original cell when a push crosses the boundary', () => {
+    const scene = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.BufferGeometry());
+    body.geometry.setAttribute('position', new THREE.Float32BufferAttribute([
+      -0.02, 0, 0, 0.039, 0, 0, 0.086, 0, 0,
+    ], 3));
+    body.geometry.setAttribute('normal', new THREE.Float32BufferAttribute([0, 1, 0, 1, 0, 0, 0, 1, 0], 3));
+    const base = new THREE.Mesh(new THREE.BufferGeometry());
+    base.name = 'G_base';
+    base.geometry.setAttribute('position', new THREE.Float32BufferAttribute([0.039, 0, 0], 3));
+    const jacket = new THREE.Mesh(new THREE.BufferGeometry());
+    jacket.name = 'G_jacket';
+    jacket.geometry.setAttribute('position', new THREE.Float32BufferAttribute([-0.02, 0, 0, 0.086, 0, 0], 3));
+    scene.add(jacket, body, base);
+    const fit = keepGarmentsOutside(scene).get('jacket')!;
+    expect(base.geometry.getAttribute('position').getX(0)).toBeCloseTo(0.042, 6);
+    expect(fit.restPos[1]).toBeCloseTo(0.014, 6);
+    expect(fit.restPos[4]).toBeCloseTo(0.011, 6);
+  });
+
+  it('resolves successive contacts across body meshes before writing the final position', () => {
+    const scene = new THREE.Group();
+    const first = new THREE.Mesh(new THREE.BufferGeometry());
+    first.geometry.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0], 3));
+    first.geometry.setAttribute('normal', new THREE.Float32BufferAttribute([1, 0, 0], 3));
+    const next = new THREE.Mesh(new THREE.BufferGeometry());
+    next.geometry.setAttribute('position', new THREE.Float32BufferAttribute([0.005, 0, 0], 3));
+    next.geometry.setAttribute('normal', new THREE.Float32BufferAttribute([0, 1, 0], 3));
+    const cloth = new THREE.Mesh(new THREE.BufferGeometry());
+    cloth.name = 'G_pants';
+    const pos = new THREE.Float32BufferAttribute([-0.001, 0, 0], 3);
+    const write = vi.spyOn(pos, 'setXYZ');
+    cloth.geometry.setAttribute('position', pos);
+    scene.add(first, cloth, next);
+    const fit = keepGarmentsOutside(scene).get('pants')!;
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(fit.restPos).toEqual(new Float32Array([0.005, 0.005, 0]));
+    expect(fit.localNormal).toEqual(new Float32Array([0, 1, 0]));
+  });
+
   it('keeps the first normal for equally near vertices across a cell boundary', () => {
     const scene = new THREE.Group();
     const body = new THREE.Mesh(new THREE.BufferGeometry());
