@@ -41,6 +41,7 @@ globalThis.fetch = (async (input: RequestInfo | URL) => {
 const { exportGlb, exportVrm } = await import('../src/export3d');
 const { buildAvatar } = await import('../src/avatar');
 const { applyOutfit } = await import('../src/items');
+const { renderAvatarFrame } = await import('../src/scene');
 
 const SAMPLE_BONES: Record<string, Vec3Tuple> = {
   hips: [0, 0.92, 0],
@@ -232,6 +233,56 @@ describe('VRM export VRMC_springBone integration', { timeout: 60000 }, () => {
   });
 });
 
+describe('shared avatar frame', { timeout: 60000 }, () => {
+  it.each(['a', 'b'] as const)('updates the player and avatar once before shadows and drawing on %s', async (figure) => {
+    const scene = new THREE.Scene();
+    const player = new THREE.Group();
+    const camera = new THREE.PerspectiveCamera();
+    player.add(camera);
+    const rig = buildAvatar(DEFAULT_CHARACTER, figure);
+    scene.add(player, rig.root);
+    applyOutfit(rig, { ...DEFAULT_OUTFIT, bottomStyle: 'skirtLong' });
+    await rig.ready;
+    const tip = rig.root.getObjectByName('hemFront_tip')!;
+    const shadowTip = new THREE.Matrix4();
+    const update = vi.spyOn(rig.root, 'updateMatrixWorld');
+    const checkShadowCasters = vi.fn(() => shadowTip.copy(tip.matrixWorld));
+    const render = vi.fn(() => {
+      if (scene.matrixWorldAutoUpdate) scene.updateMatrixWorld();
+      expect(camera.matrixWorld.elements[12]).toBe(player.position.x);
+      expect(tip.matrixWorld.equals(shadowTip)).toBe(true);
+    });
+    const stage = { scene, camera, checkShadowCasters, renderer: { render } };
+    const gaze = new THREE.Vector3(0, 1.5, 2);
+    const start = tip.matrixWorld.clone();
+    for (let frame = 0; frame < 10; frame++) {
+      rig.root.rotation.y += 0.1;
+      player.position.x += 0.2;
+      renderAvatarFrame(stage, rig, frame / 90, gaze);
+      expect(scene.matrixWorldAutoUpdate).toBe(true);
+    }
+    expect(update).toHaveBeenCalledTimes(10);
+    expect(checkShadowCasters).toHaveBeenCalledTimes(10);
+    expect(render).toHaveBeenCalledTimes(10);
+    expect(shadowTip.equals(start)).toBe(false);
+    expect(rig.springState().maxDeflectionRad).toBeGreaterThan(0.02);
+  });
+
+  it('restores automatic updates for later captures even if rendering fails', async () => {
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera();
+    const rig = buildAvatar(DEFAULT_CHARACTER);
+    scene.add(rig.root);
+    applyOutfit(rig, { ...DEFAULT_OUTFIT, bottomStyle: 'pants' });
+    await rig.ready;
+    const renderer = { render: () => { throw new Error('draw failed'); } };
+    const stage = { scene, camera, renderer, checkShadowCasters: vi.fn() };
+    expect(() => renderAvatarFrame(stage, rig, 0, camera.position)).toThrow('draw failed');
+    expect(scene.matrixWorldAutoUpdate).toBe(true);
+    expect(rig.springState().segments).toBe(0);
+  });
+});
+
 describe('in-app Verlet spring secondary motion (backlog #16)', { timeout: 60000 }, () => {
   it('shares a moving capsule across chains and refreshes its pose and scale each step', () => {
     const hips = new THREE.Bone();
@@ -399,4 +450,3 @@ describe('in-app Verlet spring secondary motion (backlog #16)', { timeout: 60000
     expect(v.distanceTo(beforeLocal)).toBeGreaterThan(0.001);
   });
 });
-

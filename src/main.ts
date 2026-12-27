@@ -20,7 +20,7 @@ import {
 } from './bodyscale';
 import { applyOutfit, buildWarmupItems } from './items';
 import { warmUpScene, type WarmupStats } from './warmup';
-import { createStage } from './scene';
+import { createStage, renderAvatarFrame } from './scene';
 import { PhotoPreview, VrPhoto } from './photo';
 import {
   LANGS,
@@ -3500,10 +3500,9 @@ function loop(): void {
   // gaze) — on the flat screen that is the orbit camera, in VR
   // it is the user's head.
   stage.camera.getWorldPosition(gazePos);
-  rig.tick(tSec, gazePos);
   stage.tick(tSec);
   vrRig?.update();
-  stage.renderer.render(stage.scene, stage.camera);
+  renderAvatarFrame(stage, rig, tSec, gazePos);
   graphics.frameRendered();
   // Viewpoint alignment: once per session (and again after the
   // height is changed), from the median of the first headset
