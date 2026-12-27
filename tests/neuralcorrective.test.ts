@@ -153,6 +153,29 @@ describe('neural corrective displacement fields', () => {
     }
   });
 
+  it('clears rejected weights and emits one offset for mixed roles on the joint axis', () => {
+    const { mesh } = elbowRig();
+    const [upper, lower] = mesh.skeleton.bones;
+    const { geometry } = mesh;
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute([
+      0, 0.92, 0, 0, 0.92, 0, 0, 2, 0, 0, 0.92, 0,
+    ], 3));
+    geometry.setAttribute('normal', new THREE.Float32BufferAttribute([
+      1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0,
+    ], 3));
+    geometry.setAttribute('skinIndex', new THREE.Uint16BufferAttribute([
+      1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1,
+    ], 4));
+    geometry.setAttribute('skinWeight', new THREE.Float32BufferAttribute([
+      0.01, 0, 0, 0, 0.01, 0, 0, 0, 1, 0, 0, 0, 0.25, 0.25, 0.25, 0.25,
+    ], 4));
+    const cache: NeuralFieldCache = {};
+    const rt = createNeuralCorrectiveRuntime([mesh], new Map([[upper.name, upper], [lower.name, lower]]), cache);
+    const elbow = cache.fields![0].channels[outputIndex('leftElbow')]!;
+    expect(elbow.offsets).toEqual(new Uint32Array([9]));
+    expect(rt.channelDisplacement(0, 'leftElbow', 3)).toEqual([Math.fround(0.016 * (0.5 + 0.5 * 0.7)), 0, 0]);
+  });
+
   it('derives a separate radial direction for each joint when normals are absent', () => {
     const { mesh } = elbowRig();
     const [upper, lower] = mesh.skeleton.bones;
