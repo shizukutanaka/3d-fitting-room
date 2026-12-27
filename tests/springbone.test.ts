@@ -286,6 +286,49 @@ describe('in-app Verlet spring secondary motion (backlog #16)', { timeout: 60000
     expect(rt.maxDeflectionRad()).toBeCloseTo(0, 5);
   });
 
+  it.each(['a', 'b'] as const)('pauses unworn hems and resumes at the current pose on %s', async (figure) => {
+    const pants: Outfit = { ...DEFAULT_OUTFIT, bottomStyle: 'pants', outerStyle: 'jacket' };
+    const rig = buildAvatar(DEFAULT_CHARACTER, figure);
+    applyOutfit(rig, pants);
+    await rig.ready;
+    const tip = rig.root.getObjectByName('hemFront_tip')!;
+    const hip = rig.root.getObjectByName('hips')!;
+    const idle = { segments: 0, maxDeflectionRad: 0 };
+    let frame = 0;
+    const turn = () => {
+      rig.root.rotation.y += 0.12;
+      rig.tick(frame++ / 90);
+      rig.root.updateMatrixWorld(true);
+    };
+    const checkPaused = () => {
+      const frozen = tip.matrixWorld.clone();
+      const body = hip.matrixWorld.clone();
+      for (let i = 0; i < 10; i++) turn();
+      expect(rig.springState()).toEqual(idle);
+      expect(tip.matrixWorld.equals(frozen)).toBe(true);
+      expect(hip.matrixWorld.equals(body)).toBe(false);
+    };
+    checkPaused();
+    for (const worn of [
+      { ...pants, bottomStyle: 'skirtLong' },
+      { ...pants, outerStyle: 'cardigan' },
+      { ...pants, topStyle: 'dress' },
+    ] as const) {
+      applyOutfit(rig, worn);
+      expect(rig.springState().segments).toBeGreaterThan(0);
+      expect(rig.springState().maxDeflectionRad).toBeCloseTo(0, 5);
+      rig.tick(frame++ / 90);
+      expect(rig.springState().maxDeflectionRad).toBeLessThan(0.05);
+      const rest = tip.matrixWorld.clone();
+      for (let i = 0; i < 10; i++) turn();
+      expect(tip.matrixWorld.equals(rest)).toBe(false);
+      expect(rig.springState().maxDeflectionRad).toBeGreaterThan(0.02);
+      applyOutfit(rig, pants);
+      rig.setCharacter({ ...DEFAULT_CHARACTER, height: 1.9 });
+      checkPaused();
+    }
+  });
+
   it('drives flowing garment hem vertices in the live AvatarRig during tick()', async () => {
     const outfit: Outfit = {
       ...DEFAULT_OUTFIT,
