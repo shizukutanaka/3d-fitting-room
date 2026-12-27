@@ -207,6 +207,44 @@ describe('VRM export VRMC_springBone integration', { timeout: 60000 }, () => {
 });
 
 describe('in-app Verlet spring secondary motion (backlog #16)', { timeout: 60000 }, () => {
+  it('shares a moving capsule across chains and refreshes its pose and scale each step', () => {
+    const hips = new THREE.Bone();
+    const leg = new THREE.Bone();
+    const spec = buildSpringBoneSpec({
+      flowingHem: { topY: 0.92, bottomY: 0.32, radiusX: 0.16, radiusZ: 0.14 },
+      bones: SAMPLE_BONES,
+      height: 1.7,
+    });
+    // A horizontal capsule spanning the left and right mid-hem joints
+    // once rotated and scaled. Neither endpoint touches the cloth.
+    spec.colliders = [{
+      id: 'leg', bone: 'leftUpperLeg',
+      shape: { capsule: { offset: [0, -0.2, 0], tail: [0, 0.2, 0], radius: 0.03 } },
+    }];
+    spec.colliderGroups = [{ name: 'legs', colliderIds: ['leg'] }];
+    const rt = createSpringBoneRuntime(spec, new Map([['hips', hips], ['leftUpperLeg', leg]]));
+    const left = rt.bones.get('hemLeft_1')!;
+    const right = rt.bones.get('hemRight_1')!;
+    const z = (bone: THREE.Bone) => bone.matrixWorld.elements[14];
+    rt.step(0);
+    const transform = vi.spyOn(leg.matrixWorld, 'decompose');
+    rt.step(0.016);
+    expect(z(left)).toBeCloseTo(0);
+    expect(z(right)).toBeCloseTo(0);
+    expect(transform).toHaveBeenCalledTimes(1);
+
+    leg.rotation.z = Math.PI / 2;
+    leg.position.set(0, -0.3, -0.07);
+    leg.scale.setScalar(2);
+    leg.updateMatrixWorld(true);
+    rt.step(0.016);
+    expect(z(left)).toBeGreaterThan(0.03);
+    expect(z(right)).toBeCloseTo(z(left), 8);
+    expect(transform).toHaveBeenCalledTimes(2);
+    rt.step(0);
+    expect(transform).toHaveBeenCalledTimes(2);
+  });
+
   it('deflects under parent motion, respects colliders, and settles back to rest', () => {
     const root = new THREE.Group();
     const bones = new Map<string, THREE.Bone>();

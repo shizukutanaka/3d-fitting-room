@@ -422,10 +422,13 @@ export function reweightHemVertices(
 
 interface RuntimeCollider {
   bone: THREE.Object3D;
-  kind: 'sphere' | 'capsule';
   offset: THREE.Vector3;
-  tail: THREE.Vector3;
+  tail: THREE.Vector3 | null;
   radius: number;
+  scale: number;
+  head: THREE.Vector3;
+  axis: THREE.Vector3;
+  axisLengthSq: number;
 }
 
 interface RuntimeSegment {
@@ -444,14 +447,13 @@ interface RuntimeSegment {
   colliders: RuntimeCollider[];
   prevTail: THREE.Vector3;
   currentTail: THREE.Vector3;
-  initialized: boolean;
 }
 
 export interface SpringBoneRuntime {
   readonly spec: SpringBoneRigSpec;
   readonly bones: ReadonlyMap<string, THREE.Bone>;
   readonly segmentCount: number;
-  /** Advance the Verlet simulation by `dt` seconds (clamped for stability). */
+  /** Advance after updating the rig's world matrices. Time is clamped for stability. */
   step(dt: number): void;
   /** Snap all spring joints back to their rest pose and clear velocity. */
   reset(): void;
@@ -470,9 +472,6 @@ const _vToDir = new THREE.Vector3();
 const _vColPos = new THREE.Vector3();
 const _vColQuat = new THREE.Quaternion();
 const _vColScale = new THREE.Vector3();
-const _vColHead = new THREE.Vector3();
-const _vColTail = new THREE.Vector3();
-const _vSeg = new THREE.Vector3();
 const _vClosest = new THREE.Vector3();
 const _vPush = new THREE.Vector3();
 const _qDelta = new THREE.Quaternion();
@@ -490,23 +489,17 @@ export function createSpringBoneRuntime(
   for (const c of spec.colliders) {
     const bone = humanoidBones.get(c.bone);
     if (!bone) continue;
-    if ('sphere' in c.shape) {
-      colliderById.set(c.id, {
-        bone,
-        kind: 'sphere',
-        offset: new THREE.Vector3(...c.shape.sphere.offset),
-        tail: new THREE.Vector3(),
-        radius: c.shape.sphere.radius,
-      });
-    } else {
-      colliderById.set(c.id, {
-        bone,
-        kind: 'capsule',
-        offset: new THREE.Vector3(...c.shape.capsule.offset),
-        tail: new THREE.Vector3(...c.shape.capsule.tail),
-        radius: c.shape.capsule.radius,
-      });
-    }
+    const shape = 'sphere' in c.shape ? c.shape.sphere : c.shape.capsule;
+    colliderById.set(c.id, {
+      bone,
+      offset: new THREE.Vector3(...shape.offset),
+      tail: 'capsule' in c.shape ? new THREE.Vector3(...c.shape.capsule.tail) : null,
+      radius: shape.radius,
+      scale: 1,
+      head: new THREE.Vector3(),
+      axis: new THREE.Vector3(),
+      axisLengthSq: 0,
+    });
   }
 
   const groupColliders = new Map<string, RuntimeCollider[]>();
@@ -584,8 +577,21 @@ export function createSpringBoneRuntime(
         colliders,
         prevTail: new THREE.Vector3(),
         currentTail: new THREE.Vector3(),
-        initialized: false,
       });
+    }
+  }
+
+  // The hips and legs do not move during a solve. Transform each shape
+  // once per step, not once per segment of every hem chain.
+  function updateColliders(): void {
+    for (const col of colliderById.values()) {
+      col.bone.matrixWorld.decompose(_vColPos, _vColQuat, _vColScale);
+      col.scale = (_vColScale.x + _vColScale.y + _vColScale.z) / 3;
+      col.head.copy(col.offset).multiplyScalar(col.scale).applyQuaternion(_vColQuat).add(_vColPos);
+      if (col.tail) {
+        col.axis.copy(col.tail).multiplyScalar(col.scale).applyQuaternion(_vColQuat).add(_vColPos).sub(col.head);
+        col.axisLengthSq = col.axis.lengthSq();
+      }
     }
   }
 
@@ -596,23 +602,11 @@ export function createSpringBoneRuntime(
     seg: RuntimeSegment,
   ): void {
     for (const col of seg.colliders) {
-      col.bone.matrixWorld.decompose(_vColPos, _vColQuat, _vColScale);
-      const colScale = (_vColScale.x + _vColScale.y + _vColScale.z) / 3;
-      const minDist = (col.radius + seg.hitRadius) * colScale;
-
-      _vColHead.copy(col.offset).multiplyScalar(colScale).applyQuaternion(_vColQuat).add(_vColPos);
-      if (col.kind === 'sphere') {
-        _vClosest.copy(_vColHead);
-      } else {
-        _vColTail.copy(col.tail).multiplyScalar(colScale).applyQuaternion(_vColQuat).add(_vColPos);
-        _vSeg.subVectors(_vColTail, _vColHead);
-        const lenSq = _vSeg.lengthSq();
-        if (lenSq > 1e-10) {
-          const t = clamp(_vPush.subVectors(nextTail, _vColHead).dot(_vSeg) / lenSq, 0, 1);
-          _vClosest.copy(_vColHead).addScaledVector(_vSeg, t);
-        } else {
-          _vClosest.copy(_vColHead);
-        }
+      const minDist = (col.radius + seg.hitRadius) * col.scale;
+      _vClosest.copy(col.head);
+      if (col.axisLengthSq > 1e-10) {
+        const t = clamp(_vPush.subVectors(nextTail, col.head).dot(col.axis) / col.axisLengthSq, 0, 1);
+        _vClosest.addScaledVector(col.axis, t);
       }
 
       _vPush.subVectors(nextTail, _vClosest);
@@ -621,7 +615,8 @@ export function createSpringBoneRuntime(
         if (d > 1e-6) {
           nextTail.copy(_vClosest).addScaledVector(_vPush, minDist / d);
         } else {
-          nextTail.copy(_vClosest).add(new THREE.Vector3(0, 0, minDist));
+          nextTail.copy(_vClosest);
+          nextTail.z += minDist;
         }
         // Re-apply bone length constraint after collision push-out.
         _vPush.subVectors(nextTail, bonePos);
@@ -631,33 +626,28 @@ export function createSpringBoneRuntime(
     }
   }
 
+  let initialized = false;
   function reset(): void {
     for (const seg of segments) {
       seg.bone.quaternion.copy(seg.initialLocalQuat);
       seg.bone.updateMatrixWorld(true);
       seg.child.getWorldPosition(seg.currentTail);
       seg.prevTail.copy(seg.currentTail);
-      seg.initialized = true;
     }
+    initialized = true;
   }
 
   function step(dt: number): void {
+    if (!initialized) return reset();
     const stepDt = clamp(dt, 0, 0.05);
+    if (stepDt <= 0) return;
+    updateColliders();
     for (const seg of segments) {
-      if (!seg.initialized) {
-        seg.bone.quaternion.copy(seg.initialLocalQuat);
-        seg.bone.updateMatrixWorld(true);
-        seg.child.getWorldPosition(seg.currentTail);
-        seg.prevTail.copy(seg.currentTail);
-        seg.initialized = true;
-        continue;
-      }
-      if (stepDt <= 0) continue;
-
       const parent = seg.bone.parent;
       if (!parent) continue;
       parent.matrixWorld.decompose(_vColPos, _vParentQuat, _vBoneScale);
-      seg.bone.getWorldPosition(_vBonePos);
+      // Parent segments run first and update their entire subtree below.
+      _vBonePos.setFromMatrixPosition(seg.bone.matrixWorld);
       const boneScale = (_vBoneScale.x + _vBoneScale.y + _vBoneScale.z) / 3;
       const worldLen = seg.restLength * boneScale;
       if (worldLen < 1e-6) continue;
