@@ -1,16 +1,16 @@
 import { readFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as THREE from 'three';
-import { bakedCoverage, coveredByGarments, keepGarmentsOutside } from '../src/avatar';
+import { bakedCoverage, coveredByGarments, keepGarmentsOutside, openEdgeUvs } from '../src/avatar';
 import { fnv1a32 } from '../src/genetics';
 import { parseGlb } from '../src/glb';
 import { bakeCoverage } from '../tools/bake-coverage';
 
 describe('M3 transfer budget & mannequin GLB integrity', () => {
   for (const id of ['a', 'b'] as const) {
-    it(`bakes every body and base mask into mannequin-${id} without changing the geometry`, async () => {
+    it(`bakes coverage and garment edges into mannequin-${id} without changing the geometry`, async () => {
       const original = readFileSync(new URL(`../public/models/mannequin-${id}.glb`, import.meta.url));
       const baked = await bakeCoverage(original);
       expect(gzipSync(baked, { level: 9 }).length).toBeLessThan(600 * 1024);
@@ -19,9 +19,18 @@ describe('M3 transfer budget & mannequin GLB integrity', () => {
       const loader = new GLTFLoader();
       const source = await loader.parseAsync(new Uint8Array(original).buffer, '');
       expect(bakedCoverage(source.scene)).toBeNull();
-      keepGarmentsOutside(source.scene);
+      const fitted = keepGarmentsOutside(source.scene);
       const expected = coveredByGarments(source.scene);
       const { scene } = await loader.parseAsync(new Uint8Array(baked).buffer, '');
+      for (const name of fitted.keys()) {
+        const original = source.scene.getObjectByName('G_' + name) as THREE.Mesh;
+        const garment = scene.getObjectByName('G_' + name) as THREE.Mesh;
+        const edges = openEdgeUvs(original.geometry);
+        const read = vi.spyOn(garment.geometry.getAttribute('position'), 'getX');
+        expect(openEdgeUvs(garment.geometry), name).toEqual(edges);
+        expect(read).not.toHaveBeenCalled();
+        read.mockRestore();
+      }
       const actual = bakedCoverage(scene);
       for (const kind of ['body', 'base'] as const) {
         expect(actual?.[kind].size).toBe(expected[kind].size);

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { creaseNormalChunk, openEdgeUvs } from '../src/avatar';
 import { GARMENT_NORMAL_SIZE, garmentNormalData } from '../src/textures';
+import { fnv1a32 } from '../src/genetics';
 
 const S = GARMENT_NORMAL_SIZE;
 const at = (d: Uint8Array, x: number, y: number) => {
@@ -64,10 +65,20 @@ describe('garment wrinkle and hem normal maps (backlog #10)', () => {
     g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0.1, 0, 0.9, 1, 0, 1], 2));
     g.setIndex([0, 1, 2, 3, 4, 5]);
     // Welded endpoints still use their own triangle's texture coordinates.
-    expect(openEdgeUvs(g)).toEqual([
+    const expected = [
       0, 0, 1, 0, 1, 0, 1, 1,
       Math.fround(0.9), 1, 0, 1, 0, 1, Math.fround(0.1), 0,
-    ]);
+    ];
+    expect(openEdgeUvs(g)).toEqual(expected);
+    for (const bits of ['bad!', '', 'AAAA']) {
+      g.userData.openEdgesV1 = { bits, count: 6, checksum: fnv1a32(bits) };
+      expect(openEdgeUvs(g)).toEqual(expected);
+    }
+    const bits = 'AA==';
+    g.userData.openEdgesV1 = { bits, count: 6, checksum: fnv1a32(bits) ^ 1 };
+    expect(openEdgeUvs(g)).toEqual(expected);
+    g.userData.openEdgesV1 = { bits, count: 3, checksum: fnv1a32(bits) };
+    expect(openEdgeUvs(g)).toEqual(expected);
   });
 
   it('applies the weave bump on top of the mapped normal', () => {

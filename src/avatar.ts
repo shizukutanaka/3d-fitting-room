@@ -223,16 +223,14 @@ function weldedIndices(pos: THREE.BufferAttribute | THREE.InterleavedBufferAttri
   return weld;
 }
 
-/** A garment's open edges (hems, cuffs, neckline, front opening) in
- *  UV space, four numbers per edge. Vertices are welded by position
- *  first, so a UV or normal seam does not count as an edge. */
-export function openEdgeUvs(geometry: THREE.BufferGeometry): number[] {
+/** Bit i marks the edge starting at index offset i in its triangle.
+ *  Weld by position so UV and normal seams do not count as openings. */
+export function openEdgeBits(geometry: THREE.BufferGeometry): Uint8Array {
   const pos = geometry.getAttribute('position');
-  const uv = geometry.getAttribute('uv');
   const index = geometry.getIndex();
-  if (!uv || !index) return [];
+  if (!index) return new Uint8Array();
   const weld = weldedIndices(pos);
-  const edges = new Map<number, { a: number; b: number; uses: number }>();
+  const edges = new Map<number, number>();
   for (let t = 0; t < index.count; t += 3) {
     for (let k = 0; k < 3; k++) {
       const a = index.getX(t + k);
@@ -241,14 +239,41 @@ export function openEdgeUvs(geometry: THREE.BufferGeometry): number[] {
       const wb = weld[b];
       if (wa === wb) continue;
       const key = Math.min(wa, wb) * pos.count + Math.max(wa, wb);
-      const edge = edges.get(key);
-      if (edge) edge.uses += 1;
-      else edges.set(key, { a, b, uses: 1 });
+      edges.set(key, edges.has(key) ? -1 : t + k);
     }
   }
+  const bits = new Uint8Array(Math.ceil(index.count / 8));
+  for (const i of edges.values()) if (i >= 0) bits[i >> 3] |= 1 << (i & 7);
+  return bits;
+}
+
+function bakedOpenEdges(geometry: THREE.BufferGeometry, count: number): Uint8Array | null {
+  const data = geometry.userData.openEdgesV1;
+  if (data?.count !== count || typeof data.bits !== 'string' || fnv1a32(data.bits) !== data.checksum) return null;
+  try {
+    const bytes = atob(data.bits);
+    if (bytes.length !== Math.ceil(count / 8)) return null;
+    const bits = new Uint8Array(bytes.length);
+    for (let i = 0; i < bytes.length; i++) bits[i] = bytes.charCodeAt(i);
+    return bits;
+  } catch {
+    return null;
+  }
+}
+
+/** A garment's open edges (hems, cuffs, neckline, front opening) in
+ *  UV space, four numbers per edge. Use the original triangle's UVs. */
+export function openEdgeUvs(geometry: THREE.BufferGeometry): number[] {
+  const uv = geometry.getAttribute('uv');
+  const index = geometry.getIndex();
+  if (!uv || !index) return [];
+  const bits = bakedOpenEdges(geometry, index.count) ?? openEdgeBits(geometry);
   const out: number[] = [];
-  for (const { a, b, uses } of edges.values()) {
-    if (uses === 1) out.push(uv.getX(a), uv.getY(a), uv.getX(b), uv.getY(b));
+  for (let i = 0; i < index.count; i++) {
+    if (!(bits[i >> 3] & (1 << (i & 7)))) continue;
+    const a = index.getX(i);
+    const b = index.getX(i % 3 === 2 ? i - 2 : i + 1);
+    out.push(uv.getX(a), uv.getY(a), uv.getX(b), uv.getY(b));
   }
   return out;
 }
@@ -266,7 +291,8 @@ function creaseNormalMap(id: string, geometry: THREE.BufferGeometry): THREE.Text
     // round and show up across the middle of the cloth.
     const uv = geometry.getAttribute('uv');
     const box = new THREE.Box2();
-    for (let i = 0; i < uv.count; i++) box.expandByPoint(new THREE.Vector2(uv.getX(i), uv.getY(i)));
+    const point = new THREE.Vector2();
+    for (let i = 0; i < uv.count; i++) box.expandByPoint(point.set(uv.getX(i), uv.getY(i)));
     const repeat = new THREE.Vector2(1 / Math.max(1, box.max.x - box.min.x), 1 / Math.max(1, box.max.y - box.min.y));
     const offset = new THREE.Vector2(repeat.x < 1 ? -box.min.x * repeat.x : 0, repeat.y < 1 ? -box.min.y * repeat.y : 0);
     const edges = openEdgeUvs(geometry).map((x, i) => (i % 2 === 0 ? x * repeat.x + offset.x : x * repeat.y + offset.y));

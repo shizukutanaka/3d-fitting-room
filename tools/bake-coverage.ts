@@ -1,5 +1,6 @@
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { coveredByGarments, keepGarmentsOutside } from '../src/avatar';
+import { Mesh } from 'three';
+import { coveredByGarments, keepGarmentsOutside, openEdgeBits } from '../src/avatar';
 import { fnv1a32 } from '../src/genetics';
 import { parseGlb } from '../src/glb';
 
@@ -16,13 +17,25 @@ function pack(layer: Map<string, Uint8Array>) {
   return { count, flags };
 }
 
-/** Only the scene extras change. Retain the original BIN chunk so the
- * browser can still fit garments once, or recompute coverage if needed. */
+/** Only scene and primitive extras change. Retain the original BIN chunk
+ * so the browser can fit garments and recompute missing masks. */
 export async function bakeCoverage(source: Buffer): Promise<Buffer> {
   const glb = parseGlb(source);
   if (!glb) throw new Error('Invalid mannequin GLB');
-  const { scene } = await new GLTFLoader().parseAsync(new Uint8Array(source).buffer, '');
-  keepGarmentsOutside(scene);
+  const { scene, parser } = await new GLTFLoader().parseAsync(new Uint8Array(source).buffer, '');
+  const fitted = keepGarmentsOutside(scene);
+  const meshes = glb.json.meshes as { primitives: { extras?: Record<string, unknown> }[] }[];
+  scene.traverse((o) => {
+    if (!(o instanceof Mesh) || !o.geometry.index) return;
+    const name = o.name.startsWith('G_') ? o.name : o.parent?.name;
+    if (!name?.startsWith('G_') || !fitted.has(name.slice(2))) return;
+    const ref = parser.associations.get(o) as { meshes?: number; primitives?: number } | undefined;
+    if (ref?.meshes === undefined || ref.primitives === undefined) return;
+    const primitive = meshes[ref.meshes].primitives[ref.primitives];
+    const bits = Buffer.from(openEdgeBits(o.geometry)).toString('base64');
+    primitive.extras ??= {};
+    primitive.extras.openEdgesV1 = { count: o.geometry.index.count, bits, checksum: fnv1a32(bits) };
+  });
   const cover = coveredByGarments(scene);
   const masks = { body: pack(cover.body), base: pack(cover.base) };
   const scenes = glb.json.scenes as { extras?: Record<string, unknown> }[];
