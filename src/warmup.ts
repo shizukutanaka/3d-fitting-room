@@ -86,6 +86,7 @@ function renderWarm(renderer: WarmupRenderer, scene: THREE.Object3D, camera: THR
   const flat = renderer instanceof THREE.WebGLRenderer && !renderer.xr.isPresenting && !renderer.getRenderTarget()
     ? renderer : null;
   const viewport = flat?.getViewport(new THREE.Vector4());
+  const counts = new Map<THREE.BufferGeometry, number>();
   const mirrors = new Map<THREE.WebGLRenderTarget, THREE.Vector4>();
   try {
     flat?.setViewport(WARM_VIEW);
@@ -95,7 +96,15 @@ function renderWarm(renderer: WarmupRenderer, scene: THREE.Object3D, camera: THR
         mirrors.set(target, target.viewport.clone());
         target.viewport.copy(WARM_VIEW);
       }
-      if (!obj.castShadow || !(obj instanceof THREE.Mesh)) return;
+      if (!(obj instanceof THREE.Mesh)) return;
+      // A single triangle still binds the shader and uploads the whole
+      // geometry. Keep grouped draws intact so every material gets a turn.
+      const { geometry } = obj;
+      if (flat && !geometry.groups.length && geometry.drawRange.count > 3) {
+        counts.set(geometry, geometry.drawRange.count);
+        geometry.drawRange.count = 3;
+      }
+      if (!obj.castShadow) return;
       const before = obj.onBeforeShadow;
       hooks.set(obj, before);
       obj.onBeforeShadow = function (gl, scene, camera, shadowCamera, geometry, depthMaterial, group) {
@@ -108,6 +117,7 @@ function renderWarm(renderer: WarmupRenderer, scene: THREE.Object3D, camera: THR
   } finally {
     if (flat && viewport) flat.setViewport(viewport);
     for (const [target, original] of mirrors) target.viewport.copy(original);
+    for (const [geometry, count] of counts) geometry.drawRange.count = count;
     for (const [obj, before] of hooks) obj.onBeforeShadow = before;
   }
 }

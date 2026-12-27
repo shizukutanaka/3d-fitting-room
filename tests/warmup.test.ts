@@ -59,7 +59,7 @@ function fakeRenderer(scene: THREE.Scene, compile: () => Promise<unknown> = () =
 }
 
 describe('shader / texture warm-up', () => {
-  it.each(['flat', 'error', 'xr', 'offscreen'])('limits only the hidden flat frame and restores both viewports (%s)', async (mode) => {
+  it.each(['flat', 'error', 'xr', 'offscreen'])('limits only the hidden flat frame and restores viewports and draw ranges (%s)', async (mode) => {
     const { scene, camera, hidden } = setup();
     const mirror = new Reflector(new THREE.PlaneGeometry(), { textureWidth: 1024, textureHeight: 1024 });
     scene.add(mirror);
@@ -67,9 +67,19 @@ describe('shader / texture warm-up', () => {
     const viewport = new THREE.Vector4(4, 8, 1280, 720);
     const initial = viewport.clone();
     const reflected = target.viewport.clone();
+    const geometry = new THREE.PlaneGeometry(1, 1, 4, 4);
+    geometry.setDrawRange(6, 18);
+    hidden.geometry = geometry;
+    hidden.castShadow = true;
+    const shared = new THREE.Mesh(geometry);
+    const grouped = new THREE.Mesh(new THREE.BoxGeometry(), [new THREE.MeshBasicMaterial(), hidden.material]);
+    const empty = new THREE.Mesh(new THREE.PlaneGeometry());
+    empty.geometry.setDrawRange(0, 0);
+    scene.add(shared, grouped, empty);
     const { renderer } = fakeRenderer(scene, async () => {
       expect(viewport).toEqual(initial);
       expect(target.viewport).toEqual(reflected);
+      expect(geometry.drawRange).toEqual({ start: 6, count: 18 });
     });
     Object.setPrototypeOf(renderer, THREE.WebGLRenderer.prototype);
     Object.assign(renderer, {
@@ -84,6 +94,11 @@ describe('shader / texture warm-up', () => {
       expect(viewport).toEqual(small ? tile : initial);
       expect(target.viewport).toEqual(small ? tile : reflected);
       expect(target.width).toBe(1024);
+      expect(geometry.drawRange).toEqual({ start: 6, count: small ? 3 : 18 });
+      expect(geometry.index!.count).toBe(96);
+      expect(grouped.geometry.drawRange.count).toBe(Infinity);
+      expect(empty.geometry.drawRange.count).toBe(0);
+      expect(mirror.geometry.drawRange.count).toBe(small ? 3 : Infinity);
       if (mode === 'error') throw new Error('draw failed');
     };
     const warm = warmUpScene(renderer, scene, camera, { reveal: [hidden] });
@@ -91,6 +106,8 @@ describe('shader / texture warm-up', () => {
     else expect((await warm).compiled).toBe(true);
     expect(viewport).toEqual(initial);
     expect(target.viewport).toEqual(reflected);
+    expect(geometry.drawRange).toEqual({ start: 6, count: 18 });
+    expect(mirror.geometry.drawRange.count).toBe(Infinity);
   });
 
   it('reveals hidden garments and extras, uploads each texture once, compiles, renders, then restores', async () => {
