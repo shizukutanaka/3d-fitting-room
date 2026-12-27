@@ -279,32 +279,41 @@ export const ROUGHNESS_VARIATION_SIZE = 128;
  *  and duller patches instead of one flat value. Wraps seamlessly. */
 export function roughnessVariationData(seed: number, min = 0.72, size = ROUGHNESS_VARIATION_SIZE): Uint8Array<ArrayBuffer> {
   const rand = rng(seed);
-  const octaves = [4, 8, 16, 32].map((cells) => ({ cells, grid: Array.from({ length: cells * cells }, rand) }));
-  const weights = [0.45, 0.28, 0.17, 0.1];
   const smooth = (t: number) => t * t * (3 - 2 * t);
-  const out = new Uint8Array(size * size * 4);
-  for (let y = 0; y < size; y++) {
+  const values = new Float64Array(size * size);
+  function addOctave(cells: number, weight: number) {
+    const grid = Array.from({ length: cells * cells }, rand);
+    // Interpolate each lattice row once, then reuse it across pixel rows.
+    // Keep both passes in double precision until the final byte rounding.
+    const rows = new Float64Array(size * cells);
     for (let x = 0; x < size; x++) {
-      let v = 0;
-      octaves.forEach(({ cells, grid }, o) => {
-        const fx = (x / size) * cells;
-        const fy = (y / size) * cells;
-        const x0 = Math.floor(fx);
-        const y0 = Math.floor(fy);
-        const tx = smooth(fx - x0);
-        const ty = smooth(fy - y0);
-        const g = (i: number, j: number) => grid[(j % cells) * cells + (i % cells)];
-        const top = g(x0, y0) * (1 - tx) + g(x0 + 1, y0) * tx;
-        const bottom = g(x0, y0 + 1) * (1 - tx) + g(x0 + 1, y0 + 1) * tx;
-        v += (top * (1 - ty) + bottom * ty) * weights[o];
-      });
-      const r = Math.round((min + (1 - min) * v) * 255);
-      const i = (y * size + x) * 4;
-      out[i] = r;
-      out[i + 1] = r;
-      out[i + 2] = r;
-      out[i + 3] = 255;
+      const fx = (x / size) * cells;
+      const left = Math.floor(fx);
+      const right = (left + 1) % cells;
+      const tx = smooth(fx - left);
+      for (let j = 0; j < cells; j++) {
+        rows[j * size + x] = grid[j * cells + left] * (1 - tx) + grid[j * cells + right] * tx;
+      }
     }
+    for (let y = 0; y < size; y++) {
+      const fy = (y / size) * cells;
+      const top = Math.floor(fy);
+      const bottom = (top + 1) % cells;
+      const ty = smooth(fy - top);
+      for (let x = 0; x < size; x++) {
+        values[y * size + x] += (rows[top * size + x] * (1 - ty) + rows[bottom * size + x] * ty) * weight;
+      }
+    }
+  }
+  addOctave(4, 0.45);
+  addOctave(8, 0.28);
+  addOctave(16, 0.17);
+  addOctave(32, 0.1);
+  const out = new Uint8Array(size * size * 4);
+  for (let i = 0; i < values.length; i++) {
+    const r = Math.round((min + (1 - min) * values[i]) * 255);
+    out[4 * i] = out[4 * i + 1] = out[4 * i + 2] = r;
+    out[4 * i + 3] = 255;
   }
   return out;
 }

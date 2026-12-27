@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { creaseNormalChunk, openEdgeUvs } from '../src/avatar';
@@ -11,6 +12,16 @@ const at = (d: Uint8Array, x: number, y: number) => {
 };
 
 describe('garment wrinkle and hem normal maps (backlog #10)', () => {
+  // Reference bytes from the full, unmirrored wrinkle pass, including
+  // small tiles where opposite offsets can wrap onto the same texel.
+  it.each([
+    [32, '24b11c029d0e15598a2b86468ea15aa512f4f04e5457fdadb946c81d4a4ef963'],
+    [55, '446ab76281e136dc3716a38049933bcbcfc472a269164a52dd61868a9d814636'],
+    [256, 'c80931426f6d70867edbef91a17f33f892f541e99771fb3df2553b15f24687ce'],
+  ] as const)('matches the original wrinkle bytes at size %i', (size, expected) => {
+    expect(createHash('sha256').update(garmentNormalData([], 5, size)).digest('hex')).toBe(expected);
+  });
+
   it('is deterministic per seed and differs between seeds', () => {
     expect(garmentNormalData([], 5)).toEqual(garmentNormalData([], 5));
     expect(garmentNormalData([], 5)).not.toEqual(garmentNormalData([], 6));
