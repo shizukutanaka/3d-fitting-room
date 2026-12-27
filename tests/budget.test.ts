@@ -14,18 +14,18 @@ describe('initial figure preload', () => {
   const script = html.match(/<script id="figure-preload">([\s\S]*?)<\/script>/)![1];
 
   it.each([
-    [null, 'a'],
-    ['a', 'a'],
-    ['b', 'b'],
-    ['../other', 'a'],
-    ['blocked', 'a'],
-  ])('preloads only the selected model and maps for saved value %s', (saved, figure) => {
+    [null, 'a', ''],
+    ['a', 'a', '?v=1234'],
+    ['b', 'b', '?v=1234'],
+    ['../other', 'a', ''],
+    ['blocked', 'a', '?v=1234'],
+  ] as const)('preloads only the selected model and maps for saved value %s', (saved, figure, query) => {
     const links: HTMLLinkElement[] = [];
     const getItem = vi.fn(() => {
       if (saved === 'blocked') throw new Error('storage denied');
       return saved;
     });
-    runInNewContext(script, {
+    runInNewContext(script.replace('%MODEL_QUERY%', query), {
       localStorage: { getItem },
       document: {
         createElement: () => ({}),
@@ -36,9 +36,9 @@ describe('initial figure preload', () => {
     expect(html).not.toMatch(/<link\b[^>]*models\/mannequin-/i);
     const base = './models/mannequin-' + figure;
     expect(links).toEqual([
-      { rel: 'preload', as: 'fetch', crossOrigin: 'anonymous', href: base + '.glb' },
-      { rel: 'preload', as: 'image', crossOrigin: 'anonymous', href: base + '-normal.webp' },
-      { rel: 'preload', as: 'image', crossOrigin: 'anonymous', href: base + '-ao.webp' },
+      { rel: 'preload', as: 'fetch', crossOrigin: 'anonymous', href: base + '.glb' + query },
+      { rel: 'preload', as: 'image', crossOrigin: 'anonymous', href: base + '-normal.webp' + query },
+      { rel: 'preload', as: 'image', crossOrigin: 'anonymous', href: base + '-ao.webp' + query },
     ]);
   });
 });

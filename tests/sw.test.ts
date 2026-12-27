@@ -26,7 +26,7 @@ const ROOT = 'https://example.test/room/';
 const CACHE = 'fitting-room-shell-v3:' + ROOT;
 const assets = ['assets/index-D01zIPyD.js', 'assets/index-abcdef12.css', 'assets/share-AbCDeF12.js'];
 
-function loadSw(fetchImpl: (req: { url: string; method: string }) => Promise<MockResponse>) {
+function loadSw(fetchImpl: (req: { url: string; method: string }) => Promise<MockResponse>, modelQuery = '') {
   const store = new Map<string, Map<string, MockResponse>>();
   const listeners = new Map<string, (e: unknown) => void>();
 
@@ -70,6 +70,7 @@ function loadSw(fetchImpl: (req: { url: string; method: string }) => Promise<Moc
     location: { origin: 'https://example.test' },
     registration: { scope: ROOT },
     appAssets: assets,
+    modelQuery,
     clients: { claim: async () => {} },
     addEventListener(type: string, fn: (e: unknown) => void) {
       listeners.set(type, fn);
@@ -225,6 +226,47 @@ describe('Service Worker caching strategy (public/sw.js)', () => {
     expect(htmlOffline?.body).toBe('v2');
     const glbOffline = await sw.dispatchFetch(ROOT + 'models/mannequin-a.glb');
     expect(glbOffline?.body).toBe('v3');
+  });
+
+  it('reuses the exact model revision across visits and app-only updates, without pinning HTML', async () => {
+    const requests: string[] = [];
+    const sw = loadSw(async req => {
+      requests.push(req.url);
+      return makeResp(req.url);
+    }, '?v=current');
+    await sw.dispatchLifecycle('install');
+    const models = requests.filter(url => url.includes('/models/'));
+    expect(models).toHaveLength(6);
+    expect(models.every(url => url.endsWith('?v=current'))).toBe(true);
+    requests.length = 0;
+    for (const url of models) expect((await sw.dispatchFetch(url))?.body).toBe(url);
+    expect(await sw.dispatchFetch(ROOT + 'models/mannequin-a.glb?v=next')).toBeUndefined();
+    expect(await sw.dispatchFetch(ROOT + 'models/mannequin-a.glb')).toBeUndefined();
+    await sw.dispatchFetch(ROOT);
+    expect(requests).toEqual([ROOT]);
+    await sw.dispatchLifecycle('install');
+    expect(requests.filter(url => url.includes('/models/'))).toEqual([]);
+  });
+
+  it('never substitutes an old model for a missing revision and prunes it only on activation', async () => {
+    const model = ROOT + 'models/mannequin-b-normal.webp';
+    const current = model + '?v=new';
+    let broken = true;
+    const sw = loadSw(async req => req.url === current && broken ? makeResp('missing', 503) : makeResp('new'), '?v=new');
+    const saved = new Map([[model, makeResp('legacy')], [model + '?v=old', makeResp('old')]]);
+    sw.store.set(CACHE, saved);
+    await sw.dispatchLifecycle('install');
+    expect(saved.has(model + '?v=old')).toBe(true);
+    expect((await sw.dispatchFetch(current))?.status).toBe(503);
+    expect(await sw.checkOffline()).toEqual([]);
+    await sw.dispatchLifecycle('activate');
+    expect(saved.has(model)).toBe(false);
+    expect(saved.has(model + '?v=old')).toBe(false);
+    broken = false;
+    expect((await sw.dispatchFetch(current))?.body).toBe('new');
+    broken = true;
+    expect(await sw.checkOffline()).toEqual(['offline-ready']);
+    expect((await sw.dispatchFetch(current))?.body).toBe('new');
   });
 
   it('uses cache-first for immutable Vite-hashed assets/*', async () => {

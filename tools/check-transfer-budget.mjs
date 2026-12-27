@@ -3,6 +3,7 @@
 // Run after `npm run build`.
 
 import fs from 'node:fs';
+import { createHash } from 'node:crypto';
 import zlib from 'node:zlib';
 
 const BUDGET_BYTES = 1024 * 1024;
@@ -21,9 +22,12 @@ function measure(f) {
 }
 
 const shared = ['dist/index.html', ...refs].map(measure);
+const models = createHash('sha256');
 for (const figure of ['a', 'b']) {
   const base = 'dist/models/mannequin-' + figure;
-  const files = [...shared, measure(base + '.glb'), measure(base + '-normal.webp'), measure(base + '-ao.webp')];
+  const paths = [base + '.glb', base + '-normal.webp', base + '-ao.webp'];
+  for (const path of paths) models.update(fs.readFileSync(path));
+  const files = [...shared, ...paths.map(measure)];
   const raw = files.reduce((sum, f) => sum + f.raw, 0);
   const gzip = files.reduce((sum, f) => sum + f.gzip, 0);
   report(`TOTAL COLD START ${figure} (M3 <= 1024 KiB)`, raw, gzip);
@@ -31,5 +35,11 @@ for (const figure of ['a', 'b']) {
     console.error(`FAIL: figure ${figure} cold-start gzipped transfer (${gzip} B) exceeds M3 1 MiB budget (${BUDGET_BYTES} B)`);
     process.exitCode = 1;
   }
+}
+// A mismatch would bypass either the preload or the offline cache.
+const query = '?v=' + models.digest('hex').slice(0, 24);
+if (!html.includes(query) || !fs.readFileSync('dist/sw.js', 'utf8').includes(query)
+    || !refs.some(path => path.endsWith('.js') && fs.readFileSync(path, 'utf8').includes(query))) {
+  throw new Error('Model revision mismatch between preload, app and service worker');
 }
 if (!process.exitCode) console.log('PASS: cold-start transfer within M3 1 MiB budget for both figures');
