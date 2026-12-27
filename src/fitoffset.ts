@@ -118,6 +118,16 @@ export function computePartOffsets(
   return out;
 }
 
+interface LastFit {
+  offsets: Float32Array;
+  positions: Float32Array;
+  max: number;
+}
+
+// One entry per immutable garment, not per rig or outfit. Never retain
+// the live positions: neural motion can change them between fittings.
+const lastFits = new WeakMap<GarmentFitField, LastFit>();
+
 /** Apply body-linked normal offsets to a garment's vertex buffer.
  *  Positive offsets expand along the nearest body normal (capped at
  *  MAX_FIT_OFFSET_M); negative offsets pull inward by at most the
@@ -128,15 +138,38 @@ export function applyFitField(
   partOffsets: Float32Array,
   outPos: Float32Array,
 ): number {
+  const last = lastFits.get(field);
+  if (last && last.offsets.every((value, i) => value === partOffsets[i])) {
+    outPos.set(last.positions);
+    return last.max;
+  }
+  const fit = last ?? {
+    offsets: new Float32Array(FIT_PART_COUNT),
+    positions: new Float32Array(field.restPos.length),
+    max: 0,
+  };
+  fit.offsets.set(partOffsets);
+  fit.max = fitPositions(field, partOffsets, fit.positions);
+  if (!last) lastFits.set(field, fit);
+  outPos.set(fit.positions);
+  return fit.max;
+}
+
+function fitPositions(field: GarmentFitField, partOffsets: Float32Array, outPos: Float32Array): number {
   const { restPos, localNormal, partWeights, maxInward } = field;
   const count = maxInward.length;
   let maxApplied = 0;
   for (let i = 0; i < count; i++) {
     const wBase = i * FIT_PART_COUNT;
+    // Unroll the seven-part blend in FIT_PARTS order, preserving rounding.
     let raw = 0;
-    for (let p = 0; p < FIT_PART_COUNT; p++) {
-      raw += partWeights[wBase + p] * partOffsets[p];
-    }
+    raw += partWeights[wBase] * partOffsets[0];
+    raw += partWeights[wBase + 1] * partOffsets[1];
+    raw += partWeights[wBase + 2] * partOffsets[2];
+    raw += partWeights[wBase + 3] * partOffsets[3];
+    raw += partWeights[wBase + 4] * partOffsets[4];
+    raw += partWeights[wBase + 5] * partOffsets[5];
+    raw += partWeights[wBase + 6] * partOffsets[6];
     const clamped = Math.max(-maxInward[i], Math.min(MAX_FIT_OFFSET_M, raw));
     const abs = Math.abs(clamped);
     if (abs > maxApplied) maxApplied = abs;
