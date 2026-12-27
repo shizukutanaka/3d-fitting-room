@@ -506,6 +506,55 @@ describe('wardrobe on the skinned mannequin (GLB garments, bone calibration)', {
     }
   });
 
+  it('prepares the live rig before its WebPs arrive and releases it if the switch is cancelled', async () => {
+    vi.resetModules();
+    const { buildAvatar } = await import('../src/avatar');
+    const rig = buildAvatar(DEFAULT_CHARACTER, 'a');
+    await rig.ready;
+    const original = rig.root.getObjectByName('mannequin-a')!;
+    const neural = vi.spyOn(await import('../src/neuralcorrective'), 'createNeuralCorrectiveRuntime');
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => { finish = resolve; });
+    const normal = new THREE.Texture();
+    const ao = new THREE.Texture();
+    const textures = vi.spyOn(THREE.TextureLoader.prototype, 'loadAsync').mockImplementation(async (url) => {
+      if (url.endsWith('-normal.webp')) return normal;
+      await pending;
+      return ao;
+    });
+    try {
+      const switching = rig.setBody('b', 'standard');
+      await vi.waitFor(() => expect(neural).toHaveBeenCalledOnce(), { timeout: 5000 });
+      const [meshes, , cache] = neural.mock.calls[0];
+      expect(cache?.fields).toBeDefined();
+      const pendingBody = meshes.find((m) => (m.material as THREE.Material).name === 'mannequin')!;
+      const discarded = vi.fn();
+      pendingBody.geometry.addEventListener('dispose', discarded);
+      expect(rig.root.getObjectByName('mannequin-a')).toBe(original);
+      expect(rig.root.getObjectByName('mannequin-b')).toBeUndefined();
+      await rig.setBody('a', 'standard');
+      finish();
+      await switching;
+      expect(discarded).toHaveBeenCalledOnce();
+      expect(rig.root.getObjectByName('mannequin-a')).toBe(original);
+      expect(rig.figure()).toBe('a');
+
+      await rig.setBody('b', 'standard');
+      expect(textures).toHaveBeenCalledTimes(2);
+      expect(rig.figure()).toBe('b');
+      expect(neural.mock.calls[1][2]?.fields).toBe(cache!.fields);
+      const body = rig.root.getObjectByName(pendingBody.name) as THREE.SkinnedMesh;
+      expect(body.geometry).not.toBe(pendingBody.geometry);
+      const material = body.material as THREE.MeshPhysicalMaterial;
+      expect(material.normalMap).toBe(normal);
+      expect(material.aoMap).toBe(ao);
+    } finally {
+      finish();
+      textures.mockRestore();
+      neural.mockRestore();
+    }
+  });
+
   it.each(['error', 'timeout'] as const)('finishes loading after a cloth worker %s', async (failure) => {
     const terminate = vi.fn();
     class FailedWorker {
