@@ -38,7 +38,7 @@ globalThis.fetch = (async (input: RequestInfo | URL) => {
   return new Response(buf, { status: 200 });
 }) as typeof fetch;
 
-const { exportGlb, exportVrm } = await import('../src/export3d');
+const { bakedNormals, exportGlb, exportVrm } = await import('../src/export3d');
 const { buildAvatar } = await import('../src/avatar');
 const { applyOutfit } = await import('../src/items');
 const { renderAvatarFrame } = await import('../src/scene');
@@ -123,6 +123,27 @@ describe('VRMC_springBone spec builder', () => {
       height: 1.7,
     });
     expect(() => buildVrmcSpringBoneExtension(spec, new Map())).toThrow(/missing node/);
+  });
+});
+
+describe('GLB and VRM baked normals', () => {
+  it.each(['uint16', 'uint32', 'unindexed'])('matches Three.js bytes for %s triangles', (kind) => {
+    const positions = new Float32Array([
+      0, 0, 0, 1, 0, 0, 0, 1, 0,
+      0.71, -0.13, 1.3, -0.02, 0.9, 0.4, 0.1, -2.1, -0.8,
+      1, 0, 0, 1, 0, 0, 1, 0, 0,
+    ]);
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    if (kind !== 'unindexed') {
+      // Unequal areas at shared vertices, a degenerate face and unused vertices.
+      const Index = kind === 'uint16' ? Uint16Array : Uint32Array;
+      geometry.setIndex(new THREE.BufferAttribute(new Index([0, 1, 2, 2, 1, 3, 2, 3, 4, 2, 4, 5, 2, 2, 5]), 1));
+    }
+    geometry.computeVertexNormals();
+    const expected = geometry.getAttribute('normal').array;
+    const actual = bakedNormals(positions, geometry.index);
+    expect(new Uint8Array(actual.buffer)).toEqual(new Uint8Array(expected.buffer));
   });
 });
 
