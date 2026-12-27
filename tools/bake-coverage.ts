@@ -1,5 +1,4 @@
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { Mesh } from 'three';
 import { coveredByGarments, keepGarmentsOutside, openEdgeBits } from '../src/avatar';
 import { fnv1a32 } from '../src/genetics';
 import { parseGlb } from '../src/glb';
@@ -23,18 +22,16 @@ export async function bakeCoverage(source: Buffer): Promise<Buffer> {
   const glb = parseGlb(source);
   if (!glb) throw new Error('Invalid mannequin GLB');
   const { scene, parser } = await new GLTFLoader().parseAsync(new Uint8Array(source).buffer, '');
-  const fitted = keepGarmentsOutside(scene);
   const meshes = glb.json.meshes as { primitives: { extras?: Record<string, unknown> }[] }[];
-  scene.traverse((o) => {
-    if (!(o instanceof Mesh) || !o.geometry.index) return;
-    const name = o.name.startsWith('G_') ? o.name : o.parent?.name;
-    if (!name?.startsWith('G_') || !fitted.has(name.slice(2))) return;
+  keepGarmentsOutside(scene, (o, hints, clothes) => {
     const ref = parser.associations.get(o) as { meshes?: number; primitives?: number } | undefined;
     if (ref?.meshes === undefined || ref.primitives === undefined) return;
     const primitive = meshes[ref.meshes].primitives[ref.primitives];
-    const bits = Buffer.from(openEdgeBits(o.geometry)).toString('base64');
     primitive.extras ??= {};
-    primitive.extras.openEdgesV1 = { count: o.geometry.index.count, bits, checksum: fnv1a32(bits) };
+    primitive.extras.fitHintsV1 = { hints, checksum: fnv1a32(JSON.stringify(hints)) };
+    if (!clothes) return;
+    const bits = Buffer.from(openEdgeBits(o.geometry)).toString('base64');
+    primitive.extras.openEdgesV1 = { count: hints.indices, bits, checksum: fnv1a32(bits) };
   });
   const cover = coveredByGarments(scene);
   const masks = { body: pack(cover.body), base: pack(cover.base) };

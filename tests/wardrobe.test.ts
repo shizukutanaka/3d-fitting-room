@@ -472,6 +472,40 @@ describe('wardrobe on the skinned mannequin (GLB garments, bone calibration)', {
     }
   });
 
+  it('finishes fitting while WebPs are pending but waits for them before mounting', async () => {
+    const normal = new THREE.Texture();
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => { finish = resolve; });
+    const textures = vi.spyOn(THREE.TextureLoader.prototype, 'loadAsync').mockImplementation(async (url) => {
+      await pending;
+      if (url.endsWith('-normal.webp')) return normal;
+      throw new Error('missing AO');
+    });
+    const terminate = vi.fn();
+    class WorkerStub {
+      terminate = terminate;
+      onmessage!: (event: { data: unknown }) => void;
+      postMessage() { this.onmessage({ data: [] }); }
+    }
+    try {
+      const mounted = vi.fn();
+      const loading = loadWithWorker(WorkerStub).then(({ rig }) => { mounted(); return rig; });
+      await vi.waitFor(() => expect(terminate).toHaveBeenCalledOnce(), { timeout: 5000 });
+      expect(mounted).not.toHaveBeenCalled();
+      finish();
+      const rig = await loading;
+      const materials: THREE.MeshPhysicalMaterial[] = [];
+      rig.root.traverse((mesh) => {
+        if (mesh instanceof THREE.Mesh && mesh.material.name === 'mannequin') materials.push(mesh.material);
+      });
+      expect(materials[0].normalMap).toBe(normal);
+      expect(materials[0].aoMap).toBeNull();
+    } finally {
+      finish();
+      textures.mockRestore();
+    }
+  });
+
   it.each(['error', 'timeout'] as const)('finishes loading after a cloth worker %s', async (failure) => {
     const terminate = vi.fn();
     class FailedWorker {

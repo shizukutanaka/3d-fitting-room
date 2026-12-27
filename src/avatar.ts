@@ -594,11 +594,8 @@ function loadFigure(id: FigureId, ClothWorker?: new () => Worker): Promise<Figur
     } catch {
       // Some browsers block blob workers. Generate maps on demand instead.
     }
-    p = Promise.all([
-      new GLTFLoader().loadAsync(`${base}.glb`),
-      tex(`${base}-normal.webp`, false),
-      tex(`${base}-ao.webp`, false),
-    ]).then(async ([gltf, normal, ao]) => {
+    // Neither the fit nor the fabric maps need the mannequin's WebPs.
+    const model = new GLTFLoader().loadAsync(`${base}.glb`).then(async (gltf) => {
       let creases: Promise<void> | undefined;
       if (worker) {
         // Yield until the worker starts. Otherwise the synchronous fit
@@ -613,8 +610,13 @@ function loadFigure(id: FigureId, ClothWorker?: new () => Worker): Promise<Figur
       // Do not clone the encoded masks into each live and export rig.
       delete gltf.scene.userData.garmentCoverageV1;
       if (creases) await creases;
-      return { scene: gltf.scene, normal, ao, cover, fitOffsets, neuralCache: {} };
-    }).finally(() => worker?.terminate()).catch(error => {
+      return { scene: gltf.scene, cover, fitOffsets, neuralCache: {} };
+    }).finally(() => worker?.terminate());
+    p = Promise.all([
+      model,
+      tex(`${base}-normal.webp`, false),
+      tex(`${base}-ao.webp`, false),
+    ]).then(([asset, normal, ao]) => ({ ...asset, normal, ao })).catch(error => {
       assetCache.delete(id);
       throw error;
     });
@@ -661,12 +663,39 @@ function cellKey(x: number, y: number, z: number): number | string {
   return (x * 1024 + y) * 1024 + z;
 }
 
+// Captured from the exact fitted geometry by the GLB baker. The source
+// position buffer stays untouched. Each spike lists its vertex followed
+// by its neighbours in edge order, including repeats for shared edges.
+interface FitHints {
+  count: number;
+  indices: number;
+  spikes: number[][];
+  sphere: number[];
+}
+
+function takeFitHints(geo: THREE.BufferGeometry): FitHints | undefined {
+  const data = geo.userData.fitHintsV1;
+  // Valid only for the original, not the fitted, positions.
+  delete geo.userData.fitHintsV1;
+  const hints: FitHints | undefined = data?.hints;
+  if (!hints || !geo.index || hints.count !== geo.attributes.position.count || hints.indices !== geo.index.count
+      || !Array.isArray(hints.spikes) || hints.spikes.some((row) => !Array.isArray(row) || row.length < 2
+        || row.some((i) => !Number.isInteger(i) || i < 0 || i >= hints.count))
+      || !Array.isArray(hints.sphere) || hints.sphere.length !== 4
+      || !hints.sphere.every(Number.isFinite) || hints.sphere[3] < 0
+      || fnv1a32(JSON.stringify(hints)) !== data.checksum) return;
+  return hints;
+}
+
 /** The pipeline smooths each garment after cutting it from the body,
  *  which pulls convex areas (hips, shoulders, toes) inside the skin.
  *  Push every garment vertex back out along the nearest body normal
  *  so the body never shows through, in bind pose (the garments share
  *  the body's weights, so the gap holds when posed or calibrated). */
-export function keepGarmentsOutside(scene: THREE.Object3D): Map<string, GarmentFitField> {
+export function keepGarmentsOutside(
+  scene: THREE.Object3D,
+  capture?: (mesh: THREE.Mesh, hints: FitHints, clothes: boolean) => void,
+): Map<string, GarmentFitField> {
   scene.updateMatrixWorld(true);
   const CELL = 0.04;
   const cellOf = (x: number) => Math.floor(x / CELL);
@@ -801,9 +830,17 @@ export function keepGarmentsOutside(scene: THREE.Object3D): Map<string, GarmentF
     const isOuter = OUTER_IDS.has(id);
     const clearance = garmentClearance(id);
     const pos = m.geometry.getAttribute('position') as THREE.BufferAttribute;
-    const clothes = !isBase && !/^(shoes|sneakers|boots)/.test(id);
+    const hints = capture ? undefined : takeFitHints(m.geometry);
+    const footwear = /^(shoes|sneakers|boots)/.test(id);
+    const clothes = !isBase && !footwear;
     const bottom = clothes && !isOuter && !TOP_IDS.has(id);
-    if (!/^(shoes|sneakers|boots)/.test(id)) collapseSpikes(m.geometry);
+    const spikes = footwear ? [] : hints?.spikes ?? findSpikes(m.geometry);
+    for (const [i, ...adjacent] of spikes) {
+      v.set(0, 0, 0);
+      for (const j of adjacent) v.add(w.fromBufferAttribute(pos, j));
+      v.divideScalar(adjacent.length);
+      pos.setXYZ(i, v.x, v.y, v.z);
+    }
     inv.copy(m.matrixWorld).invert();
     const layered = TOP_IDS.has(id);
     const dress = layered && isDress(id as TopStyle) && m instanceof THREE.SkinnedMesh;
@@ -897,7 +934,15 @@ export function keepGarmentsOutside(scene: THREE.Object3D): Map<string, GarmentF
       });
     }
     if (dress) m.geometry.computeBoundingBox();
-    m.geometry.computeBoundingSphere();
+    if (hints) {
+      m.geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3().fromArray(hints.sphere), hints.sphere[3]);
+    } else {
+      m.geometry.computeBoundingSphere();
+      if (capture && m.geometry.index) {
+        const { center, radius } = m.geometry.boundingSphere!;
+        capture(m, { count: pos.count, indices: m.geometry.index.count, spikes, sphere: [...center, radius] }, clothes);
+      }
+    }
   }
   return fitFields;
 }
@@ -1104,13 +1149,13 @@ export function coveredByGarments(scene: THREE.Object3D): CoverMap {
   return out;
 }
 
-/** Fold back stray vertices left by the pipeline's bisect/join steps:
+/** Find stray vertices left by the pipeline's bisect/join steps:
  *  a vertex whose every edge is long (> 10 cm, against a 1–2 cm
  *  garment mesh) is a spike, so it moves to the centroid of its
  *  neighbours and its triangles collapse. */
-function collapseSpikes(geo: THREE.BufferGeometry): void {
+function findSpikes(geo: THREE.BufferGeometry): number[][] {
   const index = geo.getIndex();
-  if (!index) return;
+  if (!index) return [];
   const pos = geo.getAttribute('position') as THREE.BufferAttribute;
   // One short edge rules out a spike. Keep adjacency only for vertices
   // whose edges are all long so far (undefined = unseen, null = ruled out).
@@ -1131,14 +1176,12 @@ function collapseSpikes(geo: THREE.BufferGeometry): void {
       }
     }
   }
+  const spikes: number[][] = [];
   for (let i = 0; i < pos.count; i++) {
     const adjacent = nbrs[i];
-    if (!adjacent) continue;
-    a.set(0, 0, 0);
-    for (const j of adjacent) a.add(b.fromBufferAttribute(pos, j));
-    a.divideScalar(adjacent.length);
-    pos.setXYZ(i, a.x, a.y, a.z);
+    if (adjacent) spikes.push([i, ...adjacent]);
   }
+  return spikes;
 }
 
 // ---------- pose ----------
