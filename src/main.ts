@@ -5,6 +5,7 @@ import { graphicsRecovery, loadingScreen } from './loading';
 import { deviceStorage } from './storage';
 import * as THREE from 'three';
 import { buildAvatar, FIGURES, type FigureId } from './avatar';
+import ClothWorker from './clothWorker?worker&inline';
 import {
   LEG_RATIOS,
   WORLD_SCALE_MAX,
@@ -256,7 +257,7 @@ function setCalibration(next: Partial<BodyCalibration>): void {
   // read slightly larger or smaller in the headset.
   stage.player.scale.setScalar(1 / calibration.worldScale);
 }
-const rig = buildAvatar(outfit.character, loadFigureChoice(), calibration.legRatio);
+const rig = buildAvatar(outfit.character, loadFigureChoice(), calibration.legRatio, true, ClothWorker);
 stage.scene.add(rig.root);
 stage.player.scale.setScalar(1 / calibration.worldScale);
 stage.setSubjectHeight(outfit.character.height);
