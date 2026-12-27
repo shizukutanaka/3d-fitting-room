@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { creaseNormalChunk, openEdgeUvs } from '../src/avatar';
 import { GARMENT_NORMAL_SIZE, garmentNormalData } from '../src/textures';
+import { garmentNormalBatch } from '../src/clothNormals';
 import { fnv1a32 } from '../src/genetics';
 
 const S = GARMENT_NORMAL_SIZE;
@@ -20,6 +21,21 @@ describe('garment wrinkle and hem normal maps (backlog #10)', () => {
     [256, 'c80931426f6d70867edbef91a17f33f892f541e99771fb3df2553b15f24687ce'],
   ] as const)('matches the original wrinkle bytes at size %i', (size, expected) => {
     expect(createHash('sha256').update(garmentNormalData([], 5, size)).digest('hex')).toBe(expected);
+  });
+
+  it('keeps each worker map independent and byte-identical to the original with wrapped and zero-length hems', () => {
+    const edges = [0, 0.5, 1, 0.5, 0.96, 0.94, 1.1, 1.08, 0.1, 0.2, 0.1, 0.2];
+    const inputs = [{ edges, seed: 323245 }, { edges, seed: 705939967 }, { edges: [], seed: 5 }];
+    const maps = garmentNormalBatch(inputs);
+    expect(new Set(maps.map((map) => map.buffer)).size).toBe(inputs.length);
+    expect(maps.map((map) => createHash('sha256').update(map).digest('hex'))).toEqual([
+      'df3f05b52fe6becc42f611370dbaf152c56a76a0a86dc265bc889a17aad49668',
+      '0992e8f67fed1082a45e32591d632342dce5b9113049ee255fa64c17a8ae5c77',
+      'c80931426f6d70867edbef91a17f33f892f541e99771fb3df2553b15f24687ce',
+    ]);
+    inputs.forEach(({ edges, seed }, i) => {
+      expect(Buffer.compare(maps[i], garmentNormalData(edges, seed))).toBe(0);
+    });
   });
 
   it('is deterministic per seed and differs between seeds', () => {

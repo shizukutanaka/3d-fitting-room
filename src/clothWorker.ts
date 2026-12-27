@@ -1,7 +1,7 @@
-import { garmentNormalData, type ClothInput } from './clothNormals';
+import { garmentNormalBatch, type ClothInput } from './clothNormals';
 
 self.onmessage = ({ data }: MessageEvent<ClothInput[]>) => {
   self.postMessage('started');
-  const maps = data.map(({ edges, seed }) => garmentNormalData(edges, seed));
+  const maps = garmentNormalBatch(data);
   self.postMessage(maps, { transfer: maps.map((map) => map.buffer) });
 };
