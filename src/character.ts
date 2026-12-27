@@ -145,8 +145,8 @@ type ParamSpec =
 /** The single source of truth: ranges, options and defaults. */
 export const CHARACTER_PARAM_SPECS: Record<keyof CharacterParams, ParamSpec> = {
   skinTone: { kind: 'range', min: 0, max: 1, def: 0.28 },
-  hairColor: { kind: 'palette', options: HAIR_COLORS, def: '#503729' },
-  eyeColor: { kind: 'palette', options: EYE_COLORS, def: '#2e2019' },
+  hairColor: { kind: 'palette', options: HAIR_COLORS, def: '#3a2417' },
+  eyeColor: { kind: 'palette', options: EYE_COLORS, def: '#5a3a1e' },
   hairStyle: { kind: 'enum', options: HAIR_STYLES, def: 'bob' },
   height: { kind: 'range', min: 1.45, max: 1.95, def: 1.74 },
   shoulderWidth: { kind: 'range', min: 0.88, max: 1.14, def: 1 },
@@ -178,8 +178,8 @@ export const BASE_HEIGHT = 1.74;
 
 export const DEFAULT_CHARACTER: CharacterParams = {
   skinTone: 0.28,
-  hairColor: '#503729',
-  eyeColor: '#2e2019',
+  hairColor: '#3a2417',
+  eyeColor: '#5a3a1e',
   hairStyle: 'bob',
   height: 1.74,
   shoulderWidth: 1,

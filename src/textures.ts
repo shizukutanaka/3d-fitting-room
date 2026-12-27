@@ -108,6 +108,84 @@ function drawFabric(): MapBump {
   };
 }
 
+/** Hair strands: fine vertical streaks used as a faint color map and
+ *  a stronger bump map. The near-white map lets the material color tint it.
+ *  Data textures keep avatar construction usable in DOM-less tests. */
+export function hairTextures(): MapBump {
+  const size = 256;
+  const make = (base: number, amp: number, srgb = false) => {
+    const data = new Uint8Array(size * size * 4);
+    const rand = rng(37);
+    const columns = new Uint8Array(size);
+    for (let x = 0; x < size; x++) {
+      const v = Math.max(0, Math.min(255, Math.round(base + (rand() - 0.5) * amp * 255)));
+      const w = 1 + Math.floor(rand() * 2);
+      columns.fill(v, x, Math.min(size, x + w));
+      x += w - 1;
+    }
+    for (let i = 0; i < 42; i++) columns[Math.floor(rand() * size)] = Math.max(0, base - 45 - rand() * 35);
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const p = (y * size + x) * 4;
+        const v = columns[x];
+        data[p] = v;
+        data[p + 1] = v;
+        data[p + 2] = v;
+        data[p + 3] = 255;
+      }
+    }
+    const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(2, 1);
+    tex.magFilter = THREE.LinearFilter;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.generateMipmaps = true;
+    tex.anisotropy = 4;
+    if (srgb) tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
+    return tex;
+  };
+  return { map: make(247, 0.15, true), bump: make(128, 0.8) };
+}
+
+/** Grayscale iris detail: the material color tints the light iris
+ *  fibers, while the pupil and limbal ring stay dark. Data texture so
+ *  avatar construction also works without a DOM. */
+export function irisTexture(): THREE.DataTexture {
+  const size = 128;
+  const data = new Uint8Array(size * size * 4);
+  const rand = rng(53);
+  const fibers = Array.from({ length: 36 }, () => 0.72 + rand() * 0.42);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const nx = (x + 0.5) / size * 2 - 1;
+      const ny = (y + 0.5) / size * 2 - 1;
+      const r = Math.hypot(nx, ny);
+      const a = Math.atan2(ny, nx);
+      let v = 235;
+      if (r > 0.82) v = 24;
+      else if (r < 0.23) v = 8;
+      else {
+        const spoke = Math.abs(Math.sin(a * 18 + Math.sin(r * 15) * 0.7));
+        const fiber = fibers[Math.floor(((a + Math.PI) / (Math.PI * 2)) * fibers.length) % fibers.length];
+        v = Math.max(0, Math.min(255, Math.round((150 + 85 * spoke) * fiber * (0.78 + r * 0.24))));
+      }
+      const p = (y * size + x) * 4;
+      data[p] = v;
+      data[p + 1] = v;
+      data[p + 2] = v;
+      data[p + 3] = 255;
+    }
+  }
+  const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.generateMipmaps = true;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 /** Oak floor planks with grain streaks. This one carries real color
  *  (used with a white material color). */
 export function woodFloorTexture(): THREE.Texture {
