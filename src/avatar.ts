@@ -1271,6 +1271,7 @@ interface LoadedFigure {
   fitFields: Map<string, GarmentFitField>;
   /** Live Verlet spring-bone solver sharing the VRMC_springBone spec. */
   springs?: SpringBoneRuntime;
+  hemActive?: boolean;
   /** Neural surrogate soft-body physics for the body and close-fitting garments. */
   neural?: NeuralCorrectiveRuntime;
 }
@@ -1565,10 +1566,10 @@ export function buildAvatar(
       applyMask();
     },
     maskedTriangles: () => maskedCount,
-    springState: () => ({
-      segments: current?.springs?.segmentCount ?? 0,
-      maxDeflectionRad: current?.springs?.maxDeflectionRad() ?? 0,
-    }),
+    springState() {
+      const active = current?.hemActive ? current.springs : undefined;
+      return { segments: active?.segmentCount ?? 0, maxDeflectionRad: active?.maxDeflectionRad() ?? 0 };
+    },
     tick,
   };
 
@@ -1864,7 +1865,7 @@ export function buildAvatar(
     f.neural?.captureBasePositions();
     applyHeels();
     root.updateMatrixWorld(true);
-    f.springs?.reset();
+    if (f.hemActive) f.springs?.reset();
   }
 
   /** Shift clothing vertices along body normals in proportion to
@@ -1988,9 +1989,25 @@ export function buildAvatar(
     if (!isDress(worn.top) && worn.bottom !== 'none') show.add(worn.bottom);
     const shoe = worn.shoes === 'sneakers' ? 'sneakers' : worn.shoes === 'boots' ? 'boots' : 'shoesLow';
     show.add(shoe);
+    let hemActive = false;
     for (const [id, m] of current.garments) {
       m.visible = show.has(id);
+      if (m.visible && isFlowingHemGarment(id)) hemActive = true;
       if (m.morphTargetInfluences) m.morphTargetInfluences[0] = worn.outer !== 'none' && TOP_IDS.has(id) ? 1 : 0;
+    }
+    if (current.springs && hemActive !== current.hemActive) {
+      current.hemActive = hemActive;
+      // Only flowing garments use these bones. Freeze their world positions
+      // too so an unworn hem cannot trigger the shadow motion gate.
+      for (const bone of current.springs.bones.values()) {
+        bone.matrixAutoUpdate = hemActive;
+        bone.matrixWorldAutoUpdate = hemActive;
+      }
+      if (hemActive) {
+        // Resume at the current pose, not where the last skirt was removed.
+        root.updateMatrixWorld(true);
+        current.springs.reset();
+      }
     }
     const color = (id: string, c: string) => {
       const mat = current!.materials.get(id);
@@ -2071,7 +2088,7 @@ export function buildAvatar(
     current.group.rotation.y = Math.sin(timeSec * 0.31) * 0.015;
     if (current.springs) {
       root.updateMatrixWorld(true);
-      current.springs.step(Math.min(0.05, Math.max(0, dt)));
+      if (current.hemActive) current.springs.step(dt);
     }
   }
 
