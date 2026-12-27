@@ -62,6 +62,7 @@ export interface Stage {
    *  they move (pose change, sway, spin, rescale). */
   watchShadowCasters(root: THREE.Object3D): void;
   checkShadowCasters(): void;
+  readonly casterSkins: readonly FrameSkin[];
   /** Shadow map redraw requests so far, and its current size / filter. */
   shadowStats(): { updates: number; mapPx: number; soft: boolean };
 }
@@ -319,10 +320,38 @@ export function limitMirrorFill(mirror: Reflector, fixedProps: THREE.Object3D[] 
   };
 }
 
+/** Three.js advances its frame counter for each reflection, even though
+ *  the pose is fixed. Let the first pass requesting this skeleton update
+ *  its bone texture; reuse it until the outer render returns. */
+export class FrameSkin {
+  private update: THREE.Skeleton['update'];
+  private updated = false;
+
+  constructor(private readonly skeleton: THREE.Skeleton) {
+    this.update = skeleton.update;
+  }
+
+  private readonly updateOnce = () => {
+    if (this.updated) return;
+    this.update.call(this.skeleton);
+    this.updated = true;
+  };
+
+  begin(): void {
+    this.updated = false;
+    this.update = this.skeleton.update;
+    this.skeleton.update = this.updateOnce;
+  }
+
+  end(): void {
+    this.skeleton.update = this.update;
+  }
+}
+
 /** Run after camera and controller input. The springs update their own
  *  descendants, so both shadows and the renderer can use this same pose. */
 export function renderAvatarFrame(
-  stage: Pick<Stage, 'scene' | 'camera' | 'checkShadowCasters'> & { renderer: Pick<THREE.WebGLRenderer, 'render'> },
+  stage: Pick<Stage, 'scene' | 'camera' | 'checkShadowCasters' | 'casterSkins'> & { renderer: Pick<THREE.WebGLRenderer, 'render'> },
   rig: AvatarRig,
   timeSec: number,
   gaze: THREE.Vector3,
@@ -331,10 +360,13 @@ export function renderAvatarFrame(
   rig.tick(timeSec, gaze, scene);
   stage.checkShadowCasters();
   const autoUpdate = scene.matrixWorldAutoUpdate;
+  const skins = stage.casterSkins;
+  for (const skin of skins) skin.begin();
   try {
     scene.matrixWorldAutoUpdate = false;
     renderer.render(scene, camera);
   } finally {
+    for (const skin of skins) skin.end();
     scene.matrixWorldAutoUpdate = autoUpdate;
   }
 }
@@ -814,6 +846,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
   const shadowGate = new MotionGate();
   let casterRoot: THREE.Object3D | null = null;
   let casterBones: THREE.Object3D[] = [];
+  let casterSkins: FrameSkin[] = [];
   let casterSamples = new Float32Array(0);
   let shadowUpdates = 0;
 
@@ -825,6 +858,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
   function watchShadowCasters(root: THREE.Object3D): void {
     casterRoot = root;
     casterBones = [];
+    casterSkins = [];
     invalidateShadows();
   }
 
@@ -838,9 +872,12 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
     // The figure is replaced when the body changes: re-collect.
     if (casterBones.length === 0 || !attached(casterBones[0], casterRoot)) {
       casterBones = [];
+      const skeletons = new Set<THREE.Skeleton>();
       casterRoot.traverse((o) => {
         if ((o as THREE.Bone).isBone) casterBones.push(o);
+        if (o instanceof THREE.SkinnedMesh) skeletons.add(o.skeleton);
       });
+      casterSkins = Array.from(skeletons, (skeleton) => new FrameSkin(skeleton));
       casterSamples = new Float32Array(casterBones.length * 3);
       shadowGate.reset();
       if (casterBones.length === 0) return;
@@ -1064,6 +1101,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
     },
     watchShadowCasters,
     checkShadowCasters,
+    get casterSkins() { return casterSkins; },
     shadowStats,
   };
 }

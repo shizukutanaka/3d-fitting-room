@@ -41,7 +41,7 @@ globalThis.fetch = (async (input: RequestInfo | URL) => {
 const { bakedNormals, exportGlb, exportVrm } = await import('../src/export3d');
 const { buildAvatar } = await import('../src/avatar');
 const { applyOutfit } = await import('../src/items');
-const { renderAvatarFrame } = await import('../src/scene');
+const { FrameSkin, renderAvatarFrame } = await import('../src/scene');
 
 const SAMPLE_BONES: Record<string, Vec3Tuple> = {
   hips: [0, 0.92, 0],
@@ -255,7 +255,7 @@ describe('VRM export VRMC_springBone integration', { timeout: 60000 }, () => {
 });
 
 describe('shared avatar frame', { timeout: 60000 }, () => {
-  it.each(['a', 'b'] as const)('updates the player and avatar once before shadows and drawing on %s', async (figure) => {
+  it.each(['a', 'b'] as const)('shares the player, avatar and bone texture across shadow and mirror passes on %s', async (figure) => {
     const scene = new THREE.Scene();
     const player = new THREE.Group();
     const camera = new THREE.PerspectiveCamera();
@@ -267,13 +267,24 @@ describe('shared avatar frame', { timeout: 60000 }, () => {
     const tip = rig.root.getObjectByName('hemFront_tip')!;
     const shadowTip = new THREE.Matrix4();
     const update = vi.spyOn(rig.root, 'updateMatrixWorld');
+    const skeleton = (rig.root.getObjectByName('G_tee') as THREE.SkinnedMesh).skeleton;
+    skeleton.computeBoneTexture();
+    const texture = skeleton.boneTexture!;
+    const unused = new THREE.Skeleton();
+    const unusedUpdate = vi.spyOn(unused, 'update');
+    const casterSkins = [new FrameSkin(skeleton), new FrameSkin(unused)];
     const checkShadowCasters = vi.fn(() => shadowTip.copy(tip.matrixWorld));
     const render = vi.fn(() => {
       if (scene.matrixWorldAutoUpdate) scene.updateMatrixWorld();
       expect(camera.matrixWorld.elements[12]).toBe(player.position.x);
       expect(tip.matrixWorld.equals(shadowTip)).toBe(true);
+      const version = texture.version;
+      for (let pass = 0; pass < 3; pass++) {
+        skeleton.update();
+        expect(texture.version).toBe(version + 1);
+      }
     });
-    const stage = { scene, camera, checkShadowCasters, renderer: { render } };
+    const stage = { scene, camera, checkShadowCasters, casterSkins, renderer: { render } };
     const gaze = new THREE.Vector3(0, 1.5, 2);
     const start = tip.matrixWorld.clone();
     for (let frame = 0; frame < 10; frame++) {
@@ -285,6 +296,10 @@ describe('shared avatar frame', { timeout: 60000 }, () => {
     expect(update).toHaveBeenCalledTimes(10);
     expect(checkShadowCasters).toHaveBeenCalledTimes(10);
     expect(render).toHaveBeenCalledTimes(10);
+    expect(unusedUpdate).not.toHaveBeenCalled();
+    const version = texture.version;
+    skeleton.update();
+    expect(texture.version).toBe(version + 1);
     expect(shadowTip.equals(start)).toBe(false);
     expect(rig.springState().maxDeflectionRad).toBeGreaterThan(0.02);
   });
@@ -296,10 +311,20 @@ describe('shared avatar frame', { timeout: 60000 }, () => {
     scene.add(rig.root);
     applyOutfit(rig, { ...DEFAULT_OUTFIT, bottomStyle: 'pants' });
     await rig.ready;
-    const renderer = { render: () => { throw new Error('draw failed'); } };
-    const stage = { scene, camera, renderer, checkShadowCasters: vi.fn() };
+    const skeleton = (rig.root.getObjectByName('G_tee') as THREE.SkinnedMesh).skeleton;
+    const update = vi.spyOn(skeleton, 'update');
+    const renderer = {
+      render() {
+        skeleton.update();
+        throw new Error('draw failed');
+      },
+    };
+    const stage = { scene, camera, renderer, checkShadowCasters: vi.fn(), casterSkins: [new FrameSkin(skeleton)] };
     expect(() => renderAvatarFrame(stage, rig, 0, camera.position)).toThrow('draw failed');
     expect(scene.matrixWorldAutoUpdate).toBe(true);
+    expect(skeleton.update).toBe(update);
+    skeleton.update();
+    expect(update).toHaveBeenCalledTimes(2);
     expect(rig.springState().segments).toBe(0);
   });
 });
