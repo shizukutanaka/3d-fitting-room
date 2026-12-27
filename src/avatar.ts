@@ -561,8 +561,7 @@ export function applySkinWrap(material: THREE.MeshPhysicalMaterial): void {
 
 interface FigureAsset {
   scene: THREE.Group;
-  normal: THREE.Texture | null;
-  ao: THREE.Texture | null;
+  textures: Promise<[THREE.Texture | null, THREE.Texture | null]>;
   cover: CoverMap;
   fitOffsets: Map<string, GarmentFitField>;
   neuralCache: NeuralFieldCache;
@@ -594,8 +593,9 @@ function loadFigure(id: FigureId, ClothWorker?: new () => Worker): Promise<Figur
     } catch {
       // Some browsers block blob workers. Generate maps on demand instead.
     }
-    // Neither the fit nor the fabric maps need the mannequin's WebPs.
-    const model = new GLTFLoader().loadAsync(`${base}.glb`).then(async (gltf) => {
+    const model = new GLTFLoader().loadAsync(`${base}.glb`);
+    const textures = Promise.all([tex(`${base}-normal.webp`, false), tex(`${base}-ao.webp`, false)]);
+    p = model.then(async (gltf) => {
       let creases: Promise<void> | undefined;
       if (worker) {
         // Yield until the worker starts. Otherwise the synchronous fit
@@ -610,13 +610,8 @@ function loadFigure(id: FigureId, ClothWorker?: new () => Worker): Promise<Figur
       // Do not clone the encoded masks into each live and export rig.
       delete gltf.scene.userData.garmentCoverageV1;
       if (creases) await creases;
-      return { scene: gltf.scene, cover, fitOffsets, neuralCache: {} };
-    }).finally(() => worker?.terminate());
-    p = Promise.all([
-      model,
-      tex(`${base}-normal.webp`, false),
-      tex(`${base}-ao.webp`, false),
-    ]).then(([asset, normal, ao]) => ({ ...asset, normal, ao })).catch(error => {
+      return { scene: gltf.scene, cover, fitOffsets, neuralCache: {}, textures };
+    }).finally(() => worker?.terminate()).catch(error => {
       assetCache.delete(id);
       throw error;
     });
@@ -1500,26 +1495,31 @@ function attachSprings(
   height: number,
   owned?: Set<THREE.BufferGeometry>,
 ): SpringBoneRuntime | undefined {
-  group.updateMatrixWorld(true);
+  // prepare() has already updated the bind-pose world matrices.
   const bonesMap: Record<string, Vec3Tuple> = {};
   const tmp = new THREE.Vector3();
   for (const [name, b] of bones) {
-    b.getWorldPosition(tmp);
+    tmp.setFromMatrixPosition(b.matrixWorld);
     bonesMap[name] = [tmp.x, tmp.y, tmp.z];
   }
   const hips = bonesMap.hips;
   if (!hips) return undefined;
 
   let flowingHem: FlowingHemBounds | null = null;
+  // Preserve full precision for the bounds; skinning uses float32 positions.
+  const hemPositions = new Map<THREE.SkinnedMesh, Float32Array>();
   for (const [id, mesh] of garments) {
     if (!isFlowingHemGarment(id)) continue;
     const pos = mesh.geometry.getAttribute('position');
     if (!pos || pos.count === 0) continue;
+    const worldPos = new Float32Array(pos.count * 3);
+    hemPositions.set(mesh, worldPos);
     let minY = Infinity;
     let maxRx = 0;
     let maxRz = 0;
     for (let i = 0; i < pos.count; i++) {
       tmp.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+      tmp.toArray(worldPos, i * 3);
       if (tmp.y < minY) minY = tmp.y;
       if (tmp.y <= hips[1] + 0.02) {
         maxRx = Math.max(maxRx, Math.abs(tmp.x - hips[0]));
@@ -1559,8 +1559,7 @@ function attachSprings(
   if (hemBones.length > 0) {
     const hemInverses = hemBones.map((b) => b.matrixWorld.clone().invert());
     const indices = new Map<THREE.Skeleton, Map<string, number>>();
-    for (const [id, mesh] of garments) {
-      if (!isFlowingHemGarment(id)) continue;
+    for (const [mesh, worldPos] of hemPositions) {
       const sk = mesh.skeleton;
       let idxMap = indices.get(sk);
       if (!idxMap) {
@@ -1571,15 +1570,6 @@ function attachSprings(
         sk.init();
         idxMap = new Map(sk.bones.map((bone, idx) => [bone.name, idx]));
         indices.set(sk, idxMap);
-      }
-
-      const pos = mesh.geometry.getAttribute('position');
-      const worldPos = new Float32Array(pos.count * 3);
-      for (let i = 0; i < pos.count; i++) {
-        tmp.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
-        worldPos[i * 3] = tmp.x;
-        worldPos[i * 3 + 1] = tmp.y;
-        worldPos[i * 3 + 2] = tmp.z;
       }
 
       const { skinJoints, skinWeights } = ownSkinning(mesh, owned);
@@ -1753,21 +1743,33 @@ export function buildAvatar(
     tick,
   };
 
+  function disposeFigure(f: LoadedFigure): void {
+    // Shared asset geometries and cached textures remain intact.
+    f.body.dispose();
+    f.eye.dispose();
+    for (const mat of f.materials.values()) mat.dispose();
+    for (const geo of f.ownedGeometries) geo.dispose();
+    for (const skeleton of f.skeletons) skeleton.dispose();
+  }
+
   async function mount(fig: FigureId): Promise<void> {
     const asset = await loadFigure(fig, ClothWorker);
     if (figure !== fig) return;
+    // Bind springs and compile neural fields while the WebPs are loading.
+    // Only the finished rig may replace the currently displayed one.
     const loaded = prepare(fig, asset);
+    const [normal, ao] = await asset.textures;
+    if (figure !== fig) {
+      disposeFigure(loaded);
+      return;
+    }
+    loaded.body.normalMap = normal;
+    loaded.body.aoMap = ao;
     if (current) {
       // Re-home anchors before the old figure is dropped.
       for (const a of [head, neckAnchor, bagAnchor, torsoAnchor, bottomAnchor, shoesAnchor]) root.add(a);
       root.remove(current.group);
-      // Dispose per-figure materials and all owned geometries
-      // (shared asset geometries and cached textures remain intact).
-      current.body.dispose();
-      current.eye.dispose();
-      for (const mat of current.materials.values()) mat.dispose();
-      for (const geo of current.ownedGeometries) geo.dispose();
-      for (const skeleton of current.skeletons) skeleton.dispose();
+      disposeFigure(current);
     }
     current = loaded;
     root.add(loaded.group);
@@ -1794,8 +1796,6 @@ export function buildAvatar(
       metalness: 0,
       clearcoat: 0.2,
       clearcoatRoughness: 0.32,
-      normalMap: asset.normal,
-      aoMap: asset.ao,
       aoMapIntensity: 1,
       envMapIntensity: 0.75,
     });
